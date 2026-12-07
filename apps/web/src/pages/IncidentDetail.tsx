@@ -9,11 +9,11 @@
 // sync chip, language switch, bell placeholder.
 
 import { useEffect, useState } from 'react';
-import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { can, type Actor } from '@stabsstod/shared';
+import { can, type Actor, type IncidentRole } from '@stabsstod/shared';
+import MemberEditor from './MemberEditor.js';
 import Logbook from './Logbook.js';
 import FactBoard from './FactBoard.js';
 import SituationEditor from './SituationEditor.js';
@@ -105,6 +105,11 @@ export default function IncidentWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
+  // B5: admin-only member editor. 'new' = add form, otherwise the edited user id.
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [allUsers, setAllUsers] = useState<
+    { id: string; username: string; displayName: string | null }[]
+  >([]);
   // M33: deep-linkable tab (?tab=staff) so the function home's "prepare my
   // report" shortcut can open the briefings/shifts staff tab directly.
   const initialTab = TABS.find((tab) => tab.id === searchParams.get('tab'))?.id ?? 'situation';
@@ -149,22 +154,15 @@ export default function IncidentWorkspace() {
     }
   }
 
-  async function addMember(event: ReactFormEvent, functionIds: string[]) {
-    event.preventDefault();
-    setSaveError('');
-    const form = event.currentTarget as HTMLFormElement;
-    const userId = (form.elements.namedItem('userId') as HTMLSelectElement).value;
-    const role = (form.elements.namedItem('role') as HTMLSelectElement).value;
-    try {
-      await api(`/api/incidents/${id}/members`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, role, functionIds }),
-      });
-      await loadIncident();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'add member failed');
-    }
+  async function saveMember(v: { userId: string; role: IncidentRole; functionIds: string[] }) {
+    const isNew = editing === 'new';
+    await api(isNew ? `/api/incidents/${id}/members` : `/api/incidents/${id}/members/${v.userId}`, {
+      method: isNew ? 'POST' : 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(v),
+    });
+    setEditing(null);
+    await loadIncident();
   }
 
   // Build actor for can() permission checks
@@ -186,6 +184,23 @@ export default function IncidentWorkspace() {
 
   const isChiefOrDeputy = incident?.role === 'chief_of_staff' || incident?.role === 'deputy_chief';
   const isAdmin = user?.role === 'admin';
+
+  // B5: only system admins can change members (the API enforces it too), so
+  // only they load the user list.
+  useEffect(() => {
+    if (!isAdmin) return;
+    api('/api/admin/users')
+      .then((data) =>
+        setAllUsers(
+          (data.users as (typeof allUsers[number] & { disabled?: boolean })[]).filter(
+            (u) => !u.disabled,
+          ),
+        ),
+      )
+      .catch((err) =>
+        setSaveError(err instanceof Error ? err.message : t('members.usersLoadFailed')),
+      );
+  }, [isAdmin]);
 
   // M32/M33: role-specific landing page —
   //   chief_of_staff / deputy_chief → the dashboard,
@@ -488,12 +503,13 @@ export default function IncidentWorkspace() {
                 <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
                   {t('incidents.col.functions')}
                 </th>
+                {isAdmin && <th scope="col" className="px-4 py-3" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {members.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={isAdmin ? 5 : 4} className="px-4 py-8 text-center text-slate-500">
                     {t('incidents.detail.membersEmpty')}
                   </td>
                 </tr>
@@ -504,14 +520,27 @@ export default function IncidentWorkspace() {
                   <td className="px-4 py-3 text-sm text-slate-600">
                     {m.displayName || t('incidents.col.noDisplayName')}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-600">{m.role}</td>
+                  <td className="px-4 py-3 text-sm text-slate-600">{t(`shifts.role.${m.role}`, { defaultValue: m.role })}</td>
                   <td className="px-4 py-3 text-sm text-slate-600">
                     {m.functionIds.length === 0 ? (
                       <span className="text-slate-400">—</span>
                     ) : (
-                      m.functionIds.join(', ')
+                      m.functionIds
+                        .map((fid) => functions.find((f) => f.id === fid)?.name ?? fid)
+                        .join(', ')
                     )}
                   </td>
+                  {isAdmin && (
+                    <td className="px-4 py-3 text-sm">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(m.id)}
+                        className="text-indigo-600 hover:underline"
+                      >
+                        {t('members.edit')}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -520,51 +549,40 @@ export default function IncidentWorkspace() {
         </div>
       </div>
 
-      {(isChiefOrDeputy || isAdmin || canWriteMission) && (
+      {isAdmin && (
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">
-            {t('incidents.detail.addMember')}
+            {editing && editing !== 'new'
+              ? t('members.edit')
+              : t('incidents.detail.addMember')}
           </h2>
-          <form
-            onSubmit={(e) => addMember(e, [])}
-            className="grid grid-cols-1 md:grid-cols-4 gap-4"
-          >
-            <div className="col-span-1 md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                {t('incidents.form.user')}
-              </label>
-              <select
-                name="userId"
-                className="w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-              >
-                <option value="user-m7-regular-1">Regular user</option>
-              </select>
-            </div>
-            <div className="col-span-1 md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                {t('incidents.form.role')}
-              </label>
-              <select
-                name="role"
-                className="w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-              >
-                <option value="staff_member">{t('users.create.roleUser')}</option>
-                <option value="chief_of_staff">{t('incidents.form.roleChief')}</option>
-                <option value="deputy_chief">{t('incidents.form.roleDeputy')}</option>
-                <option value="function_lead">{t('incidents.form.roleLead')}</option>
-                <option value="observer">{t('incidents.form.roleObserver')}</option>
-              </select>
-            </div>
-            <div className="col-span-1 md:col-span-4">
-              {saveError && <p className="text-sm text-red-600">{saveError}</p>}
-              <button
-                type="submit"
-                className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
-              >
-                {t('incidents.form.addMember')}
-              </button>
-            </div>
-          </form>
+          {editing === null ? (
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
+            >
+              {t('incidents.detail.addMember')}
+            </button>
+          ) : (
+            <MemberEditor
+              key={editing}
+              users={
+                editing === 'new'
+                  ? allUsers.filter((u) => !members.some((m) => m.id === u.id))
+                  : allUsers.filter((u) => u.id === editing)
+              }
+              functions={functions}
+              initial={(() => {
+                const m = members.find((x) => x.id === editing);
+                return m
+                  ? { userId: m.id, role: m.role as IncidentRole, functionIds: m.functionIds }
+                  : undefined;
+              })()}
+              onSave={saveMember}
+              onCancel={() => setEditing(null)}
+            />
+          )}
         </div>
       )}
     </div>

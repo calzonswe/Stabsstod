@@ -326,4 +326,77 @@ describe('incidents, members, functions', () => {
       expect(res.statusCode).toBe(403);
     });
   });
+  describe('PATCH /api/incidents/:id/members/:userId (function assignment)', () => {
+    let incidentId: string;
+    let otherIncidentId: string;
+    let fnIds: string[];
+    let otherFnId: string;
+
+    async function detail(id: string) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/incidents/${id}`,
+        headers: { cookie: `session=${adminToken}` },
+      });
+      return res.json();
+    }
+    function patch(id: string, body: unknown) {
+      return app.inject({
+        method: 'PATCH',
+        url: `/api/incidents/${id}/members/user-m7-regular-1`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    beforeAll(async () => {
+      const a = await createIncident(app, adminToken, 'small', true);
+      const b = await createIncident(app, adminToken, 'small', true);
+      incidentId = a.id;
+      otherIncidentId = b.id;
+      fnIds = (await detail(incidentId)).functions.map((f: { id: string }) => f.id);
+      otherFnId = (await detail(otherIncidentId)).functions[0].id;
+    });
+
+    it('rejects a function from another incident and leaves memberships unchanged', async () => {
+      expect((await patch(incidentId, { userId: 'user-m7-regular-1', role: 'staff_member', functionIds: [fnIds[0]] })).statusCode).toBe(200);
+      const res = await patch(incidentId, {
+        userId: 'user-m7-regular-1',
+        role: 'function_lead',
+        functionIds: [fnIds[1], otherFnId],
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('unknown function for this incident');
+      const me = (await detail(incidentId)).members.find((m: { id: string }) => m.id === 'user-m7-regular-1');
+      expect(me.role).toBe('staff_member');
+      expect(me.functionIds).toEqual([fnIds[0]]);
+    });
+
+    it('replaces memberships with exactly the new set', async () => {
+      const res = await patch(incidentId, {
+        userId: 'user-m7-regular-1',
+        role: 'staff_member',
+        functionIds: [fnIds[1], fnIds[2]],
+      });
+      expect(res.statusCode).toBe(200);
+      const me = (await detail(incidentId)).members.find((m: { id: string }) => m.id === 'user-m7-regular-1');
+      expect([...me.functionIds].sort()).toEqual([fnIds[1], fnIds[2]].sort());
+    });
+
+    it('POST also rejects a foreign function with 400', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/incidents/${incidentId}/members`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: 'user-m7-regular-1', role: 'staff_member', functionIds: [otherFnId] }),
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('does not show function ids from other incidents on a member', async () => {
+      await patch(otherIncidentId, { userId: 'user-m7-regular-1', role: 'staff_member', functionIds: [otherFnId] });
+      const me = (await detail(incidentId)).members.find((m: { id: string }) => m.id === 'user-m7-regular-1');
+      expect(me.functionIds).not.toContain(otherFnId);
+    });
+  });
 });

@@ -3,6 +3,8 @@ import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useNavigate } from 'react-router-dom';
+import type { IncidentRole } from '@stabsstod/shared';
+import MemberEditor from './MemberEditor.js';
 
 async function api(path: string, init?: RequestInit) {
   const res = await fetch(path, { credentials: 'include', ...init });
@@ -31,12 +33,24 @@ export default function CreateIncident() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  // B5: members named at creation (role only; functions are created from the
+  // preset and can be assigned afterwards on the incident page).
+  const [users, setUsers] = useState<{ id: string; username: string; displayName: string | null; disabled?: boolean }[]>([]);
+  const [chosen, setChosen] = useState<{ userId: string; role: IncidentRole }[]>([]);
+  const [addingMember, setAddingMember] = useState(false);
 
   useEffect(() => {
     void loadPresets();
     // Default startedAt to now in ISO format (local datetime input).
     setStartedAt(new Date().toISOString().slice(0, 16));
   }, []);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    api('/api/admin/users')
+      .then((d) => setUsers((d.users as typeof users).filter((u) => !u.disabled)))
+      .catch((err) => setError(err instanceof Error ? err.message : t('members.usersLoadFailed')));
+  }, [user?.role]);
 
   async function loadPresets() {
     try {
@@ -66,7 +80,7 @@ export default function CreateIncident() {
           startedAt: startedAt + ':00Z',
           status,
           presetId: selectedPreset,
-          members: [],
+          members: chosen.map((m) => ({ userId: m.userId, role: m.role, functionIds: [] })),
         }),
       });
       navigate('/incidents');
@@ -193,6 +207,54 @@ export default function CreateIncident() {
                 </label>
               ))}
             </div>
+          </div>
+
+          <div>
+            <h2 className="block text-sm font-medium text-slate-700 mb-1">
+              {t('members.createSection')}
+            </h2>
+            <p className="text-xs text-slate-500 mb-2">{t('members.createHint')}</p>
+            <ul className="space-y-1 mb-2">
+              {chosen.map((m) => {
+                const u = users.find((x) => x.id === m.userId);
+                return (
+                  <li key={m.userId} className="flex items-center gap-3 text-sm text-slate-800">
+                    <span>
+                      {u?.displayName || u?.username || m.userId} — {t(`shifts.role.${m.role}`)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setChosen((c) => c.filter((x) => x.userId !== m.userId))}
+                      className="text-red-600 hover:underline"
+                    >
+                      {t('members.remove')}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {addingMember ? (
+              <div className="border border-slate-200 rounded p-3">
+                <MemberEditor
+                  users={users.filter((u) => !chosen.some((c) => c.userId === u.id))}
+                  functions={[]}
+                  hideFunctions
+                  onSave={async (v) => {
+                    setChosen((c) => [...c, { userId: v.userId, role: v.role }]);
+                    setAddingMember(false);
+                  }}
+                  onCancel={() => setAddingMember(false)}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingMember(true)}
+                className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-50"
+              >
+                {t('members.add')}
+              </button>
+            )}
           </div>
 
           <button

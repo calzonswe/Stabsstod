@@ -285,7 +285,8 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
                 array_agg(DISTINCT fm.function_id) FILTER (WHERE fm.function_id IS NOT NULL) AS function_ids
          FROM incident_members im
          JOIN users u ON u.id = im.user_id
-         LEFT JOIN function_members fm ON fm.user_id = im.user_id
+         LEFT JOIN staff_functions sf ON sf.incident_id = im.incident_id
+         LEFT JOIN function_members fm ON fm.user_id = im.user_id AND fm.function_id = sf.id
          WHERE im.incident_id = $1
          GROUP BY im.id, im.user_id, u.username, u.display_name, im.role
          ORDER BY u.username`,
@@ -330,21 +331,9 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
     }
     const { userId, role, functionIds } = parsed.data;
 
-    await pool.query(
-      `INSERT INTO incident_members (id, incident_id, user_id, role)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (incident_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
-      [randomUUID(), id, userId, role],
-    );
-    if (functionIds) {
-      for (const fid of functionIds) {
-        await pool.query(
-          `INSERT INTO function_members (id, function_id, user_id)
-             VALUES ($1, $2, $3)
-             ON CONFLICT DO NOTHING`,
-          [randomUUID(), fid, userId],
-        );
-      }
+    const result = await saveMember(pool, id, userId, role, functionIds, true);
+    if (result === 'unknown_function') {
+      return reply.status(400).send({ error: 'unknown function for this incident' });
     }
     return reply.status(201).send({ ok: true });
   });
@@ -389,27 +378,79 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
       return reply.status(400).send({ error: 'invalid input', details: parsed.error });
     }
     const { role, functionIds } = parsed.data;
-    await pool.query(
-      'UPDATE incident_members SET role = $1 WHERE incident_id = $2 AND user_id = $3',
-      [role, id, userId],
-    );
-    // Replace function memberships.
-    await pool.query(
-      'DELETE FROM function_members WHERE user_id = $1 AND function_id IN (SELECT id FROM staff_functions WHERE incident_id = $2)',
-      [userId, id],
-    );
-    if (functionIds) {
-      for (const fid of functionIds) {
-        await pool.query(
-          `INSERT INTO function_members (id, function_id, user_id)
-             VALUES ($1, $2, $3)
-             ON CONFLICT DO NOTHING`,
-          [randomUUID(), fid, userId],
-        );
-      }
+    const result = await saveMember(pool, id, userId, role, functionIds, false);
+    if (result === 'unknown_function') {
+      return reply.status(400).send({ error: 'unknown function for this incident' });
+    }
+    if (result === 'not_member') {
+      return reply.status(404).send({ error: 'member not found' });
     }
     return reply.send({ ok: true });
   });
+}
+
+/**
+ * Atomically set a member's role and replace their function memberships for
+ * one incident. Everything happens in one transaction, so a failure leaves the
+ * previous state untouched. Function ids must belong to this incident.
+ */
+async function saveMember(
+  pool: Pool,
+  incidentId: string,
+  userId: string,
+  role: string,
+  functionIds: string[] | undefined,
+  upsert: boolean,
+): Promise<'ok' | 'unknown_function' | 'not_member'> {
+  const wanted = [...new Set(functionIds ?? [])];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (wanted.length > 0) {
+      const { rows } = await client.query(
+        'SELECT id FROM staff_functions WHERE incident_id = $1 AND id = ANY($2::text[])',
+        [incidentId, wanted],
+      );
+      if (rows.length !== wanted.length) {
+        await client.query('ROLLBACK');
+        return 'unknown_function';
+      }
+    }
+    if (upsert) {
+      await client.query(
+        `INSERT INTO incident_members (id, incident_id, user_id, role)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (incident_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+        [randomUUID(), incidentId, userId, role],
+      );
+    } else {
+      const upd = await client.query(
+        'UPDATE incident_members SET role = $1 WHERE incident_id = $2 AND user_id = $3',
+        [role, incidentId, userId],
+      );
+      if (upd.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return 'not_member';
+      }
+    }
+    await client.query(
+      'DELETE FROM function_members WHERE user_id = $1 AND function_id IN (SELECT id FROM staff_functions WHERE incident_id = $2)',
+      [userId, incidentId],
+    );
+    for (const fid of wanted) {
+      await client.query(
+        'INSERT INTO function_members (id, function_id, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [randomUUID(), fid, userId],
+      );
+    }
+    await client.query('COMMIT');
+    return 'ok';
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 function getPreset(presetId: string) {
