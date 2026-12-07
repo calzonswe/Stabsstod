@@ -4,84 +4,10 @@
 // and access control (session + incident membership required to download).
 
 import { Pool } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
 import { hash } from '@node-rs/argon2';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle');
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-async function applyMigrations(pool: Pool) {
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  const client = await pool.connect();
-  try {
-    await client.query('SELECT pg_advisory_lock($1)', [0x534f4444]);
-    try {
-      for (const file of files) {
-        await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [0x534f4444]);
-    }
-  } finally {
-    client.release();
-  }
-}
-
-function appWithDb() {
-  const config = loadConfig({
-    ...process.env,
-    DATABASE_URL,
-    NODE_ENV: 'test',
-    PORT: '3000',
-    HOST: '0.0.0.0',
-    SITE_ADDRESS: 'localhost',
-    TZ: 'Europe/Stockholm',
-    POSTGRES_PASSWORD: 'stabsstod',
-    ADMIN_USERNAME: 'admin',
-    ADMIN_PASSWORD: 'admin-secret-test',
-    SESSION_SECRET: 'test-secret-do-not-use-in-production',
-    MAX_UPLOAD_MB: '25',
-  });
-  return buildApp({ config });
-}
-
-function sessionCookieOf(res: { headers: unknown }): string | undefined {
-  const headers = res.headers as Record<string, string | string[] | undefined> | undefined;
-  const setCookie = headers?.['set-cookie'];
-  if (!setCookie) return undefined;
-  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const match = cookies.find((c) => typeof c === 'string' && c.startsWith('session='));
-  if (!match) return undefined;
-  return match.split(';')[0].split('=')[1];
-}
-
-async function loginAs(
-  app: Awaited<ReturnType<typeof appWithDb>>,
-  username: string,
-  password: string,
-): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/auth/login',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  });
-  expect(res.statusCode).toBe(200);
-  const token = sessionCookieOf(res);
-  expect(token).toBeDefined();
-  return token!;
-}
+import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
 async function createIncident(
   app: Awaited<ReturnType<typeof appWithDb>>,
@@ -184,7 +110,7 @@ describe('attachment endpoints — plan.md §5.6', () => {
   let incidentId: string;
 
   beforeAll(async () => {
-    const pool = new Pool({ connectionString: DATABASE_URL });
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
 
     const adminHash = await hash('admin123');

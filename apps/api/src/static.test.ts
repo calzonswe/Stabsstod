@@ -15,26 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-function testEnv(overrides: Record<string, string> = {}): Record<string, string> {
-  return {
-    NODE_ENV: 'test',
-    PORT: '3000',
-    HOST: '0.0.0.0',
-    DATABASE_URL,
-    SITE_ADDRESS: 'localhost',
-    TZ: 'Europe/Stockholm',
-    POSTGRES_PASSWORD: 'stabsstod',
-    ADMIN_USERNAME: 'admin',
-    ADMIN_PASSWORD: 'stabsstod',
-    SESSION_SECRET: 'test-secret-do-not-use-in-production',
-    MAX_UPLOAD_MB: '25',
-    ...overrides,
-  };
-}
+import { testEnv } from './testing/testDb.js';
 
 const INDEX_HTML =
   '<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Stabsstöd</title></head><body><div id="root"></div></body></html>';

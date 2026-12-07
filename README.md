@@ -150,6 +150,29 @@ the policy).
 The API sets HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
 a strict CSP (no remote origins) on every response.
 
+## For developers: running the tests
+
+The API tests create and wipe data (they `TRUNCATE` tables), so they must **never** run
+against your real database. They only run against a separate database whose name ends in
+`_test`; anything else is refused before a single test starts.
+
+One-time setup of the test database (the stack's database container must be running):
+
+```bash
+docker compose up -d db
+docker compose exec -T db psql -U postgres -c "CREATE DATABASE stabsstod_test"
+export TEST_DATABASE_URL=postgres://postgres:<db password>@localhost:5432/stabsstod_test
+```
+
+Run everything (type check, lint, all tests) with one command:
+
+```bash
+scripts/check.sh
+```
+
+It prints `ALL CHECKS PASSED` when everything is fine. If `TEST_DATABASE_URL` is unset or
+names a database not ending in `_test`, the tests stop immediately with a clear message.
+
 ## Documentation
 
 - [docs/admin.md](docs/admin.md) — admin guide (CA, users, incidents, sync, backup)

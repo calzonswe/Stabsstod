@@ -9,38 +9,10 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'path';
 import { Pool } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
-import { dirname } from 'path';
-import { fileURLToPath } from 'url';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle'); // /app/drizzle
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-async function applyMigrations(pool: Pool) {
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  const client = await pool.connect();
-  try {
-    // Serialize DDL across test files to avoid deadlocks on concurrent migrations.
-    await client.query('SELECT pg_advisory_lock($1)', [0x534f4444]);
-    try {
-      for (const file of files) {
-        await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [0x534f4444]);
-    }
-  } finally {
-    client.release();
-  }
-}
+import { TEST_DATABASE_URL, applyMigrations } from './testing/testDb.js';
 
 describe('security headers (M38)', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
@@ -48,7 +20,7 @@ describe('security headers (M38)', () => {
   let pool: Pool;
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL });
+    pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
     await pool.end();
 
@@ -63,7 +35,7 @@ describe('security headers (M38)', () => {
 
     const config = loadConfig({
       ...process.env,
-      DATABASE_URL,
+      DATABASE_URL: TEST_DATABASE_URL,
       NODE_ENV: 'test',
       PORT: '3000',
       HOST: '0.0.0.0',

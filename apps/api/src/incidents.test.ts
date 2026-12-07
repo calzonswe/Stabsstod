@@ -1,93 +1,8 @@
 import { Pool } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
 import { hash } from '@node-rs/argon2';
 import { randomUUID } from 'crypto';
-
-const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle'); // /app/drizzle
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-async function applyMigrations(pool: Pool) {
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  const client = await pool.connect();
-  try {
-    // Serialize DDL across test files to avoid deadlocks on concurrent migrations.
-    await client.query('SELECT pg_advisory_lock($1)', [0x534f4444]);
-    try {
-      for (const file of files) {
-        await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [0x534f4444]);
-    }
-  } finally {
-    client.release();
-  }
-}
-
-function appWithDb() {
-  const config = loadConfig({
-    ...process.env,
-    DATABASE_URL,
-    NODE_ENV: 'test',
-    PORT: '3000',
-    HOST: '0.0.0.0',
-    SITE_ADDRESS: 'localhost',
-    TZ: 'Europe/Stockholm',
-    POSTGRES_PASSWORD: 'stabsstod',
-    ADMIN_USERNAME: 'admin',
-    ADMIN_PASSWORD: 'admin-secret-test',
-    SESSION_SECRET: 'test-secret-do-not-use-in-production',
-    MAX_UPLOAD_MB: '25',
-  });
-  return buildApp({ config });
-}
-
-function jsonBody(body: unknown) {
-  return {
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  };
-}
-
-function sessionCookieOf(res: { headers: unknown }): string | undefined {
-  const headers = res.headers as Record<string, string | string[] | undefined> | undefined;
-  const setCookie = headers?.['set-cookie'];
-  if (!setCookie) {
-    return undefined;
-  }
-  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const match = cookies.find((c) => typeof c === 'string' && c.startsWith('session='));
-  if (!match) {
-    return undefined;
-  }
-  return match.split(';')[0].split('=')[1];
-}
-
-async function loginAs(
-  app: Awaited<ReturnType<typeof appWithDb>>,
-  username: string,
-  password: string,
-): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/auth/login',
-    ...jsonBody({ username, password }),
-  });
-  expect(res.statusCode).toBe(200);
-  const token = sessionCookieOf(res);
-  expect(token).toBeDefined();
-  return token!;
-}
+import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
 async function createIncident(
   app: Awaited<ReturnType<typeof appWithDb>>,
@@ -125,7 +40,7 @@ describe('incidents, members, functions', () => {
   let userToken: string;
 
   beforeAll(async () => {
-    const pool = new Pool({ connectionString: DATABASE_URL });
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
 
     const adminHash = await hash('admin123');
@@ -181,7 +96,7 @@ describe('incidents, members, functions', () => {
   describe('POST /api/incidents (create with each preset)', () => {
     it('small preset creates 4 staff functions', async () => {
       const inc = await createIncident(app, adminToken, 'small', true);
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       const { rows } = await pool.query(
         'SELECT COUNT(*) AS c FROM staff_functions WHERE incident_id = $1',
         [inc.id],
@@ -192,7 +107,7 @@ describe('incidents, members, functions', () => {
 
     it('medium preset creates 6 staff functions', async () => {
       const inc = await createIncident(app, adminToken, 'medium', true);
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       const { rows } = await pool.query(
         'SELECT COUNT(*) AS c FROM staff_functions WHERE incident_id = $1',
         [inc.id],
@@ -203,7 +118,7 @@ describe('incidents, members, functions', () => {
 
     it('continental preset creates 9 staff functions', async () => {
       const inc = await createIncident(app, adminToken, 'continental', true);
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       const { rows } = await pool.query(
         'SELECT COUNT(*) AS c FROM staff_functions WHERE incident_id = $1',
         [inc.id],
@@ -310,7 +225,7 @@ describe('incidents, members, functions', () => {
     beforeAll(async () => {
       const inc = await createIncident(app, adminToken, 'small', true);
       incidentId = inc.id;
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       const { rows } = await pool.query(
         'SELECT id FROM staff_functions WHERE incident_id = $1 LIMIT 1',
         [incidentId],
@@ -332,7 +247,7 @@ describe('incidents, members, functions', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ ok: true });
 
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       const { rows } = await pool.query('SELECT name FROM staff_functions WHERE id = $1', [
         functionId,
       ]);
@@ -342,7 +257,7 @@ describe('incidents, members, functions', () => {
 
     it('returns 403 for a regular member', async () => {
       // Add user as staff_member (not chief/deputy) so they can't edit functions.
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       await pool.query(
         `INSERT INTO incident_members (id, incident_id, user_id, role)
          VALUES ($1, $2, $3, 'staff_member')

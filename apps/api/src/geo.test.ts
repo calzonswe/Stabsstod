@@ -3,100 +3,16 @@
 // Search tests with a small fixture (pg_trgm on places + admin_areas).
 
 import { Pool } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
 import { hash } from '@node-rs/argon2';
-
-const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle'); // /app/drizzle
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-async function applyMigrations(pool: Pool) {
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  const client = await pool.connect();
-  try {
-    await client.query('SELECT pg_advisory_lock($1)', [0x534f4444]);
-    try {
-      for (const file of files) {
-        await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [0x534f4444]);
-    }
-  } finally {
-    client.release();
-  }
-}
-
-function appWithDb() {
-  const config = loadConfig({
-    ...process.env,
-    DATABASE_URL,
-    NODE_ENV: 'test',
-    PORT: '3000',
-    HOST: '0.0.0.0',
-    SITE_ADDRESS: 'localhost',
-    TZ: 'Europe/Stockholm',
-    POSTGRES_PASSWORD: 'stabsstod',
-    ADMIN_USERNAME: 'admin',
-    ADMIN_PASSWORD: 'admin-secret-test',
-    SESSION_SECRET: 'test-secret-do-not-use-in-production',
-    MAX_UPLOAD_MB: '25',
-  });
-  return buildApp({ config });
-}
-
-function jsonBody(body: unknown) {
-  return {
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  };
-}
-
-function sessionCookieOf(res: { headers: unknown }): string | undefined {
-  const headers = res.headers as Record<string, string | string[] | undefined> | undefined;
-  const setCookie = headers?.['set-cookie'];
-  if (!setCookie) {
-    return undefined;
-  }
-  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const match = cookies.find((c) => typeof c === 'string' && c.startsWith('session='));
-  if (!match) {
-    return undefined;
-  }
-  return match.split(';')[0].split('=')[1];
-}
-
-async function loginAs(
-  app: Awaited<ReturnType<typeof appWithDb>>,
-  username: string,
-  password: string,
-): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/auth/login',
-    ...jsonBody({ username, password }),
-  });
-  expect(res.statusCode).toBe(200);
-  const token = sessionCookieOf(res);
-  expect(token).toBeDefined();
-  return token!;
-}
+import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
 describe('GET /api/geo/search', () => {
   let app: Awaited<ReturnType<typeof appWithDb>>;
   let token: string;
 
   beforeAll(async () => {
-    const pool = new Pool({ connectionString: DATABASE_URL });
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
 
     const hashStr = await hash('geo123');
@@ -110,11 +26,11 @@ describe('GET /api/geo/search', () => {
     // Fixture places (idempotent: data may persist across test runs).
     await pool.query(
       `INSERT INTO places (id, name, kind, lat, lon, kommun, lan, bbox) VALUES
-       ('p-stockholm', 'Stockholm', 'place', 59.3293, 18.0686, 'Stockholm', 'Stockholms lan', '17.9,59.2,18.2,59.4'),
+       ('p-stockholm', 'Stockholm', 'place', 59.3293, 18.0686, 'Stockholm', 'Stockholms län', '17.9,59.2,18.2,59.4'),
        ('p-goteborg', 'Göteborg', 'place', 57.7089, 11.9746, 'Göteborg', 'Vastra Gotalands lan', '11.8,57.6,12.1,57.8'),
        ('p-uppsala', 'Uppsala', 'place', 59.8586, 17.6389, 'Uppsala', 'Uppsala lan', '17.5,59.7,17.8,60.0'),
        ('p-malmo', 'Malmö', 'place', 55.6050, 13.0038, 'Malmö', 'Skane lan', '12.9,55.5,13.1,55.7'),
-       ('street-drottninggatan', 'Drottninggatan', 'street', 59.3345, 18.0600, 'Stockholm', 'Stockholms lan', NULL)
+       ('street-drottninggatan', 'Drottninggatan', 'street', 59.3345, 18.0600, 'Stockholm', 'Stockholms län', NULL)
        ON CONFLICT (id) DO NOTHING`,
     );
 
@@ -157,7 +73,17 @@ describe('GET /api/geo/search', () => {
       headers: { cookie: `session=${token}` },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { results: Array<{ id: string; type: string; name: string; lat?: number | null; lon?: number | null; kommun?: string | null; lan?: string | null }> };
+    const body = res.json() as {
+      results: Array<{
+        id: string;
+        type: string;
+        name: string;
+        lat?: number | null;
+        lon?: number | null;
+        kommun?: string | null;
+        lan?: string | null;
+      }>;
+    };
     const stockholm = body.results.find((r) => r.id === 'p-stockholm');
     expect(stockholm).toBeDefined();
     expect(stockholm!.type).toBe('place');
@@ -175,7 +101,9 @@ describe('GET /api/geo/search', () => {
       headers: { cookie: `session=${token}` },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { results: Array<{ id: string; type: string; name: string; geojson?: unknown }> };
+    const body = res.json() as {
+      results: Array<{ id: string; type: string; name: string; geojson?: unknown }>;
+    };
     const lan = body.results.find((r) => r.id === 'a-stockholms-lan');
     expect(lan).toBeDefined();
     expect(lan!.type).toBe('area');
@@ -209,7 +137,7 @@ describe('GET /api/geo/area/:id', () => {
   let token: string;
 
   beforeAll(async () => {
-    const pool = new Pool({ connectionString: DATABASE_URL });
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
 
     const hashStr = await hash('geo123');
@@ -256,7 +184,10 @@ describe('GET /api/geo/area/:id', () => {
   it('requires authentication', async () => {
     const appNoAuth = await appWithDb();
     try {
-      const res = await appNoAuth.inject({ method: 'GET', url: '/api/geo/area/a-stockholms-kommun' });
+      const res = await appNoAuth.inject({
+        method: 'GET',
+        url: '/api/geo/area/a-stockholms-kommun',
+      });
       expect(res.statusCode).toBe(401);
     } finally {
       await appNoAuth.close();

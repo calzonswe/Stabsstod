@@ -1,71 +1,14 @@
 import { Pool } from 'pg';
-import { readdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
 import { hash } from '@node-rs/argon2';
+import {
+  TEST_DATABASE_URL,
+  applyMigrations,
+  appWithDb,
+  sessionCookieOf,
+} from './testing/testDb.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle'); // /app/drizzle
-
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-
-async function applyMigrations(pool: Pool) {
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql'))
-    .sort();
-  const client = await pool.connect();
-  try {
-    // Serialize DDL across test files to avoid deadlocks on concurrent migrations.
-    await client.query('SELECT pg_advisory_lock($1)', [0x534f4444]);
-    try {
-      for (const file of files) {
-        await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-      }
-    } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [0x534f4444]);
-    }
-  } finally {
-    client.release();
-  }
-}
-
-function appWithDb() {
-  const config = loadConfig({
-    ...process.env,
-    DATABASE_URL,
-    NODE_ENV: 'test',
-    PORT: '3000',
-    HOST: '0.0.0.0',
-    SITE_ADDRESS: 'localhost',
-    TZ: 'Europe/Stockholm',
-    POSTGRES_PASSWORD: 'stabsstod',
-    ADMIN_USERNAME: 'admin',
-    ADMIN_PASSWORD: 'admin-secret-test',
-    SESSION_SECRET: 'test-secret-do-not-use-in-production',
-    MAX_UPLOAD_MB: '25',
-  });
-  return buildApp({ config });
-}
-
-function sessionCookieOf(res: { headers: unknown }): string | undefined {
-  const headers = res.headers as Record<string, string | string[] | undefined> | undefined;
-  const setCookie = headers?.['set-cookie'];
-  if (!setCookie) {
-    return undefined;
-  }
-  const cookies = Array.isArray(setCookie) ? setCookie : [setCookie];
-  const match = cookies.find((c) => typeof c === 'string' && c.startsWith('session='));
-  if (!match) {
-    return undefined;
-  }
-  return match.split(';')[0].split('=')[1];
-}
-
-function jsonBody(username: string, password: string) {
+function credsBody(username: string, password: string) {
   return {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -76,7 +19,7 @@ describe('authentication', () => {
   let app: Awaited<ReturnType<typeof appWithDb>>;
 
   beforeAll(async () => {
-    const pool = new Pool({ connectionString: DATABASE_URL });
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
     // Insert a test user with a known password.
     const passwordHash = await hash('password123');
@@ -128,7 +71,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'wrong'),
+        ...credsBody('testuser', 'wrong'),
       });
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ error: 'invalid credentials' });
@@ -138,7 +81,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'password123'),
+        ...credsBody('testuser', 'password123'),
       });
       expect(res.statusCode).toBe(200);
       const body = res.json();
@@ -153,7 +96,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('nosuchuser', 'password123'),
+        ...credsBody('nosuchuser', 'password123'),
       });
       expect(res.statusCode).toBe(401);
     });
@@ -165,7 +108,7 @@ describe('authentication', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/api/auth/login',
-          ...jsonBody('ratelimit-user', 'wrong'),
+          ...credsBody('ratelimit-user', 'wrong'),
         });
         expect(res.statusCode).toBe(401);
       }
@@ -173,7 +116,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('ratelimit-user', 'wrong'),
+        ...credsBody('ratelimit-user', 'wrong'),
       });
       expect(res.statusCode).toBe(429);
     });
@@ -189,7 +132,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'password123'),
+        ...credsBody('testuser', 'password123'),
       });
       const token = sessionCookieOf(login);
       expect(token).toBeDefined();
@@ -220,7 +163,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'password123'),
+        ...credsBody('testuser', 'password123'),
       });
       const token = sessionCookieOf(login)!;
 
@@ -237,7 +180,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'password123'),
+        ...credsBody('testuser', 'password123'),
       });
       const token = sessionCookieOf(login)!;
 
@@ -257,7 +200,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'newpassword456'),
+        ...credsBody('testuser', 'newpassword456'),
       });
       expect(res.statusCode).toBe(200);
     });
@@ -278,7 +221,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('testuser', 'newpassword456'),
+        ...credsBody('testuser', 'newpassword456'),
       });
       const token = sessionCookieOf(login)!;
 
@@ -308,7 +251,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('policy-user', 'currentpass99'),
+        ...credsBody('policy-user', 'currentpass99'),
       });
       expect(login.statusCode).toBe(200);
       return sessionCookieOf(login)!;
@@ -358,7 +301,7 @@ describe('authentication', () => {
       const login = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('policy2-user', 'currentpass99'),
+        ...credsBody('policy2-user', 'currentpass99'),
       });
       expect(login.statusCode).toBe(200);
       const token = sessionCookieOf(login)!;
@@ -377,7 +320,7 @@ describe('authentication', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('policy2-user', 'newpassword789'),
+        ...credsBody('policy2-user', 'newpassword789'),
       });
       expect(res.statusCode).toBe(200);
     });
@@ -391,18 +334,18 @@ describe('authentication', () => {
       expect(res.statusCode).toBe(401);
     });
 
-    it('lists the user\'s sessions and marks the current one', async () => {
+    it("lists the user's sessions and marks the current one", async () => {
       const login1 = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('sessions-user', 'currentpass99'),
+        ...credsBody('sessions-user', 'currentpass99'),
         headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
       });
       const token1 = sessionCookieOf(login1)!;
       const login2 = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('sessions-user', 'currentpass99'),
+        ...credsBody('sessions-user', 'currentpass99'),
         headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
       });
       const token2 = sessionCookieOf(login2)!;
@@ -431,13 +374,13 @@ describe('authentication', () => {
       const login1 = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('sessions-user', 'currentpass99'),
+        ...credsBody('sessions-user', 'currentpass99'),
       });
       const token1 = sessionCookieOf(login1)!;
       const login2 = await app.inject({
         method: 'POST',
         url: '/api/auth/login',
-        ...jsonBody('sessions-user', 'currentpass99'),
+        ...credsBody('sessions-user', 'currentpass99'),
       });
       const token2 = sessionCookieOf(login2)!;
 
@@ -459,7 +402,7 @@ describe('authentication', () => {
         expect(me.statusCode).toBe(401);
       }
 
-      const pool = new Pool({ connectionString: DATABASE_URL });
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
       try {
         const { rows } = await pool.query(
           `SELECT count(*)::int AS n
