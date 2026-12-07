@@ -143,7 +143,7 @@ function Home() {
   );
 }
 
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireLogin({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const { t } = useTranslation();
   if (loading) {
@@ -158,10 +158,17 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  if (user.mustChangePassword) {
-    return <Navigate to="/change-password" replace />;
-  }
   return <>{children}</>;
+}
+
+// RequireLogin plus the forced password change redirect.
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return (
+    <RequireLogin>
+      {user?.mustChangePassword ? <Navigate to="/change-password" replace /> : children}
+    </RequireLogin>
+  );
 }
 
 export default function App() {
@@ -175,9 +182,9 @@ export default function App() {
         {
           path: '/change-password',
           element: (
-            <RequireAuth>
+            <RequireLogin>
               <ChangePassword />
-            </RequireAuth>
+            </RequireLogin>
           ),
         },
         {
