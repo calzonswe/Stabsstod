@@ -155,7 +155,7 @@ const pushBodySchema = z.object({
   records: z.array(RecordEnvelopeSchema).max(100),
 });
 
-const retractPayloadSchema = z.object({ reason: z.string().optional() });
+const retractPayloadSchema = z.object({ reason: z.string().trim().min(1).max(2000) }).strict();
 
 type PushResult =
   | { status: 'accepted'; serverSeq: number }
@@ -238,13 +238,23 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       // Retract: only the original author or chief/deputy may retract.
       if (record.kind === 'retract') {
         const orig = await pool.query(
-          `SELECT author_id FROM records
-            WHERE incident_id = $1 AND entity_id = $2
+          `SELECT author_id, entity_type FROM records
+            WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
             ORDER BY server_seq ASC LIMIT 1`,
           [incidentId, record.entityId],
         );
-        // Unknown entity (original not synced yet): the retracting user counts as author.
-        const originalAuthor: string = orig.rows[0]?.author_id ?? record.authorId;
+        if (orig.rows.length === 0) {
+          results.push({ status: 'rejected', reason: 'retract of unknown entity' });
+          continue;
+        }
+        if (orig.rows[0].entity_type !== record.entityType) {
+          results.push({
+            status: 'rejected',
+            reason: 'retract entityType does not match the original',
+          });
+          continue;
+        }
+        const originalAuthor: string = orig.rows[0].author_id;
         const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
         if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
           results.push({

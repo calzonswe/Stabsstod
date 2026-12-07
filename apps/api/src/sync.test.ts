@@ -55,7 +55,7 @@ function makeRecord(
   return {
     id: `rec-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     entityId: 'entity-1',
-    entityType: 'log_entry',
+    entityType: (overrides.entityType as string | undefined) ?? 'log_entry',
     incidentId,
     parentIds: [],
     functionId: overrides.functionId !== undefined ? (overrides.functionId as string | null) : 'fn-1',
@@ -131,6 +131,51 @@ describe('sync endpoints — plan.md §5.3', () => {
   });
 
   describe('POST /api/sync/push', () => {
+    it('rejects a retract with a missing or empty reason', async () => {
+      const put = makeRecord(incidentId, { entityId: 'entity-reason-1', functionId: null });
+      const bad1 = makeRecord(incidentId, { entityId: 'entity-reason-1', kind: 'retract', payload: {}, functionId: null });
+      const bad2 = makeRecord(incidentId, { entityId: 'entity-reason-1', kind: 'retract', payload: { reason: '  ' }, functionId: null });
+      const res = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [put, bad1, bad2] }),
+      });
+      const r = res.json().results;
+      expect(r[0].status).toBe('accepted');
+      expect(r[1].status).toBe('rejected');
+      expect(r[2].status).toBe('rejected');
+    });
+
+    it('rejects a retract before its put, accepts put+retract in one batch', async () => {
+      const retract = makeRecord(incidentId, { entityId: 'entity-order-1', kind: 'retract', payload: { reason: 'x' }, functionId: null });
+      const first = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [retract] }),
+      });
+      expect(first.json().results[0]).toEqual({ status: 'rejected', reason: 'retract of unknown entity' });
+
+      const put = makeRecord(incidentId, { entityId: 'entity-order-1', functionId: null });
+      const retract2 = makeRecord(incidentId, { entityId: 'entity-order-1', kind: 'retract', payload: { reason: 'x' }, functionId: null });
+      const both = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [put, retract2] }),
+      });
+      expect(both.json().results.map((x: { status: string }) => x.status)).toEqual(['accepted', 'accepted']);
+    });
+
+    it('rejects a retract whose entityType differs from the original', async () => {
+      const put = makeRecord(incidentId, { entityId: 'entity-type-1', functionId: null });
+      const retract = makeRecord(incidentId, { entityId: 'entity-type-1', kind: 'retract', entityType: 'fact_item', payload: { reason: 'x' }, functionId: null });
+      const res = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [put, retract] }),
+      });
+      expect(res.json().results[1].status).toBe('rejected');
+    });
+
     it('rejects a record whose authorId is not the signed-in user', async () => {
       const r = makeRecord(incidentId, { authorId: adminId, functionId: null });
       const res = await app.inject({
