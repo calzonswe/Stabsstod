@@ -26,7 +26,8 @@ cp .env.example .env
 Open `.env` in a text editor and set these two values (the stack refuses to start
 without them, on purpose):
 
-- `POSTGRES_PASSWORD` - the database password. Pick a long one.
+- `POSTGRES_PASSWORD` - the database password. Pick a long one, using only letters and
+  digits (no symbols such as `@`, `:` or `/`, because it is placed inside a web address).
 - `ADMIN_PASSWORD` - the first password of the `admin` user. You must change it at the
   first login.
 
