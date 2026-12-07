@@ -37,3 +37,17 @@ browser only allows the service worker (the offline engine) on secure pages.
 
 The organisation runs its own reverse proxy. Compose contains only `db` and `api`. See
 `PROGRESS.md` M3. Superseded and completed by the decision above.
+
+## 2026-12-07 — Backups verified, rotated and rehearsed (A3)
+
+**Chosen:** `backup.sh` runs under bash with `pipefail` (plain `sh` has no `pipefail`, so a
+failed `pg_dump | gzip` used to look like success), never starts containers, checks the dump
+(`gzip -t` + "dump complete" marker), records row counts in `manifest.txt`, removes its own
+half-made folder on failure, and keeps the newest 14 timestamp folders. Attachments are read
+with `docker run` on the already-present api image, so the api need not be running.
+`restore.sh` asks for confirmation (`--yes` skips) and accepts `COMPOSE_PROJECT`/`COMPOSE_FILE`.
+`restore-drill.sh` restores into a throwaway project (`stabsstod-drill`, reusing
+`docker-compose.e2e.yml`, api on port 3102 via `E2E_PORT`) and compares counts.
+
+**Rejected:** keeping `/bin/sh` scripts (no `pipefail`); a dedicated drill compose file
+(duplicates config, would drift from the e2e one).

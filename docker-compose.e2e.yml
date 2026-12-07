@@ -26,7 +26,7 @@ services:
       ATTACHMENTS_DIR: /data/attachments
       MAPS_DIR: /app/data/maps
     depends_on: { db: { condition: service_healthy } }
-    ports: ['127.0.0.1:3101:3000']
+    ports: ['127.0.0.1:${E2E_PORT:-3101}:3000']
     volumes:
       - e2e_attachments:/data/attachments
       - ./data/maps:/app/data/maps:ro

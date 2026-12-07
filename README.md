@@ -141,27 +141,69 @@ Without the CA, the app still works over plain HTTP on `localhost`, but service 
 
 ### 8. Backup and restore
 
-Everything that is not in git lives in the `db` and `attachments` Docker volumes.
-`scripts/backup.sh` backs both up:
+Everything that is not in git lives in the `db` and `attachments` Docker volumes. Two
+things are NOT in the volumes and must be kept safe separately: the `.env` file (store a
+copy in your password manager) and your backups (see "Copy backups off the server").
+
+**Take a backup (step by step)**
+
+1. Open a terminal on the server and go to the project folder: `cd /path/to/stabsstod`
+2. Run `scripts/backup.sh`
+3. It must end with `Backup complete: data/backups/<date-time> (records: N, incidents: N)`.
+   Anything else (`BACKUP FAILED ...`) means there is NO good backup; the script then exits
+   with an error and deletes the half-made folder.
+
+Each backup is a folder `data/backups/<YYYYMMDD-HHMMSS>/` with `db.sql.gz` (the
+database), `attachments.tar.gz` (uploaded files) and `manifest.txt` (when, which version,
+how many records and incidents). The stack keeps running during a backup, but the `db`
+container must be up (the script tells you if it is not). The newest 14 backups are
+kept; older ones are removed automatically (change with `KEEP_BACKUPS=30 scripts/backup.sh`).
+Other files in `data/backups/` (such as `backup.log`) are never touched.
+
+**Run it every night (cron = the server's built-in scheduler)**
+
+1. Run `crontab -e`
+2. Add this line (change the path), save and exit:
 
 ```
-scripts/backup.sh
-# → data/backups/<YYYYMMDD-HHMMSS>/
-#     db.sql.gz          pg_dump of the database
-#     attachments.tar.gz the attachments volume
-#     manifest.txt       what was backed up, when, and from which git commit
+0 2 * * * cd /path/to/stabsstod && scripts/backup.sh >> data/backups/backup.log 2>&1
 ```
 
-The backup is taken online through the running containers — the stack keeps serving.
+3. Once a week, look at the end of `data/backups/backup.log`: it should say
+   `Backup complete` for every night. A `BACKUP FAILED` line means that night failed.
 
-Restore with `scripts/restore.sh` (newest backup unless you pass a directory):
+**Copy backups off the server**
+
+A backup on the same disk is lost together with the server. Regularly copy
+`data/backups/` to another disk or another machine, for example
+`rsync -a data/backups/ /mnt/usb-disk/stabsstod-backups/`, and keep `.env` in a password
+manager.
+
+**Practise a restore (monthly)**
+
+A backup you have never restored is a hope, not a backup. The drill restores a backup
+into a throwaway copy of the stack and checks it; your live system is not touched:
+
+```
+scripts/restore-drill.sh data/backups/<YYYYMMDD-HHMMSS>
+```
+
+It must end with `DRILL PASSED` and show the same record and incident counts as the
+backup's `manifest.txt`. `DRILL FAILED` means that backup cannot be trusted: take a new
+one and tell whoever maintains the system. The drill removes its temporary copy when it
+finishes (it briefly uses port 3102 and the `stabsstod-drill` project name).
+
+**Restore for real (after a disaster)**
 
 ```
 scripts/restore.sh [data/backups/<YYYYMMDD-HHMMSS>]
 ```
 
-The restore is **destructive**: the current database and attachments are replaced by the
-backup. `.env` is **not** part of the backup — keep it separately.
+Without a folder the newest backup is used. The restore is **destructive**: the current
+database and attachments are replaced, so the script asks you to type `yes` first (skip the
+question with `--yes`). Take a fresh backup first unless you are sure you do not need the
+current state. On a new machine: install Docker, put the repo and your `.env` in place,
+run `docker compose up -d`, then `scripts/restore.sh`.
 
 ### 9. Air-gapped install
 
