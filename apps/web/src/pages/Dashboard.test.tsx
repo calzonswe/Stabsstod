@@ -370,4 +370,20 @@ describe('Dashboard (M32)', () => {
     expect(screen.getByText('Inga kommande briefningar')).toBeInTheDocument();
     expect(screen.getByText('Inga kartobjekt')).toBeInTheDocument();
   });
+  it('re-reads the store as soon as a record arrives (B2: live, no 5 s poll wait)', async () => {
+    const store = makeStore('user-b2-live');
+    renderDashboard(store);
+    await waitFor(() => {
+      expect(screen.getByText('Brand i industriområde')).toBeInTheDocument();
+    });
+    await seed(store, 'log-live', 'log_entry', {
+      text: 'Live-post B2',
+      category: 'info',
+      eventTime: new Date().toISOString(),
+      source: '',
+      visibility: 'incident',
+    });
+    // waitFor's default 1 s timeout is well below the 5 s poll interval.
+    await waitFor(() => expect(screen.getByText('Live-post B2')).toBeInTheDocument());
+  });
 });

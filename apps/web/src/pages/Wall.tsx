@@ -112,9 +112,13 @@ export function Wall({
       }
     };
     void load();
+    // B2: re-read as soon as a record is ingested (local write or pulled by
+    // the shared sync engine); the interval stays as a safety net.
+    const off = store?.subscribe(() => void load());
     const timer = setInterval(() => void load(), REFRESH_INTERVAL_MS);
     return () => {
       active = false;
+      off?.();
       clearInterval(timer);
     };
   }, [store, incidentId]);

@@ -301,4 +301,17 @@ describe('Wall (M37)', () => {
       ).toBeInTheDocument(),
     );
   });
+  it('re-reads the store as soon as a record arrives (B2: live, no 30 s poll wait)', async () => {
+    const store = makeStore('user-wall-b2-live');
+    renderWall(store);
+    await waitFor(() => expect(screen.getByText(/Testinsats/)).toBeInTheDocument());
+    await seed(store, 'mission-live', EntityType.mission, {
+      content: 'Live-uppdrag B2',
+      staffShouldDo: '',
+      staffShouldNotDo: '',
+      deadline: null,
+      issuedBy: 'user-chief',
+    });
+    await waitFor(() => expect(screen.getByText('Live-uppdrag B2')).toBeInTheDocument());
+  });
 });

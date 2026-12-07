@@ -323,9 +323,13 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
       }
     };
     void load();
+    // B2: re-read as soon as a record is ingested (local write or pulled by
+    // the shared sync engine); the interval also refreshes outbox state.
+    const off = store.subscribe(() => void load());
     const timer = setInterval(() => void load(), 5000);
     return () => {
       active = false;
+      off();
       clearInterval(timer);
     };
   }, [store, incidentId]);
