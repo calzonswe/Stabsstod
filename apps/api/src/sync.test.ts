@@ -45,6 +45,9 @@ async function addMember(
   expect(res.statusCode).toBe(201);
 }
 
+// Set in beforeAll: the admin, who pushes most records.
+let defaultAuthorId = 'author-1';
+
 function makeRecord(
   incidentId: string,
   overrides: Record<string, unknown> = {},
@@ -55,12 +58,12 @@ function makeRecord(
     entityType: 'log_entry',
     incidentId,
     parentIds: [],
-    functionId: 'fn-1',
-    authorId: 'author-1',
+    functionId: overrides.functionId !== undefined ? (overrides.functionId as string | null) : 'fn-1',
+    authorId: (overrides.authorId as string | undefined) ?? defaultAuthorId,
     deviceId: 'device-1',
     hlc: '000000000000001-00001-device-1',
     createdAtClient: new Date().toISOString(),
-    kind: 'put',
+    kind: (overrides.kind as string | undefined) ?? 'put',
     schemaVersion: 1,
     payload:
       overrides.payload !== undefined
@@ -99,6 +102,7 @@ describe('sync endpoints — plan.md §5.3', () => {
       ['user-m10-admin-1', 'm10admin', adminHash],
     );
     adminId = adminRows[0].id;
+    defaultAuthorId = adminId;
 
     const userHash = await hash('user123');
     const { rows: userRows } = await pool.query(
@@ -127,6 +131,71 @@ describe('sync endpoints — plan.md §5.3', () => {
   });
 
   describe('POST /api/sync/push', () => {
+    it('rejects a record whose authorId is not the signed-in user', async () => {
+      const r = makeRecord(incidentId, { authorId: adminId, functionId: null });
+      const res = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [r] }),
+      });
+      expect(res.json().results[0]).toEqual({
+        status: 'rejected',
+        reason: expect.stringContaining('authorId must be the signed-in user'),
+      });
+    });
+
+    it('rejects a retract of another user\'s entity by a staff member', async () => {
+      const original = makeRecord(incidentId, { entityId: 'entity-retract-1', authorId: adminId, functionId: null });
+      await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [original] }),
+      });
+      const retract = makeRecord(incidentId, {
+        entityId: 'entity-retract-1', authorId: userId, kind: 'retract',
+        payload: { reason: 'test' }, functionId: null,
+      });
+      const res = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [retract] }),
+      });
+      expect(res.json().results[0].status).toBe('rejected');
+    });
+
+    it('lets the chief retract another user\'s entity', async () => {
+      const detail = await app.inject({
+        method: 'GET', url: `/api/incidents/${incidentId}`,
+        headers: { cookie: `session=${adminToken}` },
+      });
+      const fnId: string = detail.json().functions[0].id;
+      const patch = await app.inject({
+        method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ userId, role: 'staff_member', functionIds: [fnId] }),
+      });
+      expect(patch.statusCode).toBe(200);
+
+      const own = makeRecord(incidentId, { entityId: 'entity-retract-2', authorId: userId, functionId: fnId });
+      const put = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [own] }),
+      });
+      expect(put.json().results[0].status).toBe('accepted');
+
+      const retract = makeRecord(incidentId, {
+        entityId: 'entity-retract-2', authorId: adminId, kind: 'retract',
+        payload: { reason: 'duplicate' }, functionId: fnId,
+      });
+      const res = await app.inject({
+        method: 'POST', url: '/api/sync/push',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ incidentId, records: [retract] }),
+      });
+      expect(res.json().results[0].status).toBe('accepted');
+    });
+
     it('accepts valid records and assigns server_seq', async () => {
       const r1 = makeRecord(incidentId);
       const r2 = makeRecord(incidentId, {
@@ -193,6 +262,7 @@ describe('sync endpoints — plan.md §5.3', () => {
         entityType: 'mission',
         entityId: 'entity-mission',
         functionId: 'fn-1',
+        authorId: userId,
       });
 
       const res = await app.inject({

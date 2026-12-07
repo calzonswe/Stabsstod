@@ -47,6 +47,8 @@ async function addMember(
   expect(res.statusCode).toBe(201);
 }
 
+let defaultAuthorId = 'author-1';
+
 function makeAttachmentRecord(
   incidentId: string,
   hash: string,
@@ -59,7 +61,7 @@ function makeAttachmentRecord(
     incidentId,
     parentIds: [],
     functionId: null,
-    authorId: 'author-1',
+    authorId: defaultAuthorId,
     deviceId: 'device-1',
     hlc: '000000000000001-00001-device-1',
     createdAtClient: new Date().toISOString(),
@@ -122,6 +124,7 @@ describe('attachment endpoints — plan.md §5.6', () => {
       ['user-m28-admin-1', 'm28admin', adminHash],
     );
     adminId = adminRows[0].id;
+    defaultAuthorId = adminId;
 
     const userHash = await hash('user123');
     const { rows: userRows } = await pool.query(

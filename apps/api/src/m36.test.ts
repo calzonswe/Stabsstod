@@ -31,6 +31,9 @@ async function createIncident(
   return res.json().incident.id;
 }
 
+// Set in beforeAll: the admin who pushes the records.
+let defaultAuthorId = 'author-1';
+
 function makeRecord(
   incidentId: string,
   overrides: Record<string, unknown> = {},
@@ -42,7 +45,7 @@ function makeRecord(
     incidentId,
     parentIds: [],
     functionId: null,
-    authorId: 'author-1',
+    authorId: defaultAuthorId,
     deviceId: 'device-1',
     hlc: '000000000000001-00001-device-1',
     createdAtClient: new Date().toISOString(),
@@ -76,13 +79,14 @@ describe('M36 — closed incident permissions', () => {
     await applyMigrations(pool);
 
     const adminHash = await hash('admin123');
-    await pool.query(
+    const { rows: adminRows } = await pool.query(
       `INSERT INTO users (id, username, role, must_change_password, disabled, preferred_language, password_hash)
        VALUES ($1, $2, 'admin', false, false, 'sv', $3)
        ON CONFLICT (username) DO UPDATE SET role = EXCLUDED.role, password_hash = EXCLUDED.password_hash, disabled = false
        RETURNING id`,
       ['user-m36-admin-1', 'm36admin', adminHash],
     );
+    defaultAuthorId = adminRows[0].id;
 
     await pool.query('TRUNCATE records, staff_functions, incident_members, incidents CASCADE');
     await pool.end();

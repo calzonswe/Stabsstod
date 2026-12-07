@@ -155,6 +155,8 @@ const pushBodySchema = z.object({
   records: z.array(RecordEnvelopeSchema).max(100),
 });
 
+const retractPayloadSchema = z.object({ reason: z.string().optional() });
+
 type PushResult =
   | { status: 'accepted'; serverSeq: number }
   | { status: 'duplicate' }
@@ -224,6 +226,35 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         continue;
       }
 
+      // Authorship: the record must be written as the signed-in user.
+      if (record.authorId !== sessionUser.user_id) {
+        results.push({
+          status: 'rejected',
+          reason: `record ${record.id}: authorId must be the signed-in user`,
+        });
+        continue;
+      }
+
+      // Retract: only the original author or chief/deputy may retract.
+      if (record.kind === 'retract') {
+        const orig = await pool.query(
+          `SELECT author_id FROM records
+            WHERE incident_id = $1 AND entity_id = $2
+            ORDER BY server_seq ASC LIMIT 1`,
+          [incidentId, record.entityId],
+        );
+        // Unknown entity (original not synced yet): the retracting user counts as author.
+        const originalAuthor: string = orig.rows[0]?.author_id ?? record.authorId;
+        const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
+        if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
+          results.push({
+            status: 'rejected',
+            reason: 'forbidden: only the author or chief/deputy may retract',
+          });
+          continue;
+        }
+      }
+
       // Permission check via can(). A closed incident is read-only except
       // for evaluation records (M36).
       const rl = recordLikeFromEnvelope(record);
@@ -236,7 +267,13 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       }
 
       // Payload validation via entity registry.
-      const validation = validateEntityPayload(record.entityType as EntityType, record.payload);
+      // A retract carries only { reason }, not the entity's own payload.
+      const validation =
+        record.kind === 'retract'
+          ? retractPayloadSchema.safeParse(record.payload).success
+            ? { success: true as const }
+            : { success: false as const }
+          : validateEntityPayload(record.entityType as EntityType, record.payload);
       if (!validation.success) {
         results.push({
           status: 'rejected',
