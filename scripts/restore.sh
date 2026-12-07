@@ -41,8 +41,8 @@ fail() {
 }
 
 if [ -z "$BACKUP" ]; then
-  BACKUP="$(ls -1d data/backups/*/ 2>/dev/null | sort | tail -1 || true)"
-  BACKUP="${BACKUP%/}"
+  BACKUP="$(ls -1 data/backups 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}$' | sort | tail -1 || true)"
+  [ -z "$BACKUP" ] || BACKUP="data/backups/$BACKUP"
 fi
 [ -n "$BACKUP" ] || fail "no backup found under data/backups/. Create one with scripts/backup.sh"
 

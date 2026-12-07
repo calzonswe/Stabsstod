@@ -162,15 +162,22 @@ Other files in `data/backups/` (such as `backup.log`) are never touched.
 
 **Run it every night (cron = the server's built-in scheduler)**
 
-1. Run `crontab -e`
-2. Add this line (change the path), save and exit:
+1. In the project folder, create the backup folder once (it is not in git, so it does
+   not exist on a fresh clone): `mkdir -p data/backups`
+2. Make sure the user who owns the cron job may run Docker (try `docker ps` as that user).
+3. Run `crontab -e` and add these two lines (change the path), save and exit. The first
+   line gives cron a full PATH, because cron starts with a very small one and would not
+   find `docker`:
 
 ```
+PATH=/usr/local/bin:/usr/bin:/bin
 0 2 * * * cd /path/to/stabsstod && scripts/backup.sh >> data/backups/backup.log 2>&1
 ```
 
-3. Once a week, look at the end of `data/backups/backup.log`: it should say
-   `Backup complete` for every night. A `BACKUP FAILED` line means that night failed.
+4. Test it once by hand with the same command: `cd /path/to/stabsstod && scripts/backup.sh`
+5. Once a week, look at the end of `data/backups/backup.log`: it should say
+   `Backup complete` for every night. Every start, complete and failed line begins with the
+   date and time; a `BACKUP FAILED` line tells you which night failed and why.
 
 **Copy backups off the server**
 
