@@ -137,12 +137,24 @@ export default function Incidents() {
                   </td>
                   <td className="px-4 py-3 text-sm text-slate-600">{inc.role}</td>
                   <td className="px-4 py-3 text-sm">
-                    <Link
-                      to={`/incidents/${inc.id}`}
-                      className="text-sm text-indigo-600 hover:text-indigo-700"
-                    >
-                      {t('incidents.col.open')}
-                    </Link>
+                    <div className="flex gap-3">
+                      <Link
+                        to={
+                          inc.role === 'chief_of_staff' || inc.role === 'deputy_chief' || inc.role === 'decision_maker'
+                            ? `/incidents/${inc.id}/dashboard`
+                            : `/incidents/${inc.id}/home`
+                        }
+                        className="text-sm text-indigo-600 hover:text-indigo-700"
+                      >
+                        {t('incidents.col.open')}
+                      </Link>
+                      <Link
+                        to={`/incidents/${inc.id}`}
+                        className="text-sm text-indigo-600 hover:text-indigo-700"
+                      >
+                        {t('incidents.col.workspace')}
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))

@@ -384,6 +384,9 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
           <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700">
             {t('dashboard.back')}
           </Link>
+          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700">
+            {t('dashboard.toWorkspace')}
+          </Link>
           <span title={t('dashboard.elapsed')} className="font-mono text-lg font-bold text-slate-900 tabular-nums">
             {elapsed ?? '--:--:--'}
           </span>

@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { can, type Actor, type IncidentRole } from '@stabsstod/shared';
 import MemberEditor from './MemberEditor.js';
 import Logbook from './Logbook.js';
@@ -28,6 +28,7 @@ import Briefings from './Briefings.js';
 import Map from './Map.js';
 import Resources from './Resources.js';
 import Shifts from './Shifts.js';
+import Reports from './Reports.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
@@ -287,6 +288,12 @@ export default function IncidentWorkspace() {
               <span className="font-medium">{t('incidents.header.elapsed')}</span>
               <span>{elapsed}</span>
             </div>
+            <Link to={`/incidents/${incident.id}/dashboard`} className="text-indigo-600 hover:text-indigo-700">
+              {t('incidents.header.overview')}
+            </Link>
+            <Link to={`/incidents/${incident.id}/home`} className="text-indigo-600 hover:text-indigo-700">
+              {t('incidents.header.myFunctionLink')}
+            </Link>
             <SyncStatusBadge />
             {localStore && user && (
               <NotificationBell
@@ -453,7 +460,7 @@ export default function IncidentWorkspace() {
             <h2 className="text-lg font-semibold text-slate-900 mb-4">
               {t('incidents.workspace.reports')}
             </h2>
-            <div className="text-slate-500">{t('incidents.placeholder.comingSoon')}</div>
+            <Reports incidentId={id!} actor={actor} incidentName={incident.name} />
           </div>
         )}
       </main>

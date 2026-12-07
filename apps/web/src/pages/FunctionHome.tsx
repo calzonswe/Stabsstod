@@ -257,6 +257,9 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
           <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">
             {t('functionHome.back')}
           </Link>
+          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">
+            {t('functionHome.toWorkspace')}
+          </Link>
           <NotificationBell store={store} incidentId={incidentId} me={me} />
         </div>
       </header>
