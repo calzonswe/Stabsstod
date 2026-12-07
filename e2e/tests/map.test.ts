@@ -16,7 +16,7 @@ const MAP_FILE = join(here, '..', '..', 'data', 'maps', 'sweden.pmtiles');
 async function login(page: Page): Promise<void> {
   await page.goto('/login');
   await page.locator('input[type="text"]').fill('admin');
-  await page.locator('input[type="password"]').fill('stabsstod');
+  await page.locator('input[type="password"]').fill(process.env.E2E_ADMIN_PASSWORD ?? '');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname === '/');
 }

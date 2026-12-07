@@ -8,7 +8,7 @@ import { test, expect, type Page } from '@playwright/test';
 async function login(page: Page): Promise<void> {
   await page.goto('/login');
   await page.locator('input[type="text"]').fill('admin');
-  await page.locator('input[type="password"]').fill('stabsstod');
+  await page.locator('input[type="password"]').fill(process.env.E2E_ADMIN_PASSWORD ?? '');
   await page.locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname === '/');
 }

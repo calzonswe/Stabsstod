@@ -21,12 +21,37 @@
 // happened before the test can observe it, the test dispatches the tab-focus
 // trigger, which is one of those same real triggers.
 
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
-import { Client } from 'pg';
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ??
-  'postgres://postgres:stabsstod@localhost:5432/stabsstod';
+const here = dirname(fileURLToPath(import.meta.url));
+import { execFileSync } from 'node:child_process';
+
+/**
+ * Query the isolated e2e database (compose project stabsstod-e2e) through
+ * psql inside its db container. Returns the rows as parsed JSON.
+ */
+function queryRows<T>(sql: string, params: string[]): T[] {
+  // Parameters are test-generated UUID/identifier strings; inline them safely.
+  const inlined = sql.replace(/\$(\d+)/g, (_m, n: string) => {
+    const v = params[Number(n) - 1];
+    if (!/^[A-Za-z0-9_-]+$/.test(v)) throw new Error(`unsafe query parameter: ${v}`);
+    return `'${v}'`;
+  });
+  const out = execFileSync(
+    'docker',
+    [
+      'compose', '-p', 'stabsstod-e2e', '-f', 'docker-compose.e2e.yml',
+      '--env-file', 'e2e/.env.e2e',
+      'exec', '-T', 'db',
+      'psql', '-U', 'postgres', '-d', 'stabsstod_e2e', '-At',
+      '-c', `SELECT coalesce(json_agg(t), '[]'::json) FROM (${inlined}) t`,
+    ],
+    { cwd: join(here, '..', '..'), encoding: 'utf8' },
+  );
+  return JSON.parse(out.trim()) as T[];
+}
 
 const SUFFIX = Date.now();
 const USERNAME_A = `m39-a-${SUFFIX}`;
@@ -100,6 +125,15 @@ async function createIncident(page: Page, memberA: string, memberB: string): Pro
   return body.incident.id;
 }
 
+interface FactRow {
+  id: string;
+  parent_ids: string[];
+  payload: Record<string, unknown>;
+  author_id: string;
+  kind: string;
+  server_seq: string | number | null;
+}
+
 test('offline edits converge and the append-only history is complete', async ({
   browser,
   page,
@@ -109,7 +143,7 @@ test('offline edits converge and the append-only history is complete', async ({
   // ---------------------------------------------------------------------------
   // Setup: admin creates two users and an incident they are both chiefs of.
   // ---------------------------------------------------------------------------
-  await loginAs(page, 'admin', 'stabsstod');
+  await loginAs(page, 'admin', process.env.E2E_ADMIN_PASSWORD ?? '');
   const userA = await createUser(page, USERNAME_A, 'M39 A');
   const userB = await createUser(page, USERNAME_B, 'M39 B');
   const incidentId = await createIncident(page, userA, userB);
@@ -308,10 +342,8 @@ test('offline edits converge and the append-only history is complete', async ({
   // Phase 7 — append-only history in the database: every change is a new
   // versioned record, nothing overwritten, nothing deleted.
   // ---------------------------------------------------------------------------
-  const client = new Client({ connectionString: DATABASE_URL });
-  await client.connect();
-  try {
-    const { rows: factRows } = await client.query(
+  {
+    const factRows = queryRows<FactRow>(
       `SELECT id, parent_ids, payload, author_id, kind, server_seq
          FROM records
         WHERE incident_id = $1 AND entity_type = 'fact_item'
@@ -347,36 +379,33 @@ test('offline edits converge and the append-only history is complete', async ({
       expect(r.server_seq).toBeTruthy();
     }
 
-    const rowsFor = async (entityType: string) => {
-      const res = await client.query(
+    const rowsFor = (entityType: string) => {
+      return queryRows<{ author_id: string; payload: Record<string, unknown> }>(
         `SELECT author_id, payload FROM records
           WHERE incident_id = $1 AND entity_type = $2`,
         [incidentId, entityType],
       );
-      return res.rows as { author_id: string; payload: Record<string, unknown> }[];
     };
 
-    const logRows = await rowsFor('log_entry');
+    const logRows = rowsFor('log_entry');
     expect(logRows).toHaveLength(1);
     expect(logRows[0].author_id).toBe(userA);
     expect(logRows[0].payload.text).toBe(LOG_TEXT);
 
-    const taskRows = await rowsFor('task');
+    const taskRows = rowsFor('task');
     expect(taskRows).toHaveLength(1);
     expect(taskRows[0].author_id).toBe(userA);
     expect(taskRows[0].payload.title).toBe(TASK_TITLE);
 
-    const mapRows = await rowsFor('map_feature');
+    const mapRows = rowsFor('map_feature');
     expect(mapRows).toHaveLength(1);
     expect(mapRows[0].author_id).toBe(userA);
     expect((mapRows[0].payload.geometry as { type: string }).type).toBe('Point');
     expect(mapRows[0].payload.label).toBe(MAP_LABEL);
 
-    const decisionRows = await rowsFor('decision_request');
+    const decisionRows = rowsFor('decision_request');
     expect(decisionRows).toHaveLength(1);
     expect(decisionRows[0].author_id).toBe(userB);
     expect(decisionRows[0].payload.question).toBe(QUESTION);
-  } finally {
-    await client.end();
   }
 });

@@ -1,0 +1,36 @@
+# Isolated stack for the end-to-end suite. Never touches the live stack or
+# its database. Run with:
+#   docker compose -p stabsstod-e2e -f docker-compose.e2e.yml --env-file e2e/.env.e2e up -d --wait
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: e2e-db-password
+      POSTGRES_DB: stabsstod_e2e
+    volumes: [e2e_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 2s
+      retries: 30
+  api:
+    image: stabsstod/api:latest
+    environment:
+      DATABASE_URL: postgres://postgres:e2e-db-password@db:5432/stabsstod_e2e
+      POSTGRES_PASSWORD: e2e-db-password
+      NODE_ENV: production
+      PORT: '3000'
+      HOST: '0.0.0.0'
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ${E2E_BOOTSTRAP_PASSWORD:?set in e2e/.env.e2e}
+      SESSION_SECRET: e2e-throwaway-session-secret
+      MAX_UPLOAD_MB: '25'
+      ATTACHMENTS_DIR: /data/attachments
+      MAPS_DIR: /app/data/maps
+    depends_on: { db: { condition: service_healthy } }
+    ports: ['127.0.0.1:3101:3000']
+    volumes:
+      - e2e_attachments:/data/attachments
+      - ./data/maps:/app/data/maps:ro
+volumes:
+  e2e_pgdata:
+  e2e_attachments:

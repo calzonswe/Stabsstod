@@ -1,62 +1,103 @@
-// Playwright global setup — M29 (first real run of the e2e suite).
+// Playwright global setup. Runs after the isolated e2e stack is up
+// (docker-compose.e2e.yml, port 3101) and before any test.
 //
-// Runs after the webServer has started the Docker stack (see
-// playwright.config.ts) and before any test. Idempotently ensures the known
-// e2e admin user exists in the runtime database:
+// API only: no direct database access. The stack is recreated for every run,
+// so the bootstrap admin is fresh. We take it through the real
+// change-password flow, then create the e2e users.
 //
-//   username: admin, password: stabsstod, role: admin,
-//   must_change_password: false
-//
-// We cannot rely on the API's bootstrapAdmin() for this: it only creates the
-// admin user when the `users` table is empty, and the API unit tests share
-// this same database (leaving test users behind, so the table is never
-// empty).
+// Credentials for tests:
+//   admin       E2E_ADMIN_PASSWORD (env)
+//   e2e-chief   E2E_CHIEF_PASSWORD (env), usable immediately
+//   e2e-staff   temporary password with must-change-password ON (written to
+//               e2e/.auth/credentials.json, git-ignored)
 
-import { randomUUID } from 'node:crypto';
-import { hash } from '@node-rs/argon2';
-import { Client } from 'pg';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://postgres:stabsstod@localhost:5432/stabsstod';
-const ADMIN_USERNAME = 'admin';
-const ADMIN_PASSWORD = 'stabsstod';
+const BASE_URL = 'http://localhost:3101';
+const here = dirname(fileURLToPath(import.meta.url));
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function required(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} is not set (see e2e/.env.e2e.example)`);
+  return v;
 }
 
-async function connectWithRetry(connectionString: string): Promise<Client> {
-  let lastError: unknown;
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    const client = new Client({ connectionString });
-    try {
-      await client.connect();
-      return client;
-    } catch (err) {
-      lastError = err;
-      if (Date.now() > deadline) break;
-      await sleep(2_000);
+class Session {
+  private cookie = '';
+
+  async call(method: string, path: string, body?: unknown): Promise<Response> {
+    const res = await fetch(`${BASE_URL}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const setCookies = res.headers.getSetCookie();
+    if (setCookies.length > 0) {
+      this.cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
     }
+    return res;
   }
-  throw lastError;
+
+  async must<T>(method: string, path: string, body: unknown, expected: number): Promise<T> {
+    const res = await this.call(method, path, body);
+    const text = await res.text();
+    if (res.status !== expected) {
+      throw new Error(`${method} ${path} -> ${res.status} (expected ${expected}): ${text}`);
+    }
+    return (text ? JSON.parse(text) : {}) as T;
+  }
 }
 
 export default async function globalSetup(): Promise<void> {
-  const client = await connectWithRetry(DATABASE_URL);
-  try {
-    const passwordHash = await hash(ADMIN_PASSWORD);
-    await client.query(
-      `INSERT INTO users (id, username, role, must_change_password, password_hash)
-       VALUES ($1, $2, 'admin', false, $3)
-       ON CONFLICT (username) DO UPDATE SET
-         role = 'admin',
-         must_change_password = false,
-         disabled = false,
-         password_hash = EXCLUDED.password_hash`,
-      [randomUUID(), ADMIN_USERNAME, passwordHash],
-    );
-  } finally {
-    await client.end();
+  const bootstrap = required('E2E_BOOTSTRAP_PASSWORD');
+  const adminPassword = required('E2E_ADMIN_PASSWORD');
+  const chiefPassword = required('E2E_CHIEF_PASSWORD');
+
+  const admin = new Session();
+  const login = await admin.must<{ user?: { mustChangePassword?: boolean }; mustChangePassword?: boolean }>(
+    'POST',
+    '/api/auth/login',
+    { username: 'admin', password: bootstrap },
+    200,
+  );
+  const must = login.mustChangePassword ?? login.user?.mustChangePassword;
+  if (must !== true) {
+    throw new Error(`Expected bootstrap admin to require a password change, got: ${JSON.stringify(login)}`);
   }
+  await admin.must('POST', '/api/auth/change-password', {
+    currentPassword: bootstrap,
+    newPassword: adminPassword,
+  }, 200);
+
+  // e2e-chief: known password, usable immediately.
+  await admin.must('POST', '/api/admin/users', {
+    username: 'e2e-chief',
+    password: chiefPassword,
+    displayName: 'E2E Chief',
+  }, 201);
+
+  // e2e-staff: create, then admin-reset so must-change-password is ON and the
+  // temporary password is known (admin-created users start with it OFF).
+  const staff = await admin.must<{ user: { id: string } }>('POST', '/api/admin/users', {
+    username: 'e2e-staff',
+    password: 'Staff-e2e-initial-2026',
+    displayName: 'E2E Staff',
+  }, 201);
+  const reset = await admin.must<{ tempPassword: string }>(
+    'POST',
+    `/api/admin/users/${staff.user.id}/reset-password`,
+    {},
+    200,
+  );
+
+  mkdirSync(join(here, '.auth'), { recursive: true });
+  writeFileSync(
+    join(here, '.auth', 'credentials.json'),
+    JSON.stringify({ staffUsername: 'e2e-staff', staffTempPassword: reset.tempPassword }, null, 2),
+  );
 }

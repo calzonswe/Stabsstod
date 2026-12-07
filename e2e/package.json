@@ -8,9 +8,5 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0"
-  },
-  "dependencies": {
-    "@node-rs/argon2": "^2.2.2",
-    "pg": "^8.23.1"
   }
 }
