@@ -326,3 +326,19 @@ describe('LocalStore — subscribe (M39)', () => {
     good();
   });
 });
+
+describe('LocalStore.shutdown (B6)', () => {
+  it('rejects further reads and writes instead of re-opening the database', async () => {
+    const store = new LocalStore({ userId: 'user-shut' });
+    await store.getPendingOutbox();
+    await store.shutdown();
+    await expect(store.getPendingOutbox()).rejects.toThrow(/shut down/);
+    await expect(store.getOutbox()).rejects.toThrow(/shut down/);
+  });
+
+  it('delete() still works on a shut-down store', async () => {
+    const store = new LocalStore({ userId: 'user-shut-del' });
+    await store.shutdown();
+    await expect(store.delete()).resolves.toBeUndefined();
+  });
+});

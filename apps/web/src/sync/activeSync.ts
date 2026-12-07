@@ -10,6 +10,7 @@ interface Active {
   store: LocalStore;
 }
 
+const SETTLE_TIMEOUT_MS = 5000;
 const active = new Set<Active>();
 
 /** Register a running engine; returns the unregister function. */
@@ -21,13 +22,17 @@ export function registerActiveSync(engine: SyncEngine, store: LocalStore): () =>
   };
 }
 
-/** Stop all engines, wait for in-flight syncs to finish, then close their stores. */
+/** Stop all engines, wait for in-flight syncs to finish, then shut down their stores (no re-opening). */
 export async function shutdownAllSync(): Promise<void> {
   const entries = [...active];
   for (const e of entries) e.engine.stop();
   for (const e of entries) {
-    await e.engine.settle();
-    await e.store.close();
+    // A hung request must not block logout forever.
+    await Promise.race([
+      e.engine.settle(),
+      new Promise<void>((r) => setTimeout(r, SETTLE_TIMEOUT_MS)),
+    ]);
+    await e.store.shutdown();
   }
   active.clear();
 }

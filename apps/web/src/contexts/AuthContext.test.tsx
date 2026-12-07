@@ -167,7 +167,7 @@ describe('AuthProvider (offline-first session)', () => {
   it('logout with wipe stops running engines before deleting the local store', async () => {
     const order: string[] = [];
     vi.spyOn(SyncEngine.prototype, 'stop').mockImplementation(() => void order.push('stop'));
-    vi.spyOn(LocalStore.prototype, 'close').mockImplementation(async () => void order.push('close'));
+    vi.spyOn(LocalStore.prototype, 'shutdown').mockImplementation(async () => void order.push('close'));
     const del = vi
       .spyOn(LocalStore.prototype, 'delete')
       .mockImplementation(async () => void order.push('delete'));

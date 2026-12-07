@@ -6,12 +6,14 @@
 // engine, which also keeps the live SSE stream open.
 //
 // Lifecycle: the store and engine are created with useMemo and the engine is
-// started in an effect and stopped in its cleanup. The store is deliberately
-// NOT closed on unmount: a Dexie handle that stays open is harmless (the next
-// mount opens its own handle to the same database), while closing it would
-// break a React StrictMode remount, which re-runs the effect with the same
-// memoized store. SyncEngine.stop() is idempotent and start() works again
-// after stop(), so the StrictMode mount -> unmount -> mount sequence ends with
+// started in an effect and stopped in its cleanup. The store is NOT closed on
+// unmount: a Dexie handle that stays open is harmless (the next mount opens
+// its own handle to the same database), while closing it would break a React
+// StrictMode remount, which re-runs the effect with the same memoized store.
+// The one exception is logout with wipe: shutdownAllSync() (activeSync.ts)
+// stops the engine and shuts the store down for good before the database is
+// deleted. SyncEngine.stop() is idempotent and start() works again after
+// stop(), so the StrictMode mount -> unmount -> mount sequence ends with
 // exactly one running engine.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';

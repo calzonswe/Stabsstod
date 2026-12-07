@@ -82,6 +82,8 @@ async function loadDexie(): Promise<any> {
 
 export class LocalStore {
   private db: StabsStodDB | null = null;
+  // Set by shutdown(): the store never opens the database again.
+  private shut = false;
   private readonly userId: string;
   // Live subscribers (M39): hooks re-query the store after every ingestion.
   private readonly listeners = new Set<() => void>();
@@ -121,6 +123,9 @@ export class LocalStore {
   }
 
   private async ensureDb(): Promise<StabsStodDB> {
+    if (this.shut) {
+      throw new Error(`LocalStore for user ${this.userId} is shut down`);
+    }
     if (!this.db) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const Dexie = (await loadDexie()) as any;
@@ -339,10 +344,25 @@ export class LocalStore {
    * Delete this user's whole local database. Opens it first when this
    * instance has no handle yet (a no-op if the database does not exist).
    */
+  /**
+   * Close for good (logout): any later read or write rejects instead of
+   * silently re-opening and re-creating the database. delete() still works.
+   */
+  async shutdown(): Promise<void> {
+    this.shut = true;
+    await this.close();
+  }
+
   async delete(): Promise<void> {
-    const db = await this.ensureDb();
-    await db.delete();
-    this.db = null;
+    // Deliberately bypasses the shut-down guard: delete by name, no reuse.
+    this.shut = false;
+    try {
+      const db = await this.ensureDb();
+      await db.delete();
+    } finally {
+      this.db = null;
+      this.shut = true;
+    }
   }
 
   // ---------------------------------------------------------------------------
