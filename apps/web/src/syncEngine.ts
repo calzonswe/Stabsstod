@@ -14,7 +14,7 @@
 import { LocalStore, type OutboxEntry } from './localStore.js';
 import type { RecordEnvelope } from '@stabsstod/shared';
 
-export type SyncState = 'synced' | 'syncing' | 'offline' | 'problems';
+export type SyncState = 'synced' | 'syncing' | 'offline' | 'problems' | 'error';
 
 export interface SyncStatus {
   state: SyncState;
@@ -85,6 +85,9 @@ export class SyncEngine {
   }
 
   static PERIODIC_MS = 20_000;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryBackoffMs = INITIAL_BACKOFF_MS;
   private cleanups: Array<() => void> = [];
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -105,7 +108,7 @@ export class SyncEngine {
       () => document.removeEventListener('visibilitychange', onVisibility),
       this.store.onLocalWrite(() => void this.syncOnce()),
     );
-    this.periodicTimer = setInterval(() => void this.syncOnce(), SyncEngine.PERIODIC_MS);
+    this.periodicTimer = setInterval(() => void this.periodicTick(), SyncEngine.PERIODIC_MS);
     await this.handleOnline();
   }
 
@@ -132,6 +135,35 @@ export class SyncEngine {
     for (const cleanup of this.cleanups.splice(0)) cleanup();
     if (this.periodicTimer !== null) clearInterval(this.periodicTimer);
     this.periodicTimer = null;
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.clearRetry();
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  /** Safety net: skip when nothing is pending and SSE is connected. */
+  private async periodicTick(): Promise<void> {
+    if (!this.running) return;
+    if (this.sse !== null) {
+      const pending = await this.store.getPendingOutbox();
+      if (pending.length === 0) return;
+    }
+    await this.syncOnce();
+  }
+
+  /** One-shot retry after a failed sync: 1 s, 2 s, ... capped at 30 s. */
+  private scheduleRetry(): void {
+    if (!this.running || this.retryTimer !== null) return;
+    const delay = this.retryBackoffMs;
+    this.retryBackoffMs = Math.min(this.retryBackoffMs * 2, MAX_BACKOFF_MS);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.syncOnce();
+    }, delay);
   }
 
   private handleOnline(): void {
@@ -163,23 +195,33 @@ export class SyncEngine {
 
     this.syncPromise = (async () => {
       try {
-        this.setStatus({
-          state: 'syncing',
-          pendingCount: this.status.pendingCount,
-          problemCount: this.status.problemCount,
-        });
+        // Only show 'syncing' when there is something to push (no flicker
+        // on idle ticks).
+        const pendingNow = await this.store.getPendingOutbox();
+        if (pendingNow.length > 0) {
+          this.setStatus({
+            state: 'syncing',
+            pendingCount: pendingNow.length,
+            problemCount: this.status.problemCount,
+          });
+        }
 
         await this.push();
         await this.pull();
         this.backoffMs = INITIAL_BACKOFF_MS;
+        this.retryBackoffMs = INITIAL_BACKOFF_MS;
+        this.clearRetry();
         await this.updateCounts();
       } catch (err) {
         console.error('Sync error:', err);
         const isNetworkError = err instanceof TypeError;
-        if (isNetworkError || !navigator.onLine) {
-          const pending = await this.store.getPendingOutbox();
-          this.setStatus({ state: 'offline', pendingCount: pending.length, problemCount: 0 });
-        }
+        const pending = await this.store.getPendingOutbox();
+        this.setStatus({
+          state: isNetworkError || !navigator.onLine ? 'offline' : 'error',
+          pendingCount: pending.length,
+          problemCount: this.status.problemCount,
+        });
+        this.scheduleRetry();
       } finally {
         this.syncPromise = null;
         if (this.pendingTrigger && this.running) {
@@ -279,6 +321,7 @@ export class SyncEngine {
   // ---------------------------------------------------------------------------
 
   private connectSSE(): void {
+    if (!this.running) return;
     this.disconnectSSE();
 
     // Same as pull(): baseUrl may be '' (same origin).
@@ -307,7 +350,11 @@ export class SyncEngine {
     sse!.onerror = () => {
       this.disconnectSSE();
       if (this.running) {
-        setTimeout(() => this.connectSSE(), this.backoffMs);
+        if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          this.connectSSE();
+        }, this.backoffMs);
         this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
       }
     };

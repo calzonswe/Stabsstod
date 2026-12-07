@@ -622,3 +622,89 @@ describe('SyncEngine — triggers', () => {
     expect(fakeAPI.records.has('rec-after-stop')).toBe(false);
   });
 });
+
+describe('SyncEngine — fix round 1', () => {
+  let store: LocalStoreType;
+  let engine: SyncEngineType;
+
+  beforeEach(() => {
+    makeFetchStub();
+    store = new LocalStore({ userId: 'usera' });
+    engine = new SyncEngine(store, 'usera', INCIDENT, BASE_URL);
+  });
+
+  afterEach(async () => {
+    await engine.settle();
+    engine.stop();
+    await store.close();
+    vi.useRealTimers();
+  });
+
+  it('SSE reconnect timer is cleared by stop()', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await engine.start();
+    await engine.settle();
+    MockEventSource.instances.at(-1)!.onerror?.();
+    const before = MockEventSource.instances.length;
+    engine.stop();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(MockEventSource.instances.length).toBe(before);
+  });
+
+  it('retries a failed sync after ~1 s, then ~2 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await engine.start();
+    await vi.advanceTimersByTimeAsync(50); // let the mock SSE onopen sync run
+    await engine.settle();
+    let pushes = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      if (String(input).includes('/api/sync/push')) {
+        pushes += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    await store.addLocalRecord(makeRecord({ id: 'rec-backoff', authorId: 'usera' }));
+    await engine.settle();
+    expect(pushes).toBe(1);
+    await vi.advanceTimersByTimeAsync(1100);
+    await engine.settle();
+    expect(pushes).toBe(2);
+    await vi.advanceTimersByTimeAsync(1500);
+    await engine.settle();
+    expect(pushes).toBe(2); // next retry is 2 s away
+    await vi.advanceTimersByTimeAsync(700);
+    await engine.settle();
+    expect(pushes).toBe(3);
+  });
+
+  it('never stays in syncing after an HTTP 5xx; keeps pendingCount', async () => {
+    await engine.start();
+    await engine.settle();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      if (String(input).includes('/api/sync/push')) {
+        return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await store.addLocalRecord(makeRecord({ id: 'rec-5xx', authorId: 'usera' }));
+    await engine.settle();
+    expect(engine.getStatus().state).toBe('error');
+    expect(engine.getStatus().pendingCount).toBe(1);
+  });
+
+  it('idle periodic tick does not flip status to syncing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await engine.start();
+    await engine.settle();
+    await vi.advanceTimersByTimeAsync(100);
+    const states: string[] = [];
+    engine.onStatusChange((s) => states.push(s.state));
+    await vi.advanceTimersByTimeAsync(SyncEngine.PERIODIC_MS * 2 + 100);
+    await engine.settle();
+    expect(states).not.toContain('syncing');
+  });
+});
