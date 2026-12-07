@@ -1,8 +1,9 @@
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stabsstod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-stabsstod}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -11,27 +12,26 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-    ports:
-      - '127.0.0.1:5432:5432'
 
   api:
     # Explicit tag so the image can be moved to an air-gapped machine with
     # `docker save stabsstod/api:latest` / `docker load` (README, M38).
     image: stabsstod/api:latest
+    restart: unless-stopped
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     environment:
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-stabsstod}@db:5432/${POSTGRES_DB:-stabsstod}
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-stabsstod}
       NODE_ENV: production
       PORT: '3000'
       HOST: '0.0.0.0'
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
       TZ: ${TZ:-Europe/Stockholm}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stabsstod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-stabsstod}
-      SESSION_SECRET: ${SESSION_SECRET:-change-me-long-random-string}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
       ATTACHMENTS_DIR: /data/attachments
       MAPS_DIR: /app/data/maps
@@ -51,7 +51,7 @@ services:
       retries: 5
       start_period: 15s
     ports:
-      - '127.0.0.1:3000:3000'
+      - '${BIND_ADDRESS:-127.0.0.1}:3000:3000'
     volumes:
       - attachments:/data/attachments
       - ./data/maps:/app/data/maps:ro

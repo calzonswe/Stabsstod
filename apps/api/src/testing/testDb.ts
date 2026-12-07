@@ -61,7 +61,6 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     POSTGRES_PASSWORD: 'unused-in-tests',
     ADMIN_USERNAME: 'admin',
     ADMIN_PASSWORD: 'admin-secret-test',
-    SESSION_SECRET: 'test-only',
     MAX_UPLOAD_MB: '25',
     ...overrides,
   };

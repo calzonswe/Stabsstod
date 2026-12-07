@@ -44,7 +44,6 @@ describe('security headers (M38)', () => {
       POSTGRES_PASSWORD: 'stabsstod',
       ADMIN_USERNAME: 'admin',
       ADMIN_PASSWORD: 'admin-secret-test',
-      SESSION_SECRET: 'test-secret-do-not-use-in-production',
       MAX_UPLOAD_MB: '25',
     });
     app = await buildApp({ config });

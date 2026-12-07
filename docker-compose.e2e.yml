@@ -22,7 +22,6 @@ services:
       HOST: '0.0.0.0'
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: ${E2E_BOOTSTRAP_PASSWORD:?set in e2e/.env.e2e}
-      SESSION_SECRET: e2e-throwaway-session-secret
       MAX_UPLOAD_MB: '25'
       ATTACHMENTS_DIR: /data/attachments
       MAPS_DIR: /app/data/maps

@@ -11,8 +11,8 @@ ErrorNotice components). See [docs/](docs/).
 
 ## Run it
 
-The stack is Caddy (TLS, reverse proxy) + the Fastify API + Postgres. The web app is
-built inside the `stabsstod/api:latest` image and served by Caddy. No CDN, no external
+The stack is the Fastify API + Postgres. The web app is
+built inside the `stabsstod/api:latest` image and served by the API. No CDN, no external
 fonts or tiles — everything is self-hosted.
 
 ### 1. Clone and configure
@@ -23,24 +23,66 @@ cd stabsstod
 cp .env.example .env
 ```
 
-Edit `.env` — set at minimum `ADMIN_PASSWORD` (the bootstrap admin's first password) and
-`SESSION_SECRET`. The bootstrap admin is forced to change this password at first login.
+Open `.env` in a text editor and set these two values (the stack refuses to start
+without them, on purpose):
 
-### 2. Start the stack
+- `POSTGRES_PASSWORD` - the database password. Pick a long one.
+- `ADMIN_PASSWORD` - the first password of the `admin` user. You must change it at the
+  first login.
 
-```
-docker compose up --build
-```
+Optional: `TRUST_PROXY=true` only if a reverse proxy in front of the app sets the
+client address (see below); `BIND_ADDRESS` chooses which address the app listens on
+(default `127.0.0.1`, meaning only this computer; use `0.0.0.0` or the server's LAN
+address to let other computers connect).
 
-The API is reachable at http://localhost:3000 (published on loopback only by Caddy).
-Run the smoke test:
+### 2. Start, stop, update
+
+All commands are run in the `stabsstod` folder.
+
+| What | Command |
+| --- | --- |
+| Start (first time, builds the app) | `docker compose up -d --build` |
+| Stop (data is kept) | `docker compose stop` |
+| Start again | `docker compose start` |
+| Update to a new version | `git pull && docker compose up -d --build` |
+| See the status | `docker compose ps` (both lines should say `healthy`) |
+| Read the app log | `docker compose logs -f api` (Ctrl+C leaves the log) |
+| Read the database log | `docker compose logs -f db` |
+
+Both containers have `restart: unless-stopped`: after a power loss or reboot of the
+server they come back by themselves, as long as Docker itself starts at boot. If you
+stop them yourself with `docker compose stop`, they stay stopped.
+
+Never run `docker compose down -v`: the `-v` deletes the database.
+
+Check that it is alive:
 
 ```
 ./scripts/smoke.sh
 ```
 
-The API runs database migrations at start under a Postgres advisory lock, so only one
+The app runs database migrations at start under a Postgres advisory lock, so only one
 instance migrates at a time.
+
+### Changing the database password
+
+The database remembers the password it was first created with. If you edit
+`POSTGRES_PASSWORD` in `.env` later, the app can no longer log in, and the app log
+(`docker compose logs api`) says `password authentication failed for user "postgres"`.
+Fix it with one command, which makes the database use the password now in `.env`
+(your data is untouched):
+
+```
+./scripts/set-db-password.sh
+```
+
+Wait about 15 seconds, then run `docker compose ps`; both should say `healthy`.
+
+### Behind a reverse proxy
+
+If you put a reverse proxy (for example Caddy or nginx) in front of the app, set
+`TRUST_PROXY=true` in `.env` so the app sees each user's real address, and make sure
+only the proxy can reach port 3000. Leave it `false` if users connect directly.
 
 ### 3. First login
 
@@ -163,6 +205,19 @@ docker compose up -d db
 docker compose exec -T db psql -U postgres -c "CREATE DATABASE stabsstod_test"
 export TEST_DATABASE_URL=postgres://postgres:<db password>@localhost:5432/stabsstod_test
 ```
+
+The database port is not published to the host by default (safer). The tests need it,
+so create a file named `docker-compose.override.yml` next to `docker-compose.yml`
+(it is git-ignored and picked up automatically by `docker compose`):
+
+```yaml
+services:
+  db:
+    ports:
+      - '127.0.0.1:5432:5432'
+```
+
+Then run `docker compose up -d db` again.
 
 Run everything (type check, lint, all tests) with one command:
 
