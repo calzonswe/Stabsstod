@@ -79,7 +79,9 @@ export function fromDateTimeLocal(local: string, tz: string = getDisplayTimeZone
   if (!m) throw new Error(`Invalid datetime-local value: ${local}`);
   const guess = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, m[6] ? +m[6] : 0);
   let ms = guess - offsetAt(guess, tz);
-  // Re-check at the corrected instant (DST edges).
+  // Re-check at the corrected instant (DST edges). Policy:
+  //  - spring gap (02:30 does not exist): moves forward, 02:30 -> 01:30Z (03:30 local);
+  //  - autumn overlap (02:30 occurs twice): picks the LATER occurrence (CET, +01:00).
   ms = guess - offsetAt(ms, tz);
   return new Date(ms).toISOString();
 }
@@ -130,6 +132,8 @@ try {
 }
 const listeners = new Set<() => void>();
 let fetchStarted = false;
+let lastFailureAt = 0;
+const RETRY_COOLDOWN_MS = 60_000;
 
 function isValidZone(tz: string): boolean {
   try {
@@ -157,6 +161,7 @@ export function setDisplayTimeZone(tz: string): void {
 
 function startFetchOnce(): void {
   if (fetchStarted || typeof fetch === 'undefined') return;
+  if (Date.now() - lastFailureAt < RETRY_COOLDOWN_MS) return;
   fetchStarted = true;
   void (async () => {
     try {
@@ -165,9 +170,10 @@ function startFetchOnce(): void {
       const s = (await res.json()) as { timezone?: unknown };
       if (typeof s.timezone === 'string') setDisplayTimeZone(s.timezone);
     } catch (e) {
-      // Offline or not logged in yet: keep the cached value, retry on next mount.
+      // Offline or not logged in yet: keep the cached value, retry after a cooldown.
       console.warn('display time zone: using cached value', e);
       fetchStarted = false;
+      lastFailureAt = Date.now();
     }
   })();
 }

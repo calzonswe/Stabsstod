@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { formatDateTime as formatDateTimeIn } from '../time.js';
+import { formatDateTime as formatDateTimeIn, getDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Dialog } from '../components/Dialog.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
-const DEFAULT_TIMEZONE = 'Europe/Stockholm';
 
 interface SessionInfo {
   createdAt: string;
@@ -34,7 +33,7 @@ export default function Account() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [acting, setActing] = useState(false);
-  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
+  const [timezone, setTimezone] = useState(getDisplayTimeZone());
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
 
   useEffect(() => {

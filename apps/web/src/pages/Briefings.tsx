@@ -81,8 +81,8 @@ function formatCountdown(ms: number): string {
 }
 
 // datetime-local value → ISO (UTC), interpreted in the display time zone.
-function localToIso(value: string): string {
-  return fromDateTimeLocal(value);
+function localToIso(value: string, tz: string): string {
+  return fromDateTimeLocal(value, tz);
 }
 
 interface ScheduleFormState {
@@ -248,6 +248,7 @@ interface ScheduleFormProps {
 }
 
 function ScheduleForm({ lng, saving, onSubmit }: ScheduleFormProps) {
+  const tz = useDisplayTimeZone();
   const { t } = useTranslation();
   const [form, setForm] = useState<ScheduleFormState>(() =>
     initialScheduleForm(lng),
@@ -276,7 +277,7 @@ function ScheduleForm({ lng, saving, onSubmit }: ScheduleFormProps) {
     }
     const draft: BriefingDraft = {
       title: form.title.trim(),
-      scheduledAt: localToIso(form.scheduledAt),
+      scheduledAt: localToIso(form.scheduledAt, tz),
       kind: form.kind,
       agenda,
       status: BriefingStatus.planned,
@@ -292,7 +293,7 @@ function ScheduleForm({ lng, saving, onSubmit }: ScheduleFormProps) {
                     ),
                   }
                 : {}),
-              ...(form.endsAt ? { endsAt: localToIso(form.endsAt) } : {}),
+              ...(form.endsAt ? { endsAt: localToIso(form.endsAt, tz) } : {}),
             },
           }
         : {}),

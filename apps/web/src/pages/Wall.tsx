@@ -10,7 +10,7 @@
 // is the page wrapper that loads the incident context and settings from the
 // API.
 
-import { formatDateTime as formatDateTimeIn, formatTimeSeconds } from '../time.js';
+import { formatDateTime as formatDateTimeIn, getDisplayTimeZone, formatTimeSeconds } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -569,7 +569,7 @@ export default function WallPage() {
   );
   const [assigneeNames, setAssigneeNames] = useState<Record<string, string>>({});
   const [rotateEvery, setRotateEvery] = useState(DEFAULT_ROTATE_EVERY_SECONDS);
-  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
+  const [timezone, setTimezone] = useState(getDisplayTimeZone());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   // B2: the shared per-incident store (synced by IncidentSyncProvider).

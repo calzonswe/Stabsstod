@@ -84,8 +84,8 @@ function formatDuration(ms: number): string {
 }
 
 // datetime-local value → ISO (UTC), interpreted in the display time zone.
-function localToIso(value: string): string {
-  return fromDateTimeLocal(value);
+function localToIso(value: string, tz: string): string {
+  return fromDateTimeLocal(value, tz);
 }
 
 export default function Shifts({
@@ -442,6 +442,7 @@ function ScheduleShiftForm({
   onSubmit,
 }: ScheduleShiftFormProps) {
   const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
   const [functionId, setFunctionId] = useState('');
   const [userId, setUserId] = useState('');
   const [role, setRole] = useState<ShiftPayload['role']>('staff_member');
@@ -456,7 +457,7 @@ function ScheduleShiftForm({
       setErr(t('shifts.form.required'));
       return;
     }
-    if (Date.parse(localToIso(end)) <= Date.parse(localToIso(start))) {
+    if (Date.parse(localToIso(end, tz)) <= Date.parse(localToIso(start, tz))) {
       setErr(t('shifts.form.endAfterStart'));
       return;
     }
@@ -466,8 +467,8 @@ function ScheduleShiftForm({
       await onSubmit({
         functionId,
         userId,
-        start: localToIso(start),
-        end: localToIso(end),
+        start: localToIso(start, tz),
+        end: localToIso(end, tz),
         role,
       });
       setFunctionId('');

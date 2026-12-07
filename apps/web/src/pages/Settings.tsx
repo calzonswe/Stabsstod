@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { setDisplayTimeZone } from '../time.js';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ErrorNotice } from '../components/ErrorNotice.js';
@@ -42,6 +43,8 @@ export default function Settings() {
       const data = await api('/api/settings');
       setSettings(data);
       setTimezone(data.timezone);
+      // Keep the whole app's display zone in step with the saved admin setting.
+      if (typeof data.timezone === 'string') setDisplayTimeZone(data.timezone);
       setOnlineTileUrl(data.map.onlineTileUrl ?? '');
       setMaxUploadMB(String(data.maxUploadMB));
       setWallRotateEverySeconds(String(data.wallRotateEverySeconds));
