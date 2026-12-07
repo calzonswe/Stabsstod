@@ -51,6 +51,7 @@
   "sync.error": "Synkfel – {{count}} väntar",
   "sync.problems": "{{count}} synkproblem",
   "sync.problems.title": "Synkproblem",
+  "sync.problems.close": "Stäng",
   "sync.retry": "Försök igen",
   "sync.problems.explain": "Dessa ändringar godtogs inte av servern. De finns kvar på den här enheten.",
   "sync.offlineBanner": "Offline",

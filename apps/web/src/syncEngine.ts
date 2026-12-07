@@ -413,11 +413,22 @@ export class SyncEngine {
     void this.syncOnce();
   }
 
-  /** Reset every rejected outbox entry to pending and sync again. */
+  /** Reset every rejected outbox entry to pending, then sync once. */
   async retryRejected(): Promise<void> {
     const problems = await this.getProblemRecords();
-    for (const entry of problems) {
-      await this.retryProblem(entry.id);
+    if (problems.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = await (this.store as any).ensureDb();
+      for (const entry of problems) {
+        await db.outbox.put({
+          id: entry.id,
+          record: entry.record,
+          status: 'pending',
+          reason: undefined,
+          createdAt: entry.createdAt,
+        });
+      }
+      await this.updateCounts();
     }
     await this.syncOnce();
   }

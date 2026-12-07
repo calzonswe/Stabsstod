@@ -79,16 +79,34 @@ describe('SyncStatusBadge (B3)', () => {
     renderBadge({ state: 'problems', pendingCount: 0, problemCount: 1 });
     const btn = screen.getByRole('button', { name: '1 synkproblem' });
     expect(btn.className).toContain('text-red');
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(btn);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('dialog', { name: 'Synkproblem' })).toBeTruthy();
 
     expect(screen.getByText('Synkproblem')).toBeTruthy();
     expect(
-      screen.getByText('Dessa ändringar godtogs inte av servern. De finns kvar på den här enheten.'),
+      screen.getByText(
+        'Dessa ändringar godtogs inte av servern. De finns kvar på den här enheten.',
+      ),
     ).toBeTruthy();
     await waitFor(() => expect(screen.getByText('schema invalid')).toBeTruthy());
     expect(screen.getByText('mission')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }));
     expect(retryRejected).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the panel with the Stäng button and with Escape', async () => {
+    renderBadge({ state: 'problems', pendingCount: 0, problemCount: 1 });
+    const btn = screen.getByRole('button', { name: '1 synkproblem' });
+    fireEvent.click(btn);
+    fireEvent.click(screen.getByRole('button', { name: 'Stäng' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(btn);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

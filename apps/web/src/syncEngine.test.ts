@@ -41,10 +41,18 @@ class MockEventSource {
   entities = makeMockTable();
   meta = makeMockTable();
   blobs = makeMockTable();
-  version() { return this; }
-  stores() { return this; }
-  async close() { return undefined; }
-  async delete() { return undefined; }
+  version() {
+    return this;
+  }
+  stores() {
+    return this;
+  }
+  async close() {
+    return undefined;
+  }
+  async delete() {
+    return undefined;
+  }
 };
 
 function makeMockTable() {
@@ -52,7 +60,8 @@ function makeMockTable() {
   return {
     async put(keyOrRecord: any, value?: any) {
       if (value === undefined) {
-        const key = keyOrRecord.id ?? keyOrRecord.entityId ?? keyOrRecord.incidentId ?? keyOrRecord.hash;
+        const key =
+          keyOrRecord.id ?? keyOrRecord.entityId ?? keyOrRecord.incidentId ?? keyOrRecord.hash;
         if (key !== undefined) data.set(key, keyOrRecord);
       } else {
         data.set(keyOrRecord, value);
@@ -66,9 +75,16 @@ function makeMockTable() {
       });
       return undefined;
     },
-    async get(key: any) { return data.get(key); },
-    async delete(key: string) { data.delete(key); return undefined; },
-    async toArray() { return Array.from(data.values()); },
+    async get(key: any) {
+      return data.get(key);
+    },
+    async delete(key: string) {
+      data.delete(key);
+      return undefined;
+    },
+    async toArray() {
+      return Array.from(data.values());
+    },
     where(field: string) {
       return {
         anyOf: (values: any[]) => ({
@@ -113,9 +129,7 @@ function makeMockTable() {
 const INCIDENT = 'incident-1';
 const BASE_URL = 'http://localhost:3000';
 
-function makeRecord(
-  overrides: Record<string, unknown> = {},
-): RecordEnvelope {
+function makeRecord(overrides: Record<string, unknown> = {}): RecordEnvelope {
   return {
     id: `rec-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     entityId: 'entity-1',
@@ -129,7 +143,12 @@ function makeRecord(
     createdAtClient: new Date().toISOString(),
     kind: 'put',
     schemaVersion: 1,
-    payload: { text: 'test', category: 'info', eventTime: new Date().toISOString(), visibility: 'incident' },
+    payload: {
+      text: 'test',
+      category: 'info',
+      eventTime: new Date().toISOString(),
+      visibility: 'incident',
+    },
     ...overrides,
   };
 }
@@ -148,7 +167,10 @@ class FakeAPI {
 
   addMember(incidentId: string, userId: string): void {
     let s = this.members.get(incidentId);
-    if (!s) { s = new Set(); this.members.set(incidentId, s); }
+    if (!s) {
+      s = new Set();
+      this.members.set(incidentId, s);
+    }
     s.add(userId);
   }
 
@@ -156,7 +178,10 @@ class FakeAPI {
     return this.members.get(incidentId)?.has(userId) ?? false;
   }
 
-  async handlePush(body: { incidentId: string; records: RecordEnvelope[] }): Promise<{ results: FakePushResult[] }> {
+  async handlePush(body: {
+    incidentId: string;
+    records: RecordEnvelope[];
+  }): Promise<{ results: FakePushResult[] }> {
     if (this.fail) throw new TypeError('Failed to fetch');
     if (!this.isMember(body.incidentId, 'usera') && !this.isMember(body.incidentId, 'userb')) {
       return { results: [{ status: 'rejected', reason: 'not a member' }] };
@@ -174,7 +199,11 @@ class FakeAPI {
     return { results };
   }
 
-  async handlePull(params: { incidentId: string; since: number; limit: number }): Promise<{ records: RecordEnvelope[]; nextSince: number; hasMore: boolean }> {
+  async handlePull(params: {
+    incidentId: string;
+    since: number;
+    limit: number;
+  }): Promise<{ records: RecordEnvelope[]; nextSince: number; hasMore: boolean }> {
     if (this.fail) throw new TypeError('Failed to fetch');
     const all = Array.from(this.records.values())
       .filter((r) => r.incidentId === params.incidentId && r.serverSeq > params.since)
@@ -213,10 +242,18 @@ function makeFetchStub(): {
     if (url.includes('/api/sync/pull') && method === 'GET') {
       const since = Number(new URL(url).searchParams.get('since')) || 0;
       const limit = Math.min(Number(new URL(url).searchParams.get('limit')) || 500, 500);
-      const res = await fakeAPI.handlePull({ incidentId: new URL(url).searchParams.get('incidentId') ?? INCIDENT, since, limit });
+      const res = await fakeAPI.handlePull({
+        incidentId: new URL(url).searchParams.get('incidentId') ?? INCIDENT,
+        since,
+        limit,
+      });
       return { ok: true, status: 200, json: async () => res } as unknown as Response;
     }
-    return { ok: false, status: 404, json: async () => ({ error: 'not found' }) } as unknown as Response;
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({ error: 'not found' }),
+    } as unknown as Response;
   }
 
   globalThis.fetch = fetchFn as typeof fetch;
@@ -300,6 +337,45 @@ describe('SyncEngine — status', () => {
     expect(status.state).toBe('offline');
 
     fakeAPI.fail = false;
+  });
+
+  it('retryRejected resets all rejected entries to pending and pushes them', async () => {
+    let pushes = 0;
+    const pushedIds: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : String(input);
+      if (url.includes('/api/sync/push') && init?.method === 'POST') {
+        pushes++;
+        const records = JSON.parse(String(init.body)).records;
+        for (const r of records) pushedIds.push(r.id);
+        const results = records.map(() =>
+          pushes === 1
+            ? { status: 'rejected' as const, reason: 'nope' }
+            : { status: 'accepted' as const },
+        );
+        return { ok: true, status: 200, json: async () => ({ results }) } as unknown as Response;
+      }
+      return originalFetch(input, init);
+    };
+    try {
+      await store.addLocalRecord(makeRecord({ id: 'rr-1' }));
+      await store.addLocalRecord(makeRecord({ id: 'rr-2' }));
+      await engine.start();
+      await engine.syncOnce();
+      expect((await store.getOutbox()).every((e) => e.status === 'rejected')).toBe(true);
+      expect(engine.getStatus().problemCount).toBe(2);
+
+      pushedIds.length = 0;
+      await engine.retryRejected();
+      await engine.settle();
+
+      expect(pushedIds.sort()).toEqual(['rr-1', 'rr-2']);
+      expect(await store.getOutbox()).toHaveLength(0);
+      expect(engine.getStatus()).toMatchObject({ state: 'synced', problemCount: 0 });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('retries rejected records and clears problems', async () => {
@@ -416,8 +492,12 @@ describe('SyncEngine — integration', () => {
     await engineB.syncOnce();
     const recordsA = await storeA.getRecordsByIncident(INCIDENT);
     const recordsB = await storeB.getRecordsByIncident(INCIDENT);
-    expect(recordsA.map((r: RecordEnvelope) => r.id).sort()).toEqual(['rec-off-a1', 'rec-off-a2', 'rec-off-b'].sort());
-    expect(recordsB.map((r: RecordEnvelope) => r.id).sort()).toEqual(['rec-off-a1', 'rec-off-a2', 'rec-off-b'].sort());
+    expect(recordsA.map((r: RecordEnvelope) => r.id).sort()).toEqual(
+      ['rec-off-a1', 'rec-off-a2', 'rec-off-b'].sort(),
+    );
+    expect(recordsB.map((r: RecordEnvelope) => r.id).sort()).toEqual(
+      ['rec-off-a1', 'rec-off-a2', 'rec-off-b'].sort(),
+    );
   });
 
   it('duplicate delivery is harmless', async () => {
@@ -466,9 +546,7 @@ describe('SyncEngine — same-origin baseUrl (M39)', () => {
     // The local record was pushed (outbox drained, no errors).
     expect((await store.getOutbox()).length).toBe(0);
     // The remote record was pulled into the local store.
-    const ids = (await store.getRecordsByIncident(INCIDENT)).map(
-      (r: RecordEnvelope) => r.id,
-    );
+    const ids = (await store.getRecordsByIncident(INCIDENT)).map((r: RecordEnvelope) => r.id);
     expect(ids).toContain('rec-sameorigin-remote');
     // An empty baseUrl must not throw and must not look like an offline state.
     expect(engine.getStatus().state).toBe('synced');
@@ -545,9 +623,11 @@ describe('SyncEngine — trigger loss (M39)', () => {
     sse.emit('records');
 
     // The engine must run a follow-up sync and pull the late record.
-    await expect.poll(async () =>
-      (await store.getRecordsByIncident(INCIDENT)).some((r) => r.id === 'rec-race-late'),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await store.getRecordsByIncident(INCIDENT)).some((r) => r.id === 'rec-race-late'),
+      )
+      .toBe(true);
 
     gated.restore();
   }, 10_000);
@@ -563,9 +643,11 @@ describe('SyncEngine — trigger loss (M39)', () => {
     await engine.start(); // sync #1 gated + SSE "opens" shortly after
     gated.release(); // sync #1 completes with no records
 
-    await expect.poll(async () =>
-      (await store.getRecordsByIncident(INCIDENT)).some((r) => r.id === 'rec-sse-open-remote'),
-    ).toBe(true);
+    await expect
+      .poll(async () =>
+        (await store.getRecordsByIncident(INCIDENT)).some((r) => r.id === 'rec-sse-open-remote'),
+      )
+      .toBe(true);
 
     gated.restore();
   }, 10_000);

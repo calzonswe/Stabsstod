@@ -6,7 +6,11 @@ import '../testMockDexie.js';
 import { SyncEngine } from '../syncEngine.js';
 import type { LocalStore } from '../localStore.js';
 import { newRecord, hlcInitialState } from '@stabsstod/shared';
-import { IncidentSyncProvider, useIncidentSync, type IncidentSync } from './IncidentSyncProvider.js';
+import {
+  IncidentSyncProvider,
+  useIncidentSync,
+  type IncidentSync,
+} from './IncidentSyncProvider.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -111,7 +115,12 @@ describe('IncidentSyncProvider (B2)', () => {
       authorId: 'user-push',
       deviceId: 'dev-1',
       schemaVersion: 1,
-      payload: { text: 'hello', category: 'info', eventTime: new Date().toISOString(), visibility: 'incident' },
+      payload: {
+        text: 'hello',
+        category: 'info',
+        eventTime: new Date().toISOString(),
+        visibility: 'incident',
+      },
       createdAtClient: new Date().toISOString(),
       kind: 'put',
       state: hlcInitialState(),

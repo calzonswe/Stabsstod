@@ -51,6 +51,7 @@
   "sync.error": "Sync error – {{count}} waiting",
   "sync.problems": "{{count}} sync problems",
   "sync.problems.title": "Sync problems",
+  "sync.problems.close": "Close",
   "sync.retry": "Try again",
   "sync.problems.explain": "The server did not accept these changes. They are kept on this device.",
   "sync.offlineBanner": "Offline",

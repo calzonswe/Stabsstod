@@ -60,7 +60,13 @@ export function IncidentSyncProvider({
   }, [engine]);
 
   const value = useMemo<IncidentSync>(
-    () => ({ incidentId, store, status, syncNow: () => engine.syncOnce(), retryRejected: () => engine.retryRejected() }),
+    () => ({
+      incidentId,
+      store,
+      status,
+      syncNow: () => engine.syncOnce(),
+      retryRejected: () => engine.retryRejected(),
+    }),
     [incidentId, store, status, engine],
   );
   return <IncidentSyncContext.Provider value={value}>{children}</IncidentSyncContext.Provider>;
