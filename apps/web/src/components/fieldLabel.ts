@@ -13,3 +13,15 @@ export function fieldLabel(field: string, labels: Record<string, string>): strin
   }
   return field;
 }
+
+// ISO UTC timestamps (as stored in payloads) are shown in the display zone,
+// 24-hour clock, like every other time in the app.
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+export function fieldValueText(value: string, format: (iso: string) => string): string {
+  if (ISO_UTC.test(value)) {
+    const shown = format(value);
+    if (shown) return shown;
+  }
+  return value;
+}

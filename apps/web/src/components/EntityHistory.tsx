@@ -9,7 +9,7 @@ import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { diffFields, hlcParse, type RecordEnvelope } from '@stabsstod/shared';
 import { Dialog } from './Dialog.js';
-import { fieldLabel } from './fieldLabel.js';
+import { fieldLabel, fieldValueText } from './fieldLabel.js';
 
 export interface EntityHistoryListProps {
   history: RecordEnvelope[];
@@ -34,6 +34,8 @@ export function EntityHistoryList({ history, fieldLabels = {} }: EntityHistoryLi
     const { wall } = hlcParse(hlc);
     return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
+  const showValue = (v: string) =>
+    fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
 
   return (
     <table data-testid="entity-history" className="w-full text-left text-sm divide-y divide-slate-100">
@@ -84,11 +86,11 @@ export function EntityHistoryList({ history, fieldLabels = {} }: EntityHistoryLi
                         {': '}
                         {c.before !== null && (
                           <>
-                            <span className="line-through text-slate-400">{c.before}</span>
+                            <span className="line-through text-slate-400">{showValue(c.before)}</span>
                             {' → '}
                           </>
                         )}
-                        {c.after ?? <span className="text-slate-400">{t('conflict.empty')}</span>}
+                        {c.after !== null ? showValue(c.after) : <span className="text-slate-400">{t('conflict.empty')}</span>}
                       </li>
                     ))}
                   </ul>

@@ -10,7 +10,7 @@
 // Observers and other roles see read-only content.
 
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { can, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
@@ -19,6 +19,7 @@ import {
   useDirection,
   type MissionPayloadShape,
 } from '../hooks/useMissionDirection.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
 export interface MissionDirectionProps {
@@ -85,6 +86,18 @@ function MissionSection({
     incidentId,
     authorId,
   );
+  const fieldLabels = useMemo(
+    () => ({
+      content: t('mission.form.content'),
+      staffShouldDo: t('mission.staffShouldDo'),
+      staffShouldNotDo: t('mission.staffShouldNotDo'),
+      deadline: t('mission.deadline'),
+      issuedBy: t('mission.field.issuedBy'),
+      'acknowledgedByChief.userId': t('mission.field.acknowledgedBy'),
+      'acknowledgedByChief.at': t('mission.field.acknowledgedAt'),
+    }),
+    [t],
+  );
 
   const [editing, setEditing] = useState(false);
   const [content, setContent] = useState('');
@@ -134,7 +147,16 @@ function MissionSection({
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">{t('mission.title')}</h2>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          {mission && (
+            <EntityActions
+              entity={mission}
+              fieldLabels={fieldLabels}
+              canWrite={canWrite}
+              store={store}
+              actorUserId={authorId}
+            />
+          )}
           {canWrite && (
             <button
               onClick={() => setEditing((v) => !v)}
@@ -286,6 +308,15 @@ function DirectionSection({
     incidentId,
     authorId,
   );
+  const fieldLabels = useMemo(
+    () => ({
+      desired: t('direction.desired'),
+      actual: t('direction.actual'),
+      divergenceNote: t('direction.divergenceNote'),
+      validFrom: t('direction.field.validFrom'),
+    }),
+    [t],
+  );
 
   const [editing, setEditing] = useState(false);
   const [desired, setDesired] = useState('');
@@ -330,14 +361,25 @@ function DirectionSection({
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">{t('direction.title')}</h2>
-        {canWrite && (
-          <button
-            onClick={() => setEditing((v) => !v)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
-          >
-            {editing ? t('direction.closeEditor') : t('direction.edit')}
-          </button>
-        )}
+        <div className="flex gap-2 items-center">
+          {direction && (
+            <EntityActions
+              entity={direction}
+              fieldLabels={fieldLabels}
+              canWrite={canWrite}
+              store={store}
+              actorUserId={authorId}
+            />
+          )}
+          {canWrite && (
+            <button
+              onClick={() => setEditing((v) => !v)}
+              className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
+            >
+              {editing ? t('direction.closeEditor') : t('direction.edit')}
+            </button>
+          )}
+        </div>
       </div>
 
       {!editing && (

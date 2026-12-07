@@ -16,7 +16,7 @@ import {
   hlcParse,
   type RecordEnvelope,
 } from '@stabsstod/shared';
-import { fieldLabel } from './fieldLabel.js';
+import { fieldLabel, fieldValueText } from './fieldLabel.js';
 
 export interface ConflictBannerProps {
   entityId: string;
@@ -53,6 +53,9 @@ export function ConflictBanner({
     const { wall } = hlcParse(hlc);
     return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
+
+  const showValue = (v: string) =>
+    fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
 
   // Only the fields that actually differ between the versions are shown.
   const fields = differingFields(heads.map((h) => (h.kind === 'retract' ? null : h.payload)));
@@ -119,7 +122,7 @@ export function ConflictBanner({
                           {fieldLabel(field, fieldLabels)}
                         </dt>
                         <dd className="text-slate-800 whitespace-pre-wrap break-words">
-                          {flat[field] ?? <span className="text-slate-400">{t('conflict.empty')}</span>}
+                          {flat[field] !== undefined ? showValue(flat[field]) : <span className="text-slate-400">{t('conflict.empty')}</span>}
                         </dd>
                       </div>
                     ))}

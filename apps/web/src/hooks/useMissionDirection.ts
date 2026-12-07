@@ -43,6 +43,10 @@ export interface VersionedEntityView {
   lastPut: RecordEnvelope | null;
   versions: RecordEnvelope[];
   retracted: boolean;
+  /** Materialized heads/conflict/history — feeds EntityActions (B9). */
+  heads: RecordEnvelope[];
+  conflict: boolean;
+  history: RecordEnvelope[];
 }
 
 function useVersionedEntity(
@@ -88,6 +92,9 @@ function useVersionedEntity(
               .filter((r) => r.kind === 'put')
               .sort((a, b) => a.hlc.localeCompare(b.hlc)),
             retracted: mat.retracted,
+            heads: mat.heads,
+            conflict: mat.conflict,
+            history: mat.history,
           });
         }
       }

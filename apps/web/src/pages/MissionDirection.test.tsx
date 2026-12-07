@@ -13,6 +13,7 @@ import MissionDirection from './MissionDirection.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, can, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 
 const INCIDENT = 'incident-m20';
 
@@ -205,5 +206,37 @@ describe('MissionDirection (permissions and versioning)', () => {
 
     const pending = await store.getPendingOutbox();
     expect(pending.some((e) => e.record.entityType === 'direction')).toBe(true);
+  });
+
+  it('shows the conflict badge and version history on mission and direction (B9)', async () => {
+    const store = makeStore('user-m20-b9');
+    await seedConcurrentVersions(store, {
+      entityId: `mission-${INCIDENT}`,
+      entityType: 'mission',
+      incidentId: INCIDENT,
+      payloads: [
+        { content: 'Skydda liv', issuedBy: 'dm' },
+        { content: 'Skydda egendom', issuedBy: 'dm' },
+      ],
+    });
+    await seedConcurrentVersions(store, {
+      entityId: `direction-${INCIDENT}`,
+      entityType: 'direction',
+      incidentId: INCIDENT,
+      payloads: [
+        { desired: 'A', validFrom: '2026-07-01T10:00:00.000Z' },
+        { desired: 'B', validFrom: '2026-07-01T10:00:00.000Z' },
+      ],
+    });
+    // A function lead may not write mission/direction: badge + history, no resolve.
+    component(actorFor('function_lead'), store);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Konflikt' })).toHaveLength(2);
+    });
+    expect(screen.getAllByRole('button', { name: 'Versioner' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Konflikt' })[0]);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Uppdraget').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
   });
 });

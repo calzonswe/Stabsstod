@@ -910,5 +910,19 @@
   "entityActions.versions": "Versions",
   "facts.field.text": "Text",
   "scenarios.field.customHorizon": "Custom time scale",
-  "scenarios.field.contingencyPlan": "Contingency plan"
+  "scenarios.field.contingencyPlan": "Contingency plan",
+  "mission.field.issuedBy": "Issued by",
+  "mission.field.acknowledgedBy": "Acknowledged by",
+  "mission.field.acknowledgedAt": "Acknowledged at",
+  "direction.field.validFrom": "Valid from",
+  "decisions.field.question": "Question",
+  "decisions.field.status": "Status",
+  "decisions.field.decidedAt": "Decided at",
+  "decisions.field.decidedBy": "Decided by",
+  "decisions.field.mandate": "Mandate",
+  "decisions.field.requestId": "Decision request",
+  "tasks.field.assignee": "Assigned person",
+  "tasks.field.parent": "Parent task",
+  "timeline.field.endTime": "End time",
+  "timeline.versions.summary": "Events and versions ({{count}})"
 }

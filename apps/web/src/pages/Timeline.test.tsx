@@ -9,6 +9,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Timeline from './Timeline.tsx';
 import { LocalStore } from '../localStore.js';
@@ -295,5 +296,29 @@ describe('Timeline (M23)', () => {
     expect(retract).toBeDefined();
     expect((retract.payload as { reason: string }).reason).toBe('Fel tidpunkt');
     expect(retract.parentIds).toEqual([put.id]);
+  });
+
+  it('shows the conflict badge and version history on a manual event (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m23-b9' });
+    const ev = {
+      title: 'Presskonferens',
+      time: '2026-07-01T10:00:00.000Z',
+      type: 'meeting',
+      scope: 'internal',
+    };
+    await seedConcurrentVersions(store, {
+      entityId: 'ev-b9',
+      entityType: 'timeline_event',
+      incidentId: INCIDENT,
+      payloads: [ev, { ...ev, time: '2026-07-01T11:00:00.000Z' }],
+    });
+    component(actorFor('chief_of_staff'), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    // Times in the diff are shown in the display zone, not as raw ISO.
+    expect(screen.getAllByText('Tidpunkt').length).toBeGreaterThan(0);
+    expect(screen.queryByText('2026-07-01T11:00:00.000Z')).not.toBeInTheDocument();
   });
 });

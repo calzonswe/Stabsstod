@@ -14,6 +14,7 @@ import Tasks from './Tasks.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 
 const INCIDENT = 'incident-m22';
 const FUNCTIONS = [
@@ -240,5 +241,23 @@ describe('Tasks (M22)', () => {
     await waitFor(() => {
       expect(screen.getByText(/↳ Hämta prover · Boka labb/)).toBeInTheDocument();
     });
+  });
+
+  it('shows the conflict badge and version history on a task (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m22-b9' });
+    await seedConcurrentVersions(store, {
+      entityId: 'task-b9',
+      entityType: 'task',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [taskPayload, { ...taskPayload, priority: 'high' }],
+    });
+    component(actorFor('function_lead'), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Prioritet').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });

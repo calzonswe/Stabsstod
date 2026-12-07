@@ -11,7 +11,7 @@
 // List has status filters; links to the log and to tasks/staff work plan.
 
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { can, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
@@ -22,7 +22,9 @@ import {
   type DecisionRequestStatus,
   type VersionedListEntry,
 } from '../hooks/useDecisions.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface DecisionsProps {
   store: LocalStore | null;
@@ -58,6 +60,37 @@ export default function Decisions({
     recordDecision,
     refresh,
   } = useDecisions(store, incidentId, authorId);
+
+  const requestLabels = useMemo(
+    () => ({
+      question: t('decisions.field.question'),
+      background: t('decisions.form.background'),
+      options: t('decisions.form.options'),
+      recommendation: t('decisions.form.recommendation'),
+      status: t('decisions.field.status'),
+    }),
+    [t],
+  );
+  const decisionLabels = useMemo(
+    () => ({
+      text: t('decisions.decision.form.text'),
+      rationale: t('decisions.decision.form.rationale'),
+      decidedAt: t('decisions.field.decidedAt'),
+      decidedByUserId: t('decisions.field.decidedBy'),
+      mandate: t('decisions.field.mandate'),
+      requestId: t('decisions.field.requestId'),
+    }),
+    [t],
+  );
+  const renderActions = (entry: VersionedListEntry, kind: 'request' | 'decision') => (
+    <EntityActions
+      entity={entry}
+      fieldLabels={kind === 'request' ? requestLabels : decisionLabels}
+      canWrite={canWriteEntity(actor, entry)}
+      store={store}
+      actorUserId={authorId}
+    />
+  );
 
   const [filter, setFilter] = useState<Filter>('all');
   const [showForm, setShowForm] = useState(false);
@@ -156,6 +189,7 @@ export default function Decisions({
                 actorUserId={actor?.userId ?? ''}
                 onWithdraw={withdrawRequest}
                 onDecide={recordDecision}
+                renderActions={renderActions}
               />
             );
           })}
@@ -332,8 +366,10 @@ function RequestCard({
   actorUserId,
   onWithdraw,
   onDecide,
+  renderActions,
 }: {
   view: VersionedListEntry;
+  renderActions: (entry: VersionedListEntry, kind: 'request' | 'decision') => ReactNode;
   decisions: VersionedListEntry[];
   canWriteRequest: boolean;
   canDecide: boolean;
@@ -380,11 +416,14 @@ function RequestCard({
     <li className="border border-slate-200 rounded p-3 space-y-2 text-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="text-slate-900 font-medium">{payload?.question}</div>
-        <span
-          className={`px-2 py-0.5 text-xs rounded border ${STATUS_STYLES[status]}`}
-        >
-          {t(`decisions.status.${status}`)}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {renderActions(view, 'request')}
+          <span
+            className={`px-2 py-0.5 text-xs rounded border ${STATUS_STYLES[status]}`}
+          >
+            {t(`decisions.status.${status}`)}
+          </span>
+        </div>
       </div>
       {payload?.background && <div className="text-slate-600">{payload.background}</div>}
       {payload?.options && (
@@ -425,7 +464,10 @@ function RequestCard({
             key={d.entityId}
             className="border border-green-200 bg-green-50 rounded p-2 text-green-900"
           >
-            <div className="font-medium">{dp?.text}</div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-medium">{dp?.text}</div>
+              {renderActions(d, 'decision')}
+            </div>
             {dp?.rationale && <div className="text-sm">{dp.rationale}</div>}
             {dp?.decidedAt && (
               <div className="text-xs text-green-700">

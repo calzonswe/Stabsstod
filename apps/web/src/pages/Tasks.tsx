@@ -13,7 +13,7 @@
 //   create only 'proposed' tasks for their own function.
 
 import { formatDateTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   can,
@@ -25,7 +25,9 @@ import {
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useTasks, type TaskDraft, type TaskView } from '../hooks/useTasks.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface TasksProps {
   store: LocalStore | null;
@@ -65,6 +67,30 @@ export default function Tasks({
 
   const [functionFilter, setFunctionFilter] = useState<string>('all');
   const [showForm, setShowForm] = useState(false);
+
+  const fieldLabels = useMemo(
+    () => ({
+      title: t('tasks.plan.task'),
+      description: t('tasks.form.description'),
+      assigneeFunctionId: t('tasks.form.assigneeFunction'),
+      assigneeUserId: t('tasks.field.assignee'),
+      due: t('tasks.form.dueDate'),
+      priority: t('tasks.form.priority'),
+      status: t('tasks.form.status'),
+      reportForm: t('tasks.form.reportForm'),
+      parentTaskId: t('tasks.field.parent'),
+    }),
+    [t],
+  );
+  const renderActions = (view: TaskView) => (
+    <EntityActions
+      entity={view}
+      fieldLabels={fieldLabels}
+      canWrite={canWriteEntity(actor, view)}
+      store={store}
+      actorUserId={authorId}
+    />
+  );
 
   const activeTasks = useMemo(
     () => tasks.filter((v) => !v.retracted && v.current),
@@ -166,12 +192,14 @@ export default function Tasks({
           incidentId={incidentId}
           functions={functions}
           onMove={moveTask}
+          renderActions={renderActions}
         />
       ) : (
         <Stabsarbetsplan
           tasks={visible}
           functions={functions}
           byEntity={byEntity}
+          renderActions={renderActions}
         />
       )}
     </section>
@@ -187,8 +215,10 @@ function TaskCard({
   incidentId,
   parentTitle,
   onMove,
+  actions,
 }: {
   task: TaskView;
+  actions: ReactNode;
   functions: { id: string; name: string }[];
   actor: Actor | null;
   incidentId: string;
@@ -222,6 +252,7 @@ function TaskCard({
         {functionById(functions, payload.assigneeFunctionId)}
         {payload.assigneeUserId ? ` · ${payload.assigneeUserId}` : ''}
       </div>
+      <div>{actions}</div>
       {payload.due && (
         <div className={`text-xs ${overdue ? 'text-red-700 font-medium' : 'text-red-600'}`}>
           {t('tasks.due')}: {formatDateTime(payload.due, lang, tz)}
@@ -266,12 +297,14 @@ function KanbanBoard({
   incidentId,
   functions,
   onMove,
+  renderActions,
 }: {
   tasks: TaskView[];
   actor: Actor | null;
   incidentId: string;
   functions: { id: string; name: string }[];
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
+  renderActions: (view: TaskView) => ReactNode;
 }) {
   const { t } = useTranslation();
   const payloads = tasks.map(
@@ -309,6 +342,7 @@ function KanbanBoard({
                       : null
                   }
                   onMove={onMove}
+                  actions={renderActions(view)}
                 />
               ))
           )}
@@ -324,10 +358,12 @@ function Stabsarbetsplan({
   tasks,
   functions,
   byEntity,
+  renderActions,
 }: {
   tasks: TaskView[];
   functions: { id: string; name: string }[];
   byEntity: Map<string, TaskView>;
+  renderActions: (view: TaskView) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -362,7 +398,8 @@ function Stabsarbetsplan({
                   <span className={isSub ? 'pl-4 text-slate-500' : ''}>
                     {isSub ? '↳ ' : ''}
                     {p.title}
-                  </span>
+                  </span>{' '}
+                  {renderActions(v)}
                 </td>
                 <td className="py-1 pr-2 text-slate-600">
                   {functionById(functions, p.assigneeFunctionId)}

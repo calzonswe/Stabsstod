@@ -19,10 +19,13 @@ import {
   type TimelineEventPayload,
   type TimelineItem,
 } from '@stabsstod/shared';
-import type { LocalStore } from '../localStore.js';
+import type { LocalStore, MaterializedEntity } from '../localStore.js';
 import { useTimeline, type TimelineEventDraft } from '../hooks/useTimeline.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface TimelineProps {
   store: LocalStore | null;
@@ -46,6 +49,29 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
   const [showForm, setShowForm] = useState(false);
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
+
+  // B9: versions of the manual events (the markers are too small to carry
+  // the conflict/history controls, so they get a compact list below).
+  const eventVersions = useEntityVersions(store, incidentId, TIMELINE_TYPES);
+  const versionedEvents = useMemo(
+    () =>
+      Array.from(eventVersions.values())
+        // Hide retracted events — unless the retraction is itself in conflict.
+        .filter((v) => !v.retracted || v.conflict)
+        .sort((a, b) => eventTime(a).localeCompare(eventTime(b))),
+    [eventVersions],
+  );
+  const hasConflict = versionedEvents.some((v) => v.conflict);
+  const fieldLabels = useMemo(
+    () => ({
+      title: t('timeline.form.title'),
+      time: t('timeline.form.time'),
+      endTime: t('timeline.field.endTime'),
+      type: t('timeline.form.type'),
+      scope: t('timeline.form.scope'),
+    }),
+    [t],
+  );
 
   // timeline_event (plan.md §7): chief/deputy any; function_lead own function.
   const formFunctionId =
@@ -114,6 +140,36 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
         }}
       />
 
+      {versionedEvents.length > 0 && (
+        <details open={hasConflict} className="border border-slate-200 rounded p-2 text-sm">
+          <summary className="cursor-pointer text-slate-700">
+            {t('timeline.versions.summary', { count: versionedEvents.length })}
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {versionedEvents.map((v) => {
+              const p = (v.current?.kind === 'put' ? v.current.payload : null) as
+                | { title?: string; time?: string }
+                | null;
+              return (
+                <li key={v.entityId} className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {p?.title ?? v.entityId}
+                    {p?.time ? ` · ${formatDateTime(p.time)}` : ''}
+                  </span>
+                  <EntityActions
+                    entity={v}
+                    fieldLabels={fieldLabels}
+                    canWrite={canWriteEntity(actor, v)}
+                    store={store}
+                    actorUserId={authorId}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
+
       {retractFor && (
         <Dialog title={t('timeline.retract.title')} onClose={() => setRetractFor(null)}>
           <div className="space-y-3">
@@ -148,6 +204,13 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
       )}
     </section>
   );
+}
+
+const TIMELINE_TYPES = ['timeline_event'] as const;
+
+function eventTime(v: MaterializedEntity): string {
+  const p = v.current?.payload as { time?: unknown } | undefined;
+  return typeof p?.time === 'string' ? p.time : '';
 }
 
 // ---------------------------------------------------------------------------

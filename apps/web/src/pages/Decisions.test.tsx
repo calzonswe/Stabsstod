@@ -14,6 +14,7 @@ import Decisions from './Decisions.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 
 const INCIDENT = 'incident-m21';
 
@@ -230,5 +231,24 @@ describe('Decisions (M21)', () => {
       expect(p.options[1].title).toBe('Alternativ B');
       expect(p.options[0].pros).toEqual(['Billigt', 'Säkert']);
     });
+  });
+
+  it('shows the conflict badge and version history on a decision request (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m21-b9' });
+    await seedConcurrentVersions(store, {
+      entityId: 'req-b9',
+      entityType: 'decision_request',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [openRequest, { ...openRequest, recommendation: 'Besluta nu' }],
+    });
+    component(actorFor('staff_member'), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    // Per-field difference labelled; staff member of fn-1 may resolve.
+    expect(screen.getAllByText('Rekommendation').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });
