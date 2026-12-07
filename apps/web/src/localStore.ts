@@ -85,6 +85,15 @@ export class LocalStore {
   private readonly userId: string;
   // Live subscribers (M39): hooks re-query the store after every ingestion.
   private readonly listeners = new Set<() => void>();
+  private readonly writeListeners = new Set<() => void>();
+
+  /** Called after every local write (M-B1): the sync engine pushes immediately. */
+  onLocalWrite(listener: () => void): () => void {
+    this.writeListeners.add(listener);
+    return () => {
+      this.writeListeners.delete(listener);
+    };
+  }
 
   constructor(opts: LocalStoreOptions) {
     this.userId = opts.userId;
@@ -165,6 +174,7 @@ export class LocalStore {
       createdAt: Date.now(),
     });
     await this.ingestRemoteRecords([record]);
+    for (const listener of this.writeListeners) listener();
   }
 
   async ingestRemoteRecords(records: RecordEnvelope[]): Promise<void> {

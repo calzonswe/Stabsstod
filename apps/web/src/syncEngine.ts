@@ -84,18 +84,28 @@ export class SyncEngine {
     }
   }
 
+  static PERIODIC_MS = 20_000;
+  private cleanups: Array<() => void> = [];
+  private periodicTimer: ReturnType<typeof setInterval> | null = null;
+
   async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
-
-    window.addEventListener('online', () => this.handleOnline());
-    window.addEventListener('offline', () => this.handleOffline());
-    window.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        void this.syncOnce();
-      }
-    });
-
+    const onOnline = () => this.handleOnline();
+    const onOffline = () => this.handleOffline();
+    const onVisibility = () => {
+      if (!document.hidden) void this.syncOnce();
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
+    this.cleanups.push(
+      () => window.removeEventListener('online', onOnline),
+      () => window.removeEventListener('offline', onOffline),
+      () => document.removeEventListener('visibilitychange', onVisibility),
+      this.store.onLocalWrite(() => void this.syncOnce()),
+    );
+    this.periodicTimer = setInterval(() => void this.syncOnce(), SyncEngine.PERIODIC_MS);
     await this.handleOnline();
   }
 
@@ -119,13 +129,9 @@ export class SyncEngine {
     this.running = false;
     this.pendingTrigger = false;
     this.disconnectSSE();
-    window.removeEventListener('online', () => this.handleOnline());
-    window.removeEventListener('offline', () => this.handleOffline());
-    window.removeEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        void this.syncOnce();
-      }
-    });
+    for (const cleanup of this.cleanups.splice(0)) cleanup();
+    if (this.periodicTimer !== null) clearInterval(this.periodicTimer);
+    this.periodicTimer = null;
   }
 
   private handleOnline(): void {

@@ -570,3 +570,55 @@ describe('SyncEngine — trigger loss (M39)', () => {
     gated.restore();
   }, 10_000);
 });
+
+describe('SyncEngine — triggers', () => {
+  let store: LocalStoreType;
+  let engine: SyncEngineType;
+
+  beforeEach(() => {
+    makeFetchStub();
+    store = new LocalStore({ userId: 'usera' });
+    engine = new SyncEngine(store, 'usera', INCIDENT, BASE_URL);
+  });
+
+  afterEach(async () => {
+    await engine.settle();
+    engine.stop();
+    await store.close();
+  });
+
+  it('pushes a local write without any other trigger', async () => {
+    await engine.start();
+    await engine.settle();
+    await store.addLocalRecord(makeRecord({ id: 'rec-trigger-1', authorId: 'usera' }));
+    await vi.waitFor(() => expect(fakeAPI.records.has('rec-trigger-1')).toBe(true), {
+      timeout: 1000,
+    });
+  });
+
+  it('retries periodically while records are pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await engine.start();
+      await engine.settle();
+      fakeAPI.fail = true;
+      await store.addLocalRecord(makeRecord({ id: 'rec-retry-1', authorId: 'usera' }));
+      await engine.settle();
+      fakeAPI.fail = false;
+      await vi.advanceTimersByTimeAsync(SyncEngine.PERIODIC_MS + 100);
+      await engine.settle();
+      expect(fakeAPI.records.has('rec-retry-1')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops listening after stop()', async () => {
+    await engine.start();
+    await engine.settle();
+    engine.stop();
+    await store.addLocalRecord(makeRecord({ id: 'rec-after-stop', authorId: 'usera' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fakeAPI.records.has('rec-after-stop')).toBe(false);
+  });
+});
