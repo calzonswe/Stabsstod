@@ -34,6 +34,7 @@ import {
 } from '@stabsstod/shared';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore } from '../localStore.js';
+import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 
 async function api(path: string, init?: RequestInit) {
   const res = await fetch(path, { credentials: 'include', ...init });
@@ -443,7 +444,8 @@ export default function FunctionHomePage() {
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [localStore] = useState<LocalStore | null>(() => (user ? new LocalStore({ userId: user.id }) : null));
+  // B2: the shared per-incident store (synced by IncidentSyncProvider).
+  const { store: localStore } = useIncidentSync();
 
   useEffect(() => {
     if (id) {

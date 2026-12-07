@@ -16,6 +16,7 @@ import WallPage from './pages/Wall.js';
 import Users from './pages/Users.js';
 import Settings from './pages/Settings.js';
 import Account from './pages/Account.js';
+import IncidentLayout from './layout/IncidentLayout.js';
 
 function Layout() {
   const { t, i18n } = useTranslation();
@@ -237,60 +238,21 @@ export default function App() {
               ),
             },
             {
-              path: 'incidents/:id/dashboard',
-              element: (
-                <RequireAuth>
-                  <DashboardPage />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/:id/home',
-              element: (
-                <RequireAuth>
-                  <FunctionHomePage />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/:id/sitrep',
-              element: (
-                <RequireAuth>
-                  <SitrepPage />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/:id/closure-plan',
-              element: (
-                <RequireAuth>
-                  <ClosurePlanPage />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/:id/evaluation',
-              element: (
-                <RequireAuth>
-                  <EvaluationPage />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/:id/wall',
-              element: (
-                <RequireAuth>
-                  <WallPage />
-                </RequireAuth>
-              ),
-            },
-            {
               path: 'incidents/:id',
               element: (
                 <RequireAuth>
-                  <IncidentDetail />
+                  <IncidentLayout />
                 </RequireAuth>
               ),
+              children: [
+                { index: true, element: <IncidentDetail /> },
+                { path: 'dashboard', element: <DashboardPage /> },
+                { path: 'home', element: <FunctionHomePage /> },
+                { path: 'sitrep', element: <SitrepPage /> },
+                { path: 'closure-plan', element: <ClosurePlanPage /> },
+                { path: 'evaluation', element: <EvaluationPage /> },
+                { path: 'wall', element: <WallPage /> },
+              ],
             },
           ],
         },

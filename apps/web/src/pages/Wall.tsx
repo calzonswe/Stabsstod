@@ -21,6 +21,7 @@ import {
 } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
+import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import Map from './Map.js';
 
 export const DEFAULT_ROTATE_EVERY_SECONDS = 30;
@@ -594,9 +595,8 @@ export default function WallPage() {
   const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
-  const [localStore] = useState<LocalStore | null>(() =>
-    user ? new LocalStore({ userId: user.id }) : null,
-  );
+  // B2: the shared per-incident store (synced by IncidentSyncProvider).
+  const { store: localStore } = useIncidentSync();
 
   useEffect(() => {
     if (id) {

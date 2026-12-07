@@ -14,6 +14,7 @@ import { can, type Actor } from '@stabsstod/shared';
 import { newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
+import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 export interface ClosurePlanProps {
@@ -455,7 +456,8 @@ export default function ClosurePlanPage() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
-  const [localStore] = useState<LocalStore | null>(() => (user ? new LocalStore({ userId: user.id }) : null));
+  // B2: the shared per-incident store (synced by IncidentSyncProvider).
+  const { store: localStore } = useIncidentSync();
 
   useEffect(() => {
     if (id) {

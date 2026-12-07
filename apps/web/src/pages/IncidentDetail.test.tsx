@@ -15,6 +15,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import IncidentWorkspace from './IncidentDetail.tsx';
 import { AuthProvider } from '../contexts/AuthContext.js';
+import IncidentLayout from '../layout/IncidentLayout.js';
 
 const INCIDENT_ID = 'inc-redirect';
 
@@ -57,9 +58,12 @@ function renderWorkspace() {
       <AuthProvider>
         <MemoryRouter initialEntries={[`/incidents/${INCIDENT_ID}`]}>
           <Routes>
-            <Route path="/incidents/:id" element={<IncidentWorkspace />} />
-            <Route path="/incidents/:id/dashboard" element={<div>DASHBOARD-LANDING</div>} />
-            <Route path="/incidents/:id/home" element={<div>HOME-LANDING</div>} />
+            {/* B2: same nesting as App.tsx — one shared sync context per incident. */}
+            <Route path="/incidents/:id" element={<IncidentLayout />}>
+              <Route index element={<IncidentWorkspace />} />
+              <Route path="dashboard" element={<div>DASHBOARD-LANDING</div>} />
+              <Route path="home" element={<div>HOME-LANDING</div>} />
+            </Route>
           </Routes>
         </MemoryRouter>
       </AuthProvider>

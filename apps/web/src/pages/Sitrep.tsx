@@ -22,6 +22,7 @@ import {
   type RecordEnvelope,
 } from '@stabsstod/shared';
 import { LocalStore } from '../localStore.js';
+import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const SECTIONS: Array<{ id: keyof SitrepSectionData; labelKey: string }> = [
@@ -419,7 +420,8 @@ export default function SitrepPage() {
   const [incident, setIncident] = useState<{ id: string; name: string; status: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
-  const [localStore] = useState<LocalStore | null>(() => (user ? new LocalStore({ userId: user.id }) : null));
+  // B2: the shared per-incident store (synced by IncidentSyncProvider).
+  const { store: localStore } = useIncidentSync();
 
   useEffect(() => {
     if (id) {
