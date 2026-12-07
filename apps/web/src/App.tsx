@@ -16,11 +16,14 @@ import WallPage from './pages/Wall.js';
 import Users from './pages/Users.js';
 import Settings from './pages/Settings.js';
 import Account from './pages/Account.js';
+import { ReloginDialog } from './components/ReloginDialog.js';
+import { LogoutDialog } from './components/LogoutDialog.js';
 import IncidentLayout from './layout/IncidentLayout.js';
 
 function Layout() {
   const { t, i18n } = useTranslation();
-  const { user, logout } = useAuth();
+  const { user, logout, sessionExpired } = useAuth();
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
   const switchLang = () => i18n.changeLanguage(i18n.language === 'sv' ? 'en' : 'sv');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' && navigator.onLine);
 
@@ -109,9 +112,7 @@ function Layout() {
                   </span>
                 )}
                 <button
-                  onClick={() => {
-                    void logout();
-                  }}
+                  onClick={() => setConfirmingLogout(true)}
                   className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 transition-colors"
                 >
                   {t('auth.nav.logout')}
@@ -130,6 +131,17 @@ function Layout() {
       <main className="max-w-7xl mx-auto py-6">
         <Outlet />
       </main>
+      {sessionExpired && <ReloginDialog />}
+      {confirmingLogout && user && (
+        <LogoutDialog
+          userId={user.id}
+          onCancel={() => setConfirmingLogout(false)}
+          onConfirm={(wipeLocal) => {
+            setConfirmingLogout(false);
+            void logout({ wipeLocal });
+          }}
+        />
+      )}
     </div>
   );
 }

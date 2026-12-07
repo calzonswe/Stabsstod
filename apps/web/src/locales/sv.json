@@ -872,5 +872,11 @@
   "members.createHint": "Funktioner skapas från mallen. Tilldela funktioner efter att insatsen skapats, under Ändra på insatsens medlemslista.",
   "members.add": "Lägg till",
   "members.remove": "Ta bort",
-  "members.usersLoadFailed": "Det gick inte att hämta användare."
+  "members.usersLoadFailed": "Det gick inte att hämta användare.",
+  "relogin.title": "Sessionen har gått ut",
+  "relogin.explain": "Logga in igen för att fortsätta synka. Dina osynkade ändringar finns kvar på enheten.",
+  "logout.title": "Logga ut",
+  "logout.wipeLocal": "Radera lokala data på den här enheten",
+  "logout.unsyncedWarning": "{{count}} ändringar är inte synkade och försvinner om du raderar",
+  "logout.cancel": "Avbryt"
 }

@@ -38,10 +38,25 @@ const MAX_BATCH = 100;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
 
+export interface SyncEngineOptions {
+  /** Called when the server answers 401 (session expired). The outbox is left untouched. */
+  onUnauthorized?: () => void;
+}
+
+class UnauthorizedError extends Error {
+  constructor() {
+    super('Unauthorized (HTTP 401)');
+    this.name = 'UnauthorizedError';
+  }
+}
+
 export class SyncEngine {
   private store: LocalStore;
   private incidentId: string;
   private baseUrl: string;
+  private onUnauthorized: (() => void) | undefined;
+  // Set after a 401: no sync attempts or backoff retries until re-login.
+  private unauthorized = false;
   private status: SyncStatus = { state: 'synced', pendingCount: 0, problemCount: 0 };
   private backoffMs = INITIAL_BACKOFF_MS;
   running = false;
@@ -62,7 +77,9 @@ export class SyncEngine {
     _userId: string,
     incidentId: string,
     baseUrl = '',
+    opts: SyncEngineOptions = {},
   ) {
+    this.onUnauthorized = opts.onUnauthorized;
     this.store = store;
     this.incidentId = incidentId;
     this.baseUrl = baseUrl;
@@ -140,6 +157,14 @@ export class SyncEngine {
     this.clearRetry();
   }
 
+  /** Call after a successful re-login: lifts the 401 stop and syncs. */
+  async resumeAfterLogin(): Promise<void> {
+    if (!this.unauthorized) return;
+    this.unauthorized = false;
+    this.retryBackoffMs = INITIAL_BACKOFF_MS;
+    await this.syncOnce();
+  }
+
   private clearRetry(): void {
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.retryTimer = null;
@@ -183,7 +208,7 @@ export class SyncEngine {
   }
 
   async syncOnce(): Promise<void> {
-    if (!this.running || !navigator.onLine) return;
+    if (!this.running || !navigator.onLine || this.unauthorized) return;
     if (this.syncPromise) {
       // A trigger was lost if we returned here without remembering it:
       // its pull may already have run before the triggering records were
@@ -213,6 +238,21 @@ export class SyncEngine {
         this.clearRetry();
         await this.updateCounts();
       } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          // Session expired: keep the outbox as is, stop retrying until the
+          // user has logged in again (resumeAfterLogin).
+          console.error('Sync stopped: session expired (401). Waiting for re-login.');
+          this.unauthorized = true;
+          this.clearRetry();
+          const pending = await this.store.getPendingOutbox();
+          this.setStatus({
+            state: 'error',
+            pendingCount: pending.length,
+            problemCount: this.status.problemCount,
+          });
+          this.onUnauthorized?.();
+          return;
+        }
         console.error('Sync error:', err);
         const isNetworkError = err instanceof TypeError;
         const pending = await this.store.getPendingOutbox();
@@ -255,6 +295,7 @@ export class SyncEngine {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ incidentId: this.incidentId, records: batch }),
       });
+      if (res.status === 401) throw new UnauthorizedError();
       if (!res.ok) {
         throw new Error(`Push failed: HTTP ${res.status}`);
       }
@@ -300,6 +341,7 @@ export class SyncEngine {
       url.searchParams.set('limit', '500');
 
       const res = await globalThis.fetch(url.toString(), { credentials: 'include' });
+      if (res.status === 401) throw new UnauthorizedError();
       if (!res.ok) {
         throw new Error(`Pull failed: HTTP ${res.status}`);
       }

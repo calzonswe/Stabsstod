@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { LocalStore } from '../localStore.js';
 
 export interface AuthUser {
   id: string;
@@ -11,12 +12,20 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (opts?: { wipeLocal?: boolean }) => Promise<void>;
+  /** True after a 401 from the sync API: the re-login dialog is shown. */
+  sessionExpired: boolean;
+  markSessionExpired: () => void;
   changePassword: (current: string, newPassword: string) => Promise<void>;
   isAuthenticated: () => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/** Like useAuth, but returns undefined outside an AuthProvider (used by the sync provider). */
+export function useOptionalAuth(): AuthContextType | undefined {
+  return useContext(AuthContext);
+}
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
@@ -33,9 +42,9 @@ const AUTH_STORAGE_KEY = 'stabsstod-auth-user';
 
 function readStoredUser(): AuthUser | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null') as
-      | Partial<AuthUser>
-      | null;
+    const parsed = JSON.parse(
+      localStorage.getItem(AUTH_STORAGE_KEY) ?? 'null',
+    ) as Partial<AuthUser> | null;
     if (!parsed || typeof parsed.id !== 'string' || typeof parsed.username !== 'string') {
       return null;
     }
@@ -65,6 +74,7 @@ function persistUser(user: AuthUser | null): void {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
     void fetchMe();
@@ -104,15 +114,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const data = await res.json();
     setUser(data.user);
     persistUser(data.user);
+    setSessionExpired(false);
   }
 
-  async function logout() {
+  async function logout(opts: { wipeLocal?: boolean } = {}) {
+    const userId = user?.id;
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {
       // Offline: server-side cleanup is best-effort; the local session is
       // cleared regardless.
     }
+    if (opts.wipeLocal && userId) {
+      try {
+        await new LocalStore({ userId }).delete();
+      } catch (err) {
+        console.error('Could not delete local data on logout:', err);
+      }
+    }
+    setSessionExpired(false);
     setUser(null);
     persistUser(null);
   }
@@ -139,6 +159,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     login,
     logout,
+    sessionExpired,
+    markSessionExpired: () => setSessionExpired(true),
     changePassword,
     isAuthenticated: () => !!user,
   };

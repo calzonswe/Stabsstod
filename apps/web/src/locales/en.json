@@ -872,5 +872,11 @@
   "members.createHint": "Functions are created from the preset. Assign functions after the incident is created, using Edit in the incident's member list.",
   "members.add": "Add",
   "members.remove": "Remove",
-  "members.usersLoadFailed": "Could not load users."
+  "members.usersLoadFailed": "Could not load users.",
+  "relogin.title": "Session expired",
+  "relogin.explain": "Log in again to keep syncing. Your unsynced changes are still stored on this device.",
+  "logout.title": "Log out",
+  "logout.wipeLocal": "Delete local data on this device",
+  "logout.unsyncedWarning": "{{count}} changes are not synced and will be lost if you delete",
+  "logout.cancel": "Cancel"
 }

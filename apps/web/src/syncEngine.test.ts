@@ -790,3 +790,36 @@ describe('SyncEngine — fix round 1', () => {
     expect(states).not.toContain('syncing');
   });
 });
+
+describe('SyncEngine — 401 (B6)', () => {
+  it('calls onUnauthorized, keeps the outbox and stops retrying', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return { ok: false, status: 401, json: async () => ({}) } as unknown as Response;
+    }) as typeof fetch;
+    const store = new LocalStore({ userId: 'user-401' });
+    const onUnauthorized = vi.fn();
+    const engine = new SyncEngine(store, 'user-401', INCIDENT, BASE_URL, { onUnauthorized });
+    try {
+      await store.addLocalRecord(makeRecord({ id: 'rec-401' }));
+      const before = (await store.getPendingOutbox()).length;
+      expect(before).toBe(1);
+      await engine.start();
+      await engine.settle();
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+      expect((await store.getPendingOutbox()).length).toBe(before);
+      const callsAfter401 = calls;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toBe(callsAfter401);
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    } finally {
+      engine.stop();
+      await store.close();
+      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+});

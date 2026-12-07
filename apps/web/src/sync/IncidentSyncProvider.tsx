@@ -13,9 +13,10 @@
 // memoized store. SyncEngine.stop() is idempotent and start() works again
 // after stop(), so the StrictMode mount -> unmount -> mount sequence ends with
 // exactly one running engine.
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
+import { useOptionalAuth } from '../contexts/AuthContext.js';
 import { SyncEngine, type SyncStatus } from '../syncEngine.js';
 
 export interface IncidentSync {
@@ -40,10 +41,24 @@ export function IncidentSyncProvider({
   children: ReactNode;
 }) {
   const store = useMemo(() => new LocalStore({ userId }), [userId]);
+  const auth = useOptionalAuth();
+  const markSessionExpired = auth?.markSessionExpired;
+  const sessionExpired = auth?.sessionExpired ?? false;
+  // Keep the latest callback in a ref so the engine is not rebuilt on re-render.
+  const expiredRef = useRef(markSessionExpired);
+  expiredRef.current = markSessionExpired;
   const engine = useMemo(
-    () => new SyncEngine(store, userId, incidentId),
+    () =>
+      new SyncEngine(store, userId, incidentId, '', {
+        onUnauthorized: () => expiredRef.current?.(),
+      }),
     [store, userId, incidentId],
   );
+
+  // Re-login done (sessionExpired flipped back to false): resume syncing.
+  useEffect(() => {
+    if (!sessionExpired) void engine.resumeAfterLogin();
+  }, [sessionExpired, engine]);
   const [status, setStatus] = useState<SyncStatus>(() => engine.getStatus());
 
   useEffect(() => {

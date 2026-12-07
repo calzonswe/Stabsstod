@@ -335,11 +335,14 @@ export class LocalStore {
     }
   }
 
+  /**
+   * Delete this user's whole local database. Opens it first when this
+   * instance has no handle yet (a no-op if the database does not exist).
+   */
   async delete(): Promise<void> {
-    if (this.db) {
-      await this.db.delete();
-      this.db = null;
-    }
+    const db = await this.ensureDb();
+    await db.delete();
+    this.db = null;
   }
 
   // ---------------------------------------------------------------------------
