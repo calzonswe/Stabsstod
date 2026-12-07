@@ -16,7 +16,7 @@
 //   name the person taking over.
 
 import { formatDateTime, formatTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -29,6 +29,7 @@ import {
   type ShiftWarning,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import {
   useShifts,
   type HandoverNoteDraft,
@@ -37,7 +38,11 @@ import {
   type HandoverNoteView,
 } from '../hooks/useShifts.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
+
+const VERSIONED_TYPES = ['shift', 'handover_note'] as const;
 
 export interface MemberRef {
   id: string;
@@ -109,6 +114,40 @@ export default function Shifts({
     retractNote,
     refresh,
   } = useShifts(store, incidentId, authorId);
+  // B9: heads/history for conflict badge + version history.
+  const versions = useEntityVersions(store, incidentId, VERSIONED_TYPES);
+  const shiftLabels = useMemo(
+    () => ({
+      functionId: t('shifts.form.function'),
+      userId: t('shifts.form.user'),
+      role: t('shifts.form.role'),
+      start: t('shifts.form.start'),
+      end: t('shifts.form.end'),
+    }),
+    [t],
+  );
+  const noteLabels = useMemo(
+    () => ({
+      shiftId: t('shifts.field.shift'),
+      fromUserId: t('shifts.field.from'),
+      toUserId: t('shifts.field.to'),
+      text: t('shifts.noteForm.text'),
+    }),
+    [t],
+  );
+  const actionsFor = (entityId: string, kind: 'shift' | 'note') => {
+    const v = versions.get(entityId);
+    if (!v) return null;
+    return (
+      <EntityActions
+        entity={v}
+        fieldLabels={kind === 'shift' ? shiftLabels : noteLabels}
+        canWrite={canWriteEntity(actor, v)}
+        store={store}
+        actorUserId={authorId}
+      />
+    );
+  };
 
   const canSchedule = actor
     ? can(
@@ -286,6 +325,7 @@ export default function Shifts({
                           roleLabel={roleLabel(payload.role)}
                           canManage={canSchedule}
                           onRetract={retractShift}
+                          actions={actionsFor(view.entityId, 'shift')}
                         />
                       ))}
                     </ul>
@@ -366,6 +406,7 @@ export default function Shifts({
                         : false
                     }
                     onRetract={retractNote}
+                    actions={actionsFor(n.entityId, 'note')}
                   />
                 ))}
               </ul>
@@ -597,6 +638,7 @@ interface ShiftRowProps {
   roleLabel: string;
   canManage: boolean;
   onRetract: (entityId: string, reason: string) => Promise<void>;
+  actions: ReactNode;
 }
 
 function ShiftRow({
@@ -606,6 +648,7 @@ function ShiftRow({
   roleLabel,
   canManage,
   onRetract,
+  actions,
 }: ShiftRowProps) {
   const { t } = useTranslation();
   const [retractOpen, setRetractOpen] = useState(false);
@@ -621,9 +664,12 @@ function ShiftRow({
       data-testid={`shift-row-${view.entityId}`}
       className="text-sm border-b border-slate-100 pb-1"
     >
-      <div className="font-medium text-slate-800">
-        {userName}{' '}
-        <span className="text-slate-500 font-normal">({roleLabel})</span>
+      <div className="font-medium text-slate-800 flex items-center justify-between gap-2">
+        <span>
+          {userName}{' '}
+          <span className="text-slate-500 font-normal">({roleLabel})</span>
+        </span>
+        {actions}
       </div>
       <div className="text-slate-700">
         {formatWhen(payload.start)} – {formatWhen(payload.end)}{' '}
@@ -688,6 +734,7 @@ interface NoteRowProps {
   nameOf: (id: string) => string;
   canRetract: boolean;
   onRetract: (entityId: string, reason: string) => Promise<void>;
+  actions: ReactNode;
 }
 
 function NoteRow({
@@ -697,6 +744,7 @@ function NoteRow({
   nameOf,
   canRetract,
   onRetract,
+  actions,
 }: NoteRowProps) {
   const { t } = useTranslation();
   const [retractOpen, setRetractOpen] = useState(false);
@@ -722,8 +770,9 @@ function NoteRow({
         </span>
       </div>
       <div className="text-slate-800 whitespace-pre-wrap">{payload.text}</div>
-      <div className="text-xs text-slate-500">
-        {formatWhen(view.current!.createdAtClient)}
+      <div className="text-xs text-slate-500 flex items-center justify-between gap-2">
+        <span>{formatWhen(view.current!.createdAtClient)}</span>
+        {actions}
       </div>
       {canRetract && (
         <div className="mt-1 space-y-1">

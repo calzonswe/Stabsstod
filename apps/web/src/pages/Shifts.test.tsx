@@ -17,6 +17,7 @@ import {
 } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Shifts, { type MemberRef } from './Shifts.tsx';
 import { LocalStore } from '../localStore.js';
@@ -412,5 +413,40 @@ describe('Shifts (M25)', () => {
     expect(
       screen.queryByRole('button', { name: 'Spara notering' }),
     ).toBeNull();
+  });
+
+  it('shows the conflict badge and version history on shifts and notes (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m25-b9' });
+    const now = Date.now();
+    const shift = {
+      functionId: 'fn-1',
+      userId: 'user-1',
+      start: iso(now - H),
+      end: iso(now + H),
+      role: 'staff_member',
+    };
+    await seedConcurrentVersions(store, {
+      entityId: 'shift-b9',
+      entityType: 'shift',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [shift, { ...shift, end: iso(now + 2 * H) }],
+    });
+    const note = { fromUserId: 'user-1', text: 'Ring kommunen' };
+    await seedConcurrentVersions(store, {
+      entityId: 'note-b9',
+      entityType: 'handover_note',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [note, { ...note, text: 'Ring länsstyrelsen' }],
+    });
+    component(actorFor('user-chief', 'chief_of_staff', []), store);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Konflikt' })).toHaveLength(2);
+    });
+    expect(screen.getAllByRole('button', { name: 'Versioner' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Konflikt' })[0]);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Slut').length).toBeGreaterThan(0);
   });
 });

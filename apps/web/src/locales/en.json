@@ -924,5 +924,14 @@
   "tasks.field.assignee": "Assigned person",
   "tasks.field.parent": "Parent task",
   "timeline.field.endTime": "End time",
-  "timeline.versions.summary": "Events and versions ({{count}})"
+  "timeline.versions.summary": "Events and versions ({{count}})",
+  "briefings.field.scheduledAt": "Time",
+  "briefings.field.status": "Status",
+  "briefings.field.intervalHours": "Interval (hours)",
+  "briefings.field.maxCount": "Max count",
+  "briefings.field.endsAt": "Ends",
+  "briefings.field.briefing": "Briefing",
+  "shifts.field.shift": "Shift",
+  "shifts.field.from": "Handed over by",
+  "shifts.field.to": "Taken over by"
 }

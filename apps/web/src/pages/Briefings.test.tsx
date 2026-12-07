@@ -10,6 +10,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Briefings from './Briefings.tsx';
 import { LocalStore } from '../localStore.js';
@@ -396,5 +397,38 @@ describe('Briefings (M24)', () => {
 
     const done = await screen.findByTestId('report-fn-1-done');
     expect((done as HTMLTextAreaElement).value).toBe('Prover tagna');
+  });
+
+  it('shows the conflict badge and version history on briefings and reports (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m24-b9' });
+    const briefing = {
+      title: 'Stabsorientering',
+      scheduledAt: FUTURE,
+      kind: 'recurring',
+      agenda: ['Läge'],
+      status: 'planned',
+    };
+    await seedConcurrentVersions(store, {
+      entityId: 'brf-b9',
+      entityType: 'briefing',
+      incidentId: INCIDENT,
+      payloads: [briefing, { ...briefing, title: 'Stabsgenomgång' }],
+    });
+    const report = { briefingId: 'brf-b9', done: 'A', planned: '', challenges: '', collaborationNeeds: '' };
+    await seedConcurrentVersions(store, {
+      entityId: 'rep-b9',
+      entityType: 'briefing_report',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [report, { ...report, done: 'B' }],
+    });
+    component(actorFor('chief_of_staff'), store);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Konflikt' })).toHaveLength(2);
+    });
+    expect(screen.getAllByRole('button', { name: 'Versioner' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Konflikt' })[1]);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Gjort').length).toBeGreaterThan(0);
   });
 });

@@ -12,6 +12,7 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Resources from './Resources.tsx';
 import { LocalStore } from '../localStore.js';
@@ -395,5 +396,25 @@ describe('Resources (M27)', () => {
     expect(screen.queryByRole('button', { name: 'Spara' })).toBeNull();
     expect(screen.queryByTestId('resource-retract-toggle-res-3')).toBeNull();
     expect(screen.queryByPlaceholderText('Anledning (obligatorisk)')).toBeNull();
+  });
+
+  it('shows the conflict badge and version history on a resource (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m27-b9' });
+    const r = { name: 'Pump', type: 'equipment', quantity: 2, status: 'available' };
+    await seedConcurrentVersions(store, {
+      entityId: 'res-b9',
+      entityType: 'resource',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [r, { ...r, quantity: 3 }],
+    });
+    component(actorFor('user-1', 'staff_member', ['fn-2']), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Antal').length).toBeGreaterThan(0);
+    // Member of another function: may not resolve.
+    expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
   });
 });

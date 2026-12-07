@@ -924,5 +924,14 @@
   "tasks.field.assignee": "Ansvarig person",
   "tasks.field.parent": "Hör till uppgift",
   "timeline.field.endTime": "Sluttid",
-  "timeline.versions.summary": "Händelser och versioner ({{count}})"
+  "timeline.versions.summary": "Händelser och versioner ({{count}})",
+  "briefings.field.scheduledAt": "Tid",
+  "briefings.field.status": "Status",
+  "briefings.field.intervalHours": "Intervall (timmar)",
+  "briefings.field.maxCount": "Max antal",
+  "briefings.field.endsAt": "Slutar",
+  "briefings.field.briefing": "Briefing",
+  "shifts.field.shift": "Vakt",
+  "shifts.field.from": "Lämnas av",
+  "shifts.field.to": "Övertas av"
 }

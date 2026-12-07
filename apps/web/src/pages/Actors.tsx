@@ -16,7 +16,7 @@
 // (chief/deputy → null). Members of that function edit, chief/deputy any,
 // observers see only; retract = author or chief/deputy.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,9 +26,14 @@ import {
   type ActorPayload,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { useActors, type ActorDraft, type ActorView } from '../hooks/useActors.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
+
+const ACTOR_TYPES = ['actor'] as const;
 
 export interface ActorsProps {
   store: LocalStore | null;
@@ -79,6 +84,19 @@ export default function Actors({
     retractActor,
     refresh,
   } = useActors(store, incidentId, authorId);
+  // B9: heads/history for conflict badge + version history.
+  const versions = useEntityVersions(store, incidentId, ACTOR_TYPES);
+  const fieldLabels = useMemo(
+    () => ({
+      name: t('actors.form.name'),
+      type: t('actors.form.type'),
+      role: t('actors.form.role'),
+      contact: t('actors.form.contact'),
+      status: t('actors.form.status'),
+      relations: t('actors.relations'),
+    }),
+    [t],
+  );
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -209,6 +227,18 @@ export default function Actors({
               onAddRelation={(target, rel) => addRelation(view.entityId, target, rel)}
               onRemoveRelation={(target) => removeRelation(view.entityId, target)}
               onRetract={(reason) => retractActor(view.entityId, reason)}
+              actions={(() => {
+                const v = versions.get(view.entityId);
+                return v ? (
+                  <EntityActions
+                    entity={v}
+                    fieldLabels={fieldLabels}
+                    canWrite={canWriteEntity(actor, v)}
+                    store={store}
+                    actorUserId={authorId}
+                  />
+                ) : null;
+              })()}
             />
           ))}
         </ul>
@@ -366,6 +396,8 @@ interface ActorCardProps {
   onAddRelation: (targetActorId: string, relation: string) => Promise<void>;
   onRemoveRelation: (targetActorId: string) => Promise<void>;
   onRetract: (reason: string) => Promise<void>;
+  /** Conflict badge + version history (B9). */
+  actions: ReactNode;
 }
 
 function ActorCard({
@@ -379,6 +411,7 @@ function ActorCard({
   onAddRelation,
   onRemoveRelation,
   onRetract,
+  actions,
 }: ActorCardProps) {
   const { t } = useTranslation();
   const [retractOpen, setRetractOpen] = useState(false);
@@ -417,6 +450,7 @@ function ActorCard({
           <div className="text-sm text-slate-600">
             {payload.type} · {payload.role}
           </div>
+          <div className="mt-1">{actions}</div>
           {payload.contact && (
             <div className="text-sm text-slate-500">
               {t('actors.form.contact')}: {payload.contact}

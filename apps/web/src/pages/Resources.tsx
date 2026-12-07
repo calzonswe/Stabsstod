@@ -12,7 +12,7 @@
 // belongs to / is requested for. Members of that function edit,
 // chief/deputy any, observers see only; retract = author or chief/deputy.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -25,9 +25,14 @@ import {
   type ResourcePayload,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { useResources, type ResourceDraft, type ResourceView } from '../hooks/useResources.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
+
+const RESOURCE_TYPES = ['resource'] as const;
 
 export interface ResourcesProps {
   store: LocalStore | null;
@@ -69,6 +74,20 @@ export default function Resources({
     retractResource,
     refresh,
   } = useResources(store, incidentId, authorId);
+  // B9: heads/history for conflict badge + version history.
+  const versions = useEntityVersions(store, incidentId, RESOURCE_TYPES);
+  const fieldLabels = useMemo(
+    () => ({
+      name: t('resources.form.name'),
+      type: t('resources.form.type'),
+      quantity: t('resources.form.quantity'),
+      unit: t('resources.form.unit'),
+      location: t('resources.form.location'),
+      status: t('resources.form.status'),
+      notes: t('resources.form.notes'),
+    }),
+    [t],
+  );
 
   // The record's functionId is the author's own function (chief/deputy → null).
   const myFunctionId = actor?.functionIds[0] ?? null;
@@ -213,6 +232,18 @@ export default function Resources({
                   })}
                   onRetract={retractResource}
                   t={t}
+                  actions={(() => {
+                    const v = versions.get(resource.entityId);
+                    return v ? (
+                      <EntityActions
+                        entity={v}
+                        fieldLabels={fieldLabels}
+                        canWrite={canWriteEntity(actor, v)}
+                        store={store}
+                        actorUserId={authorId}
+                      />
+                    ) : null;
+                  })()}
                 />
               ))}
             </tbody>
@@ -308,6 +339,8 @@ interface ResourceRowProps {
   canRetract: boolean;
   onRetract: (entityId: string, reason: string) => Promise<void>;
   t: (key: string) => string;
+  /** Conflict badge + version history (B9). */
+  actions: ReactNode;
 }
 
 function ResourceRow({
@@ -316,6 +349,7 @@ function ResourceRow({
   canRetract,
   onRetract,
   t,
+  actions,
 }: ResourceRowProps) {
   const [retractOpen, setRetractOpen] = useState(false);
   const [retractReason, setRetractReason] = useState('');
@@ -333,7 +367,10 @@ function ResourceRow({
       data-testid={`resource-row-${resource.entityId}`}
       className="border-b border-slate-100"
     >
-      <td className="py-2 text-slate-800">{payload.name}</td>
+      <td className="py-2 text-slate-800">
+        {payload.name}
+        <div>{actions}</div>
+      </td>
       <td className="py-2 text-slate-700">
         {resourceTypeLabel(payload.type, t)}
       </td>

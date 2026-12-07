@@ -17,7 +17,7 @@
 // members of the reporting function (chief/deputy: any function).
 
 import { formatDateTime, formatTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -29,7 +29,8 @@ import {
   type BriefingPayload,
   type BriefingReportPayload,
 } from '@stabsstod/shared';
-import type { LocalStore } from '../localStore.js';
+import type { LocalStore, MaterializedEntity } from '../localStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import {
   useBriefings,
   type BriefingDraft,
@@ -38,7 +39,11 @@ import {
   type ReportView,
 } from '../hooks/useBriefings.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
+
+const REPORT_TYPES = ['briefing_report'] as const;
 
 export interface BriefingsProps {
   store: LocalStore | null;
@@ -130,6 +135,41 @@ export default function Briefings({
     saveReport,
     refresh,
   } = useBriefings(store, incidentId, authorId);
+  // B9: versions of the function reports (ReportView carries no heads).
+  const reportVersions = useEntityVersions(store, incidentId, REPORT_TYPES);
+  const briefingLabels = useMemo(
+    () => ({
+      title: t('briefings.form.title'),
+      scheduledAt: t('briefings.field.scheduledAt'),
+      kind: t('briefings.form.kind'),
+      agenda: t('briefings.agenda'),
+      minutes: t('briefings.minutes'),
+      status: t('briefings.field.status'),
+      'recurrence.intervalHours': t('briefings.field.intervalHours'),
+      'recurrence.maxCount': t('briefings.field.maxCount'),
+      'recurrence.endsAt': t('briefings.field.endsAt'),
+    }),
+    [t],
+  );
+  const reportLabels = useMemo(
+    () => ({
+      briefingId: t('briefings.field.briefing'),
+      done: t('briefings.report.done'),
+      planned: t('briefings.report.planned'),
+      challenges: t('briefings.report.challenges'),
+      collaborationNeeds: t('briefings.report.collaborationNeeds'),
+    }),
+    [t],
+  );
+  const renderActions = (entity: MaterializedEntity, kind: 'briefing' | 'report') => (
+    <EntityActions
+      entity={entity}
+      fieldLabels={kind === 'briefing' ? briefingLabels : reportLabels}
+      canWrite={canWriteEntity(actor, entity)}
+      store={store}
+      actorUserId={authorId}
+    />
+  );
 
   const canSchedule = actor
     ? can(
@@ -231,6 +271,11 @@ export default function Briefings({
             onEdit={editBriefing}
             onRetract={retractBriefing}
             onSaveReport={saveReport}
+            actions={renderActions(view, 'briefing')}
+            renderReportActions={(entityId) => {
+              const v = reportVersions.get(entityId);
+              return v ? renderActions(v, 'report') : null;
+            }}
           />
         ))}
     </div>
@@ -468,6 +513,9 @@ interface BriefingCardProps {
     functionId: string | null,
     draft: ReportDraft,
   ) => Promise<void>;
+  /** Conflict badge + version history for the briefing (B9). */
+  actions: ReactNode;
+  renderReportActions: (reportEntityId: string) => ReactNode;
 }
 
 function BriefingCard({
@@ -481,6 +529,8 @@ function BriefingCard({
   onEdit,
   onRetract,
   onSaveReport,
+  actions,
+  renderReportActions,
 }: BriefingCardProps) {
   const { t } = useTranslation();
   const [minutes, setMinutes] = useState(payload.minutes ?? '');
@@ -543,6 +593,7 @@ function BriefingCard({
         <span className="text-sm text-slate-600">
           {formatWhen(payload.scheduledAt)}
         </span>
+        {actions}
         {payload.recurrence && (
           <span className="text-xs text-slate-500">
             {t('briefings.recurrenceEvery')}{' '}
@@ -684,8 +735,9 @@ function BriefingCard({
                 key={fn.id}
                 className="border border-slate-200 rounded p-2 text-sm bg-slate-50"
               >
-                <div className="font-medium text-slate-800 mb-1">
-                  {fn.name}
+                <div className="font-medium text-slate-800 mb-1 flex items-center justify-between gap-2">
+                  <span>{fn.name}</span>
+                  {rep && renderReportActions(rep.entityId)}
                 </div>
                 {p ? (
                   <dl className="space-y-1 text-slate-700">

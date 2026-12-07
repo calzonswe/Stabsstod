@@ -19,6 +19,7 @@ import {
 } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Actors from './Actors.tsx';
 import { LocalStore } from '../localStore.js';
@@ -268,5 +269,23 @@ describe('Actors (M26)', () => {
     expect(screen.queryByRole('button', { name: 'Lägg till relation' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull();
     expect(screen.queryByPlaceholderText('Anledning (obligatorisk)')).toBeNull();
+  });
+
+  it('shows the conflict badge and version history on an actor (B9)', async () => {
+    const store = new LocalStore({ userId: 'user-m26-b9' });
+    const a = { name: 'Kommunen', type: 'Myndighet', role: 'Ägare', status: 'involved', relations: [] };
+    await seedConcurrentVersions(store, {
+      entityId: 'actor-b9',
+      entityType: 'actor',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [a, { ...a, status: 'informed' }],
+    });
+    component(actorFor('user-1', 'staff_member', ['fn-1']), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });
