@@ -5,17 +5,23 @@
 //   retract with reason → entry shown struck through
 //   conflict banner + merge record parents
 
-import { describe, expect, it } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Logbook from './Logbook.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-m16';
+const CHIEF: Actor = {
+  userId: 'user-1',
+  incidentId: INCIDENT,
+  role: 'chief_of_staff',
+  functionIds: [],
+};
 
 function makeLocalStore(userId: string): LocalStore {
   return new LocalStore({ userId });
@@ -54,6 +60,8 @@ async function seedConflictingHeads(
   }
   return { heads, entityId };
 }
+
+afterEach(cleanup);
 
 describe('Logbook (offline-first write path)', () => {
   it('created entry appears immediately in the list, before any sync', async () => {
@@ -160,13 +168,13 @@ describe('Logbook (offline-first write path)', () => {
     expect(retractRecord!.record.parentIds).toContain(record.id);
   });
 
-  it('conflicting heads show the conflict banner and merge collapses them', async () => {
+  it('conflicting heads show the conflict badge and history, and merge collapses them', async () => {
     const store = makeLocalStore('user-m16-3');
     const { entityId } = await seedConflictingHeads(store);
 
     render(
       <I18nextProvider i18n={i18n}>
-        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" />
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -176,9 +184,14 @@ describe('Logbook (offline-first write path)', () => {
       expect(screen.getAllByText('Version B').length).toBeGreaterThan(0);
     });
 
-    // Open the conflict banner via the row's Konflikt chip.
-    const conflictChip = screen.getAllByText('Konflikt')[0];
+    // Every row has the shared Versioner button (B9).
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+
+    // Open the conflict view via the row's Konflikt badge.
+    const conflictChip = screen.getByRole('button', { name: 'Konflikt' });
     fireEvent.click(conflictChip);
+    // The history is shown in the same dialog.
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
 
     // Banner shows both heads.
     await waitFor(() => {
@@ -197,5 +210,26 @@ describe('Logbook (offline-first write path)', () => {
       );
       return pending.then((list) => expect(list.length).toBe(1));
     });
+  });
+});
+
+describe('Logbook conflict resolution permissions (B9)', () => {
+  it('an observer sees the badge and history but cannot resolve', async () => {
+    const store = makeLocalStore('user-m16-4');
+    await seedConflictingHeads(store);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-2"
+          actor={{ ...CHIEF, userId: 'user-2', role: 'observer' }}
+        />
+      </I18nextProvider>,
+    );
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
   });
 });

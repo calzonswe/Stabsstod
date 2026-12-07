@@ -5,11 +5,12 @@
 // retract with mandatory reason. Retracted scenarios are hidden from the
 // grid (they remain in history).
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   groupScenarios,
   LIKELIHOOD_ORDER,
+  type Actor,
   type TaskPayload,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
@@ -21,13 +22,17 @@ import {
 } from '../hooks/useScenarios.js';
 import { useTasks } from '../hooks/useTasks.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface ScenarioBoardProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
   onTaskClick?: (taskId: string) => void;
+  /** Incident membership of the signed-in user; gates conflict resolution. */
+  actor?: Actor | null;
 }
 
 export default function ScenarioBoard({
@@ -35,8 +40,22 @@ export default function ScenarioBoard({
   incidentId,
   authorId,
   onTaskClick,
+  actor = null,
 }: ScenarioBoardProps) {
   const { t } = useTranslation();
+  const fieldLabels = useMemo(
+    () => ({
+      title: t('scenarios.form.title'),
+      description: t('scenarios.form.description'),
+      implications: t('scenarios.form.implications'),
+      horizon: t('scenarios.form.horizon'),
+      customHorizon: t('scenarios.field.customHorizon'),
+      likelihood: t('scenarios.form.likelihood'),
+      contingencyPlan: t('scenarios.field.contingencyPlan'),
+      taskId: t('scenarios.linkedTask'),
+    }),
+    [t],
+  );
   const { scenarios, loading, error, createScenario, editScenario, retractScenario, refresh } =
     useScenarios(store, incidentId, authorId);
   // Real entity link (M22): scenario taskId points to a task entity.
@@ -203,6 +222,15 @@ export default function ScenarioBoard({
                             <ScenarioCard
                               key={view.entityId}
                               view={view}
+                              actions={
+                                <EntityActions
+                                  entity={view}
+                                  fieldLabels={fieldLabels}
+                                  canWrite={canWriteEntity(actor, view)}
+                                  store={store}
+                                  actorUserId={authorId}
+                                />
+                              }
                               onEdit={() => openEdit(view)}
                               onRetract={() => {
                                 setRetractFor(view.entityId);
@@ -403,8 +431,10 @@ function ScenarioCard({
   onRetract,
   taskTitle,
   onTaskClick,
+  actions,
 }: {
   view: ScenarioView;
+  actions: ReactNode;
   onEdit: () => void;
   onRetract: () => void;
   taskTitle: string | null;
@@ -448,11 +478,7 @@ function ScenarioCard({
             </button>
           </span>
         )}
-        {view.conflict && (
-          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">
-            {t('conflict.title')}
-          </span>
-        )}
+        {actions}
       </div>
       <div className="mt-2 flex gap-1">
         <button

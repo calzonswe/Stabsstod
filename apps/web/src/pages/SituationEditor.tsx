@@ -7,33 +7,69 @@
 // versions; picking two shows a simple line diff.
 
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { diffLines, renderSnapshotText, PROTECTED_VALUES } from '@stabsstod/shared';
+import {
+  diffLines,
+  renderSnapshotText,
+  PROTECTED_VALUES,
+  type Actor,
+  type SnapshotTextLabels,
+} from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
   useSituationSnapshots,
   type SituationSnapshotPayloadShape,
 } from '../hooks/useSituationSnapshots.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface SituationEditorProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
+  /** Incident membership of the signed-in user; gates conflict resolution. */
+  actor?: Actor | null;
 }
 
 export default function SituationEditor({
   store,
   incidentId,
   authorId,
+  actor = null,
 }: SituationEditorProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const { snapshot, loading, error, saveVersion, retractSnapshot, refresh } =
     useSituationSnapshots(store, incidentId, authorId);
+  // Translated section labels for the line diff and the per-field views (M18).
+  const snapshotLabels: SnapshotTextLabels = useMemo(
+    () => ({
+      whatHappened: t('situation.section.whatHappened'),
+      current: t('situation.section.current'),
+      consequences: t('situation.section.consequences'),
+      fakta: t('situation.fis.fakta'),
+      innebord: t('situation.fis.innebord'),
+      slutsats: t('situation.fis.slutsats'),
+      protectedValues: t('situation.protectedValues'),
+    }),
+    [t],
+  );
+  const fieldLabels = useMemo(
+    () => ({
+      whatHappened: snapshotLabels.whatHappened,
+      current: snapshotLabels.current,
+      consequences: snapshotLabels.consequences,
+      'fis.fakta': snapshotLabels.fakta,
+      'fis.innebord': snapshotLabels.innebord,
+      'fis.slutsats': snapshotLabels.slutsats,
+      protectedValues: snapshotLabels.protectedValues,
+    }),
+    [snapshotLabels],
+  );
 
   const [whatHappened, setWhatHappened] = useState('');
   const [current, setCurrent] = useState('');
@@ -112,10 +148,12 @@ export default function SituationEditor({
           renderSnapshotText(
             (versions.find((v) => v.id === diffFrom)?.payload ??
               {}) as Parameters<typeof renderSnapshotText>[0],
+            snapshotLabels,
           ),
           renderSnapshotText(
             (versions.find((v) => v.id === diffTo)?.payload ??
               {}) as Parameters<typeof renderSnapshotText>[0],
+            snapshotLabels,
           ),
         )
       : null;
@@ -126,7 +164,16 @@ export default function SituationEditor({
 
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-lg font-semibold text-slate-900">{t('situation.title')}</h2>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          {snapshot && (
+            <EntityActions
+              entity={snapshot}
+              fieldLabels={fieldLabels}
+              canWrite={canWriteEntity(actor, snapshot)}
+              store={store}
+              actorUserId={authorId}
+            />
+          )}
           <button
             onClick={() => setShowHistory((v) => !v)}
             className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"

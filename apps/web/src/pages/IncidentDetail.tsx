@@ -348,12 +348,23 @@ export default function IncidentWorkspace() {
       <main className="max-w-7xl mx-auto px-4 py-4 min-h-[400px]">
         {activeTab === 'situation' && (
           <>
-            <FactBoard store={localStore} incidentId={id!} authorId={user?.id ?? ''} />
-            <SituationEditor store={localStore} incidentId={id!} authorId={user?.id ?? ''} />
+            <FactBoard
+              store={localStore}
+              incidentId={id!}
+              authorId={user?.id ?? ''}
+              actor={actor}
+            />
+            <SituationEditor
+              store={localStore}
+              incidentId={id!}
+              authorId={user?.id ?? ''}
+              actor={actor}
+            />
             <ScenarioBoard
               store={localStore}
               incidentId={id!}
               authorId={user?.id ?? ''}
+              actor={actor}
               onTaskClick={() => setActiveTab('coordination')}
             />
           </>
@@ -389,6 +400,7 @@ export default function IncidentWorkspace() {
             store={localStore}
             incidentId={id!}
             authorId={user?.id ?? ''}
+            actor={actor}
           />
         )}
         {activeTab === 'timeline' && (

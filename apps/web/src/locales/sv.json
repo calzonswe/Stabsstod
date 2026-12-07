@@ -240,7 +240,7 @@
   "situation.protected.critical_society": "Kritiska samhällsfunktioner",
   "situation.saveVersion": "Spara som ny version",
   "situation.saving": "Sparar...",
-  "situation.history": "Versioner",
+  "situation.history": "Jämför versioner",
   "situation.noSnapshot": "Ingen lägesbild sparad än.",
   "situation.retractedNotice": "Lägesbilden är återkallad.",
   "situation.diff.title": "Ändringar mellan versioner",
@@ -897,5 +897,18 @@
   "incidents.header.myFunctionLink": "Min funktion",
   "incidents.col.workspace": "Arbetsyta",
   "dashboard.toWorkspace": "Till arbetsytan",
-  "functionHome.toWorkspace": "Till arbetsytan"
+  "functionHome.toWorkspace": "Till arbetsytan",
+  "conflict.differences": "Skillnader",
+  "conflict.retracted": "Återkallad",
+  "conflict.sameContent": "Samma innehåll som de andra versionerna",
+  "conflict.empty": "(tomt)",
+  "conflict.resolveFailed": "Kunde inte lösa konflikten",
+  "history.changes": "Ändringar",
+  "history.resolved": "Konflikt löst",
+  "history.reason": "Anledning",
+  "history.noChanges": "Inga ändrade fält",
+  "entityActions.versions": "Versioner",
+  "facts.field.text": "Text",
+  "scenarios.field.customHorizon": "Egen tidsskala",
+  "scenarios.field.contingencyPlan": "Beredskapsplan"
 }

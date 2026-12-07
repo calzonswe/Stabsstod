@@ -13,6 +13,7 @@ import ScenarioBoard from './ScenarioBoard.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, groupScenarios } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { seedConcurrentVersions } from '../testConflict.js';
 
 const INCIDENT = 'incident-m19';
 
@@ -297,5 +298,33 @@ describe('ScenarioBoard', () => {
     const link = await screen.findByRole('button', { name: 'Beställ reservdiesel' });
     fireEvent.click(link);
     expect(onTaskClick).toHaveBeenCalledWith('task-sc-1');
+  });
+
+  it('shows the conflict badge and version history for concurrent versions (B9)', async () => {
+    const store = makeStore('user-m19-b9');
+    await seedConcurrentVersions(store, {
+      entityId: 'scen-b9',
+      entityType: 'scenario',
+      incidentId: INCIDENT,
+      payloads: [
+        { ...baseScenario, title: 'Översvämning A', horizon: 'hours' },
+        { ...baseScenario, title: 'Översvämning B', horizon: 'hours' },
+      ],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScenarioBoard
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Titel').length).toBeGreaterThan(0);
   });
 });

@@ -190,7 +190,7 @@ describe('SituationEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Nuvarande lägesbild (senaste versionen)')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Versioner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jämför versioner' }));
 
     // Two versions listed as radio pairs (from/to).
     await waitFor(() => {
@@ -213,5 +213,31 @@ describe('SituationEditor', () => {
     const removedLines = Array.from(document.querySelectorAll('.bg-red-50'));
     expect(removedLines.length).toBeGreaterThan(0);
     expect(removedLines.some((el) => el.textContent?.includes('Brand släckt'))).toBe(true);
+  });
+
+  it('shows the conflict badge and version history for concurrent versions (B9)', async () => {
+    const store = makeStore('user-m18-b9');
+    const entityId = 'snap-b9-conflict';
+    await seedSnapshot(store, entityId, { current: 'Version A', protectedValues: [] }, 'author-a');
+    await seedSnapshot(store, entityId, { current: 'Version B', protectedValues: [] }, 'author-b');
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    // Per-field difference labelled with the translated section name.
+    expect(screen.getAllByText('Nuvarande').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });

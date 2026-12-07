@@ -74,8 +74,15 @@ export {
 } from './shifts.js';
 export type { OccurrenceOptions, NextBriefing } from './briefings.js';
 export { briefingOccurrences, nextBriefingTime } from './briefings.js';
-export type { DiffLine } from './diff.js';
-export { diffLines, renderSnapshotText } from './diff.js';
+export type { DiffLine, FieldChange, SnapshotTextLabels } from './diff.js';
+export {
+  DEFAULT_SNAPSHOT_LABELS,
+  diffFields,
+  differingFields,
+  diffLines,
+  flattenPayload,
+  renderSnapshotText,
+} from './diff.js';
 export { getEntitySchema, validateEntityPayload } from './entityRegistry.js';
 export type { ScenarioGroup, ScenarioGroupItem } from './scenarios.js';
 export { groupScenarios, HORIZON_ORDER, LIKELIHOOD_ORDER } from './scenarios.js';

@@ -2,31 +2,42 @@
 //
 // Incident log of events: create form (text, category, event time, source),
 // list with filters (category, text search), retract with reason (shown
-// struck through), conflict banner and entity history drawer.
+// struck through), conflict badge/resolve and version history (EntityActions).
 // Offline-first: writes go to local Dexie first and sync in the background.
 
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hlcParse, type RecordEnvelope } from '@stabsstod/shared';
+import { hlcParse, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useLogbook, type LogEntryView } from '../hooks/useLogbook.js';
-import { ConflictBanner } from '../components/ConflictBanner.js';
 import { Dialog } from '../components/Dialog.js';
-import { EntityHistory } from '../components/EntityHistory.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface LogbookProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
+  /** Incident membership of the signed-in user; gates conflict resolution. */
+  actor?: Actor | null;
 }
 
-export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
+export default function Logbook({ store, incidentId, authorId, actor = null }: LogbookProps) {
   const { t } = useTranslation();
   const tz = useDisplayTimeZone();
-  const { entries, loading, error, createEntry, retractEntry, mergeEntry, refresh } =
+  const { entries, loading, error, createEntry, retractEntry, refresh } =
     useLogbook(store, incidentId, authorId);
+  const fieldLabels = useMemo(
+    () => ({
+      text: t('logbook.form.text'),
+      category: t('logbook.form.category'),
+      eventTime: t('logbook.form.eventTime'),
+      source: t('logbook.form.source'),
+    }),
+    [t],
+  );
 
   const [showForm, setShowForm] = useState(false);
   const [text, setText] = useState('');
@@ -38,8 +49,6 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
   const [searchText, setSearchText] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
 
-  const [historyFor, setHistoryFor] = useState<string | null>(null);
-  const [conflictFor, setConflictFor] = useState<string | null>(null);
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
 
@@ -79,11 +88,6 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
     await retractEntry(entityId, retractReason.trim());
     setRetractFor(null);
     setRetractReason('');
-  }
-
-  async function handleMerge(selectedHead: RecordEnvelope, allHeads: RecordEnvelope[]) {
-    await mergeEntry(selectedHead, allHeads);
-    setConflictFor(null);
   }
 
   if (loading) {
@@ -198,21 +202,6 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
         </select>
       </div>
 
-      {/* Conflict banner for the selected entity */}
-      {conflictFor &&
-        (() => {
-          const entry = entries.find((e) => e.entityId === conflictFor);
-          if (!entry || !entry.conflict) return null;
-          return (
-            <ConflictBanner
-              entityId={entry.entityId}
-              heads={entry.heads}
-              current={entry.current}
-              onMerge={handleMerge}
-            />
-          );
-        })()}
-
       {/* Entries */}
       <div className="space-y-2">
         {filtered.length === 0 ? (
@@ -228,8 +217,15 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
                 setRetractFor(entry.entityId);
                 setRetractReason('');
               }}
-              onHistory={() => setHistoryFor(entry.entityId)}
-              onConflict={() => setConflictFor(entry.entityId)}
+              actions={
+                <EntityActions
+                  entity={entry}
+                  fieldLabels={fieldLabels}
+                  canWrite={canWriteEntity(actor, entry)}
+                  store={store}
+                  actorUserId={authorId}
+                />
+              }
             />
           ))
         )}
@@ -267,20 +263,6 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
         </Dialog>
       )}
 
-      {/* History drawer */}
-      {historyFor &&
-        (() => {
-          const entry = entries.find((e) => e.entityId === historyFor);
-          if (!entry) return null;
-          return (
-            <EntityHistory
-              entityId={entry.entityId}
-              history={entry.history}
-              isOpen={true}
-              onClose={() => setHistoryFor(null)}
-            />
-          );
-        })()}
     </div>
   );
 }
@@ -288,13 +270,11 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
 function LogEntryRow({
   entry,
   onRetract,
-  onHistory,
-  onConflict,
+  actions,
 }: {
   entry: LogEntryView;
   onRetract: () => void;
-  onHistory: () => void;
-  onConflict: () => void;
+  actions: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -326,14 +306,6 @@ function LogEntryRow({
                 {t('logbook.retracted')}
               </span>
             )}
-            {entry.conflict && (
-              <button
-                onClick={onConflict}
-                className="px-2 py-0.5 rounded text-xs bg-amber-100 text-amber-700 hover:bg-amber-200"
-              >
-                {t('conflict.title')}
-              </button>
-            )}
           </div>
           <p
             className={`text-sm text-slate-900 ${
@@ -348,13 +320,8 @@ function LogEntryRow({
             {display ? ` · ${display.authorId}` : ''}
           </div>
         </div>
-        <div className="flex gap-1 shrink-0">
-          <button
-            onClick={onHistory}
-            className="px-2 py-1 text-xs border border-slate-300 rounded hover:bg-slate-50"
-          >
-            {t('history.title')}
-          </button>
+        <div className="flex gap-1 shrink-0 items-start">
+          {actions}
           {!entry.retracted && (
             <button
               onClick={onRetract}

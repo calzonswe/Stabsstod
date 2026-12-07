@@ -6,23 +6,26 @@
 // Filters: owner (author) and function.
 
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hlcParse } from '@stabsstod/shared';
+import { hlcParse, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
   useFactItems,
   type FactItemView,
   type FactStatus,
 } from '../hooks/useFactItems.js';
-import { ConflictBanner } from '../components/ConflictBanner.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
 
 export interface FactBoardProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
+  /** Incident membership of the signed-in user; gates conflict resolution. */
+  actor?: Actor | null;
 }
 
 const COLUMNS: { status: FactStatus; titleKey: string; accent: string }[] = [
@@ -31,10 +34,19 @@ const COLUMNS: { status: FactStatus; titleKey: string; accent: string }[] = [
   { status: 'info_need', titleKey: 'facts.column.infoNeed', accent: 'border-sky-300' },
 ];
 
-export default function FactBoard({ store, incidentId, authorId }: FactBoardProps) {
+export default function FactBoard({ store, incidentId, authorId, actor = null }: FactBoardProps) {
   const { t } = useTranslation();
-  const { facts, loading, error, createFact, changeStatus, retractFact, mergeFact, refresh } =
+  const { facts, loading, error, createFact, changeStatus, retractFact, refresh } =
     useFactItems(store, incidentId, authorId);
+  const fieldLabels = useMemo(
+    () => ({
+      text: t('facts.field.text'),
+      status: t('facts.form.status'),
+      source: t('facts.form.source'),
+      logEntryId: t('facts.form.logLink'),
+    }),
+    [t],
+  );
 
   const [showForm, setShowForm] = useState(false);
   const [text, setText] = useState('');
@@ -47,7 +59,6 @@ export default function FactBoard({ store, incidentId, authorId }: FactBoardProp
   const [functionFilter, setFunctionFilter] = useState('');
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
-  const [conflictFor, setConflictFor] = useState<string | null>(null);
 
   const owners = useMemo(
     () => Array.from(new Set(facts.map((f) => f.lastPut?.authorId ?? ''))).filter(Boolean),
@@ -208,23 +219,6 @@ export default function FactBoard({ store, incidentId, authorId }: FactBoardProp
         </select>
       </div>
 
-      {/* Conflict banner for the selected entity (M39) */}
-      {conflictFor &&
-        (() => {
-          const fact = facts.find((f) => f.entityId === conflictFor);
-          if (!fact || !fact.conflict) return null;
-          return (
-            <ConflictBanner
-              entityId={fact.entityId}
-              heads={fact.heads}
-              current={fact.current}
-              onMerge={(selectedHead, allHeads) =>
-                void mergeFact(selectedHead, allHeads)
-              }
-            />
-          );
-        })()}
-
       {/* Three-column board */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {COLUMNS.map((col) => {
@@ -253,7 +247,15 @@ export default function FactBoard({ store, incidentId, authorId }: FactBoardProp
                         setRetractFor(fact.entityId);
                         setRetractReason('');
                       }}
-                      onConflict={() => setConflictFor(fact.entityId)}
+                      actions={
+                        <EntityActions
+                          entity={fact}
+                          fieldLabels={fieldLabels}
+                          canWrite={canWriteEntity(actor, fact)}
+                          store={store}
+                          actorUserId={authorId}
+                        />
+                      }
                     />
                   ))
                 )}
@@ -303,13 +305,13 @@ function FactCard({
   columnStatus,
   onChangeStatus,
   onRetract,
-  onConflict,
+  actions,
 }: {
   fact: FactItemView;
   columnStatus: FactStatus;
   onChangeStatus: (status: FactStatus) => void;
   onRetract: () => void;
-  onConflict: () => void;
+  actions: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -342,14 +344,7 @@ function FactCard({
             · <span className="underline">{t('facts.linkedLog')}</span>
           </span>
         )}
-        {fact.conflict && (
-          <button
-            onClick={onConflict}
-            className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 hover:bg-amber-200"
-          >
-            {t('conflict.title')}
-          </button>
-        )}
+        {actions}
       </div>
       {/* Status transition actions */}
       <div className="mt-2 flex gap-1 flex-wrap">

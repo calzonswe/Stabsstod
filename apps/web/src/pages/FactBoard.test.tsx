@@ -4,21 +4,29 @@
 // or refuted) create a NEW VERSION with the previous head as parent; history
 // is kept; owner filter works.
 
-import { describe, expect, it } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import FactBoard from './FactBoard.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, materializeOne, type RecordEnvelope } from '@stabsstod/shared';
+import { newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-m17';
+const CHIEF: Actor = {
+  userId: 'user-1',
+  incidentId: INCIDENT,
+  role: 'chief_of_staff',
+  functionIds: [],
+};
 
 function makeStore(userId: string): LocalStore {
   return new LocalStore({ userId });
 }
+
+afterEach(cleanup);
 
 describe('FactBoard (status transitions and history)', () => {
   it('created items land in the right column (Antar by default)', async () => {
@@ -240,13 +248,17 @@ describe('FactBoard (status transitions and history)', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
-    // The card shows the conflict badge.
-    const [badge] = await screen.findAllByText('Konflikt');
+    // The card shows the conflict badge and the shared Versioner button (B9).
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
     fireEvent.click(badge);
+    // History is in the same dialog, with per-field labels.
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Status').length).toBeGreaterThan(0);
 
     // Banner shows both heads.
     await waitFor(() => {

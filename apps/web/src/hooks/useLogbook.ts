@@ -41,10 +41,6 @@ export interface UseLogbookResult {
   error: string;
   createEntry: (draft: LogEntryDraft) => Promise<void>;
   retractEntry: (entityId: string, reason: string) => Promise<void>;
-  mergeEntry: (
-    selectedHead: RecordEnvelope,
-    allHeads: RecordEnvelope[],
-  ) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -173,47 +169,12 @@ export function useLogbook(
     [store, incidentId, authorId, deviceId, refresh],
   );
 
-  const mergeEntry = useCallback(
-    async (
-      selectedHead: RecordEnvelope,
-      allHeads: RecordEnvelope[],
-    ): Promise<void> => {
-      if (!store) return;
-      try {
-        // Merge record: payload of the chosen head, ALL heads as parents, so
-        // materialize() collapses the conflict to a single head.
-        const state = loadHlcState();
-        const { record, state: nextState } = newRecord({
-          entityId: selectedHead.entityId,
-          entityType: selectedHead.entityType as Parameters<typeof newRecord>[0]['entityType'],
-          incidentId,
-          parentIds: allHeads.map((h) => h.id),
-          functionId: selectedHead.functionId,
-          authorId,
-          deviceId,
-          schemaVersion: 1,
-          payload: selectedHead.payload,
-          createdAtClient: new Date().toISOString(),
-          kind: 'put',
-          state,
-        });
-        saveHlcState(nextState, deviceId);
-        await store.addLocalRecord(record);
-        await refresh();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'failed to merge versions');
-      }
-    },
-    [store, incidentId, authorId, deviceId, refresh],
-  );
-
   return {
     entries,
     loading,
     error,
     createEntry,
     retractEntry,
-    mergeEntry,
     refresh,
   };
 }

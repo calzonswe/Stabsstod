@@ -28,6 +28,10 @@ export interface SituationVersionView {
   /** Versions, oldest → newest (kind 'put'). */
   versions: RecordEnvelope[];
   retracted: boolean;
+  /** Materialized heads/conflict/history — feeds EntityActions (B9). */
+  heads: RecordEnvelope[];
+  conflict: boolean;
+  history: RecordEnvelope[];
 }
 
 export interface UseSituationSnapshotsResult {
@@ -75,6 +79,9 @@ export function useSituationSnapshots(
             lastPut: [...mat.history].reverse().find((r) => r.kind === 'put') ?? null,
             versions,
             retracted: mat.retracted,
+            heads: mat.heads,
+            conflict: mat.conflict,
+            history: mat.history,
           });
         }
       }

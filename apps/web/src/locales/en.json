@@ -240,7 +240,7 @@
   "situation.protected.critical_society": "Critical societal functions",
   "situation.saveVersion": "Save as new version",
   "situation.saving": "Saving...",
-  "situation.history": "Versions",
+  "situation.history": "Compare versions",
   "situation.noSnapshot": "No situation picture saved yet.",
   "situation.retractedNotice": "The situation picture has been retracted.",
   "situation.diff.title": "Changes between versions",
@@ -897,5 +897,18 @@
   "incidents.header.myFunctionLink": "My function",
   "incidents.col.workspace": "Workspace",
   "dashboard.toWorkspace": "To workspace",
-  "functionHome.toWorkspace": "To workspace"
+  "functionHome.toWorkspace": "To workspace",
+  "conflict.differences": "Differences",
+  "conflict.retracted": "Retracted",
+  "conflict.sameContent": "Same content as the other versions",
+  "conflict.empty": "(empty)",
+  "conflict.resolveFailed": "Could not resolve the conflict",
+  "history.changes": "Changes",
+  "history.resolved": "Conflict resolved",
+  "history.reason": "Reason",
+  "history.noChanges": "No changed fields",
+  "entityActions.versions": "Versions",
+  "facts.field.text": "Text",
+  "scenarios.field.customHorizon": "Custom time scale",
+  "scenarios.field.contingencyPlan": "Contingency plan"
 }
