@@ -105,7 +105,7 @@ function Layout() {
                 {!isOnline && (
                   <span className="flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-800 text-xs rounded border border-amber-200">
                     <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></span>
-                    {t('sync.offline')}
+                    {t('sync.offlineBanner')}
                   </span>
                 )}
                 <button

@@ -41,6 +41,7 @@ import {
 } from '@stabsstod/shared';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore, type OutboxEntry } from '../localStore.js';
+import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 
 async function api(path: string, init?: RequestInit) {
@@ -386,6 +387,7 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
           <span title={t('dashboard.elapsed')} className="font-mono text-lg font-bold text-slate-900 tabular-nums">
             {elapsed ?? '--:--:--'}
           </span>
+          <SyncStatusBadge />
           <NotificationBell store={store} incidentId={incidentId} me={me} />
         </div>
       </header>

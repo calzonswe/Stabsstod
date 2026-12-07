@@ -412,4 +412,13 @@ export class SyncEngine {
     await this.updateCounts();
     void this.syncOnce();
   }
+
+  /** Reset every rejected outbox entry to pending and sync again. */
+  async retryRejected(): Promise<void> {
+    const problems = await this.getProblemRecords();
+    for (const entry of problems) {
+      await this.retryProblem(entry.id);
+    }
+    await this.syncOnce();
+  }
 }

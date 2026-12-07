@@ -23,9 +23,12 @@ export interface IncidentSync {
   store: LocalStore;
   status: SyncStatus;
   syncNow: () => Promise<void>;
+  /** Reset all rejected outbox entries to pending and sync again. */
+  retryRejected: () => Promise<void>;
 }
 
-const Ctx = createContext<IncidentSync | null>(null);
+// Exported so tests can inject a status without running a real engine.
+export const IncidentSyncContext = createContext<IncidentSync | null>(null);
 
 export function IncidentSyncProvider({
   incidentId,
@@ -57,14 +60,14 @@ export function IncidentSyncProvider({
   }, [engine]);
 
   const value = useMemo<IncidentSync>(
-    () => ({ incidentId, store, status, syncNow: () => engine.syncOnce() }),
+    () => ({ incidentId, store, status, syncNow: () => engine.syncOnce(), retryRejected: () => engine.retryRejected() }),
     [incidentId, store, status, engine],
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <IncidentSyncContext.Provider value={value}>{children}</IncidentSyncContext.Provider>;
 }
 
 export function useIncidentSync(): IncidentSync {
-  const v = useContext(Ctx);
+  const v = useContext(IncidentSyncContext);
   if (!v) throw new Error('useIncidentSync must be used inside IncidentSyncProvider');
   return v;
 }

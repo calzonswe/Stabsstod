@@ -10,6 +10,7 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
+import { IncidentSyncContext } from '../sync/IncidentSyncProvider.js';
 import { Dashboard, type DashboardMember } from './Dashboard.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, type EntityType, type RecordEnvelope } from '@stabsstod/shared';
@@ -67,16 +68,31 @@ async function seed(
 function renderDashboard(store: LocalStore) {
   return render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter>
-        <Dashboard
-          store={store}
-          incidentId={INCIDENT}
-          functions={FUNCTIONS}
-          members={MEMBERS}
-          incident={{ id: INCIDENT, name: 'Brand i industriområde', startedAt: STARTED_AT, status: 'active' }}
-          me={{ userId: 'user-2', functionIds: ['fn-1'] }}
-        />
-      </MemoryRouter>
+      <IncidentSyncContext.Provider
+        value={{
+          incidentId: INCIDENT,
+          store,
+          status: { state: 'synced', pendingCount: 0, problemCount: 0 },
+          syncNow: async () => {},
+          retryRejected: async () => {},
+        }}
+      >
+        <MemoryRouter>
+          <Dashboard
+            store={store}
+            incidentId={INCIDENT}
+            functions={FUNCTIONS}
+            members={MEMBERS}
+            incident={{
+              id: INCIDENT,
+              name: 'Brand i industriområde',
+              startedAt: STARTED_AT,
+              status: 'active',
+            }}
+            me={{ userId: 'user-2', functionIds: ['fn-1'] }}
+          />
+        </MemoryRouter>
+      </IncidentSyncContext.Provider>
     </I18nextProvider>,
   );
 }

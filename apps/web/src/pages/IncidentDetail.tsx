@@ -30,6 +30,7 @@ import Resources from './Resources.js';
 import Shifts from './Shifts.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 
 async function api(path: string, init?: RequestInit) {
@@ -271,10 +272,7 @@ export default function IncidentWorkspace() {
               <span className="font-medium">{t('incidents.header.elapsed')}</span>
               <span>{elapsed}</span>
             </div>
-            <div className="flex items-center gap-2 text-slate-600">
-              <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
-              <span>{t('incidents.header.sync')}</span>
-            </div>
+            <SyncStatusBadge />
             {localStore && user && (
               <NotificationBell
                 store={localStore}
