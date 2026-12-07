@@ -16,6 +16,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
+import { registerActiveSync } from './activeSync.js';
 import { useOptionalAuth } from '../contexts/AuthContext.js';
 import { SyncEngine, type SyncStatus } from '../syncEngine.js';
 
@@ -65,14 +66,16 @@ export function IncidentSyncProvider({
     // The engine may have been replaced (other incident/user): show its status.
     setStatus(engine.getStatus());
     const off = engine.onStatusChange(setStatus);
+    const unregister = registerActiveSync(engine, store);
     void engine.start().catch((err: unknown) => {
       console.error('Sync engine failed to start:', err);
     });
     return () => {
       off();
+      unregister();
       engine.stop();
     };
-  }, [engine]);
+  }, [engine, store]);
 
   const value = useMemo<IncidentSync>(
     () => ({

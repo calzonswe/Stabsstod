@@ -878,5 +878,6 @@
   "logout.title": "Logga ut",
   "logout.wipeLocal": "Radera lokala data på den här enheten",
   "logout.unsyncedWarning": "{{count}} ändringar är inte synkade och försvinner om du raderar",
-  "logout.cancel": "Avbryt"
+  "logout.cancel": "Avbryt",
+  "logout.wipeFailed": "Du är utloggad, men de lokala datan på den här enheten kunde inte raderas. Rensa webbplatsdata i webbläsaren."
 }

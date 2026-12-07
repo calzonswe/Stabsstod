@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
+import { shutdownAllSync } from '../sync/activeSync.js';
 
 export interface AuthUser {
   id: string;
@@ -16,6 +17,8 @@ interface AuthContextType {
   /** True after a 401 from the sync API: the re-login dialog is shown. */
   sessionExpired: boolean;
   markSessionExpired: () => void;
+  /** True when the last logout could not delete the local data. */
+  logoutError: boolean;
   changePassword: (current: string, newPassword: string) => Promise<void>;
   isAuthenticated: () => boolean;
 }
@@ -75,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   useEffect(() => {
     void fetchMe();
@@ -119,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function logout(opts: { wipeLocal?: boolean } = {}) {
     const userId = user?.id;
+    setLogoutError(false);
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {
@@ -127,9 +132,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (opts.wipeLocal && userId) {
       try {
+        // Stop every running sync engine first so none can re-create the DB.
+        await shutdownAllSync();
         await new LocalStore({ userId }).delete();
       } catch (err) {
         console.error('Could not delete local data on logout:', err);
+        setLogoutError(true);
       }
     }
     setSessionExpired(false);
@@ -160,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     logout,
     sessionExpired,
+    logoutError,
     markSessionExpired: () => setSessionExpired(true),
     changePassword,
     isAuthenticated: () => !!user,

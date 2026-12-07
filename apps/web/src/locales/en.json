@@ -878,5 +878,6 @@
   "logout.title": "Log out",
   "logout.wipeLocal": "Delete local data on this device",
   "logout.unsyncedWarning": "{{count}} changes are not synced and will be lost if you delete",
-  "logout.cancel": "Cancel"
+  "logout.cancel": "Cancel",
+  "logout.wipeFailed": "You are logged out, but the local data on this device could not be deleted. Clear site data in the browser."
 }

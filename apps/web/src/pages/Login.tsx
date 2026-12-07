@@ -10,7 +10,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { t } = useTranslation();
-  const { login, user, loading } = useAuth();
+  const { login, user, loading, logoutError } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -40,6 +40,11 @@ export default function Login() {
           <h1 className="text-2xl font-bold text-slate-900">{t('app.name')}</h1>
           <p className="text-slate-600">{t('app.tagline')}</p>
         </div>
+        {logoutError && (
+          <p role="alert" className="mb-4 text-sm text-red-700">
+            {t('logout.wipeFailed')}
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">

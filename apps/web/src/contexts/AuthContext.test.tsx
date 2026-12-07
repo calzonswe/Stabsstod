@@ -5,6 +5,8 @@ import i18n from '../i18n.ts';
 import { AuthProvider, useAuth } from './AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import '../testMockDexie.js';
+import { SyncEngine } from '../syncEngine.js';
+import { IncidentSyncProvider } from '../sync/IncidentSyncProvider.js';
 
 const STORAGE_KEY = 'stabsstod-auth-user';
 const USER = { id: 'u1', username: 'admin', role: 'admin' as const, mustChangePassword: false };
@@ -15,9 +17,10 @@ function storedUser(): unknown {
 }
 
 function Probe() {
-  const { user, loading, login, logout, changePassword } = useAuth();
+  const { user, loading, login, logout, changePassword, logoutError } = useAuth();
   return (
     <div>
+      <span data-testid="logout-error">{String(logoutError)}</span>
       <span data-testid="loading">{String(loading)}</span>
       <span data-testid="user">{user ? user.username : 'none'}</span>
       <span data-testid="must-change">{user ? String(user.mustChangePassword) : 'n/a'}</span>
@@ -159,5 +162,48 @@ describe('AuthProvider (offline-first session)', () => {
     await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('none'));
     expect(del).not.toHaveBeenCalled();
     del.mockRestore();
+  });
+
+  it('logout with wipe stops running engines before deleting the local store', async () => {
+    const order: string[] = [];
+    vi.spyOn(SyncEngine.prototype, 'stop').mockImplementation(() => void order.push('stop'));
+    vi.spyOn(LocalStore.prototype, 'close').mockImplementation(async () => void order.push('close'));
+    const del = vi
+      .spyOn(LocalStore.prototype, 'delete')
+      .mockImplementation(async () => void order.push('delete'));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(USER));
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('failed to fetch')));
+    vi.stubGlobal('EventSource', class { close() {} addEventListener() {} });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AuthProvider>
+          <Probe />
+          <IncidentSyncProvider incidentId="inc-x" userId={USER.id}>
+            <span />
+          </IncidentSyncProvider>
+        </AuthProvider>
+      </I18nextProvider>,
+    );
+    await waitForAuthSettled();
+    order.length = 0;
+    await screen.getByText('logout-wipe').click();
+    await waitFor(() => expect(del).toHaveBeenCalled());
+    expect(order.indexOf('stop')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('close')).toBeGreaterThan(order.indexOf('stop'));
+    expect(order.indexOf('delete')).toBeGreaterThan(order.indexOf('close'));
+    vi.restoreAllMocks();
+  });
+
+  it('reports an error when the wipe fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(LocalStore.prototype, 'delete').mockRejectedValue(new Error('boom'));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(USER));
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('failed to fetch')));
+    renderProbe();
+    await waitForAuthSettled();
+    await screen.getByText('logout-wipe').click();
+    await waitFor(() => expect(screen.getByTestId('logout-error')).toHaveTextContent('true'));
+    expect(screen.getByTestId('user')).toHaveTextContent('none');
+    vi.restoreAllMocks();
   });
 });
