@@ -9,6 +9,7 @@
 //             writable by chief_of_staff / deputy_chief (gated with can()).
 // Observers and other roles see read-only content.
 
+import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { can, type Actor } from '@stabsstod/shared';
@@ -25,13 +26,6 @@ export interface MissionDirectionProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
-}
-
-function toLocalInputValue(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
 }
 
 export default function MissionDirection({
@@ -83,7 +77,9 @@ function MissionSection({
   canWrite: boolean;
   canAcknowledge: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const { mission, loading, error, saveMission, acknowledge, refresh } = useMission(
     store,
     incidentId,
@@ -107,10 +103,10 @@ function MissionSection({
       setShouldDo(p.staffShouldDo ?? '');
       setShouldNotDo(p.staffShouldNotDo ?? '');
       setDeadline(
-        p.deadline ? toLocalInputValue(new Date(p.deadline)) : '',
+        p.deadline ? toDateTimeLocal(p.deadline, tz) : '',
       );
     }
-  }, [mission?.lastPut?.id, mission]);
+  }, [mission?.lastPut?.id, mission, tz]);
 
   async function handleSave() {
     if (saving || !content.trim()) return;
@@ -120,7 +116,7 @@ function MissionSection({
         content: content.trim(),
         staffShouldDo: shouldDo.trim() || undefined,
         staffShouldNotDo: shouldNotDo.trim() || undefined,
-        deadline: deadline ? new Date(deadline).toISOString() : undefined,
+        deadline: deadline ? fromDateTimeLocal(deadline, tz) : undefined,
         issuedBy: authorId,
       });
       setEditing(false);
@@ -196,7 +192,7 @@ function MissionSection({
               )}
               {payload.deadline && (
                 <p className="text-xs text-red-700">
-                  {t('mission.deadline')}: {new Date(payload.deadline).toLocaleString()}
+                  {t('mission.deadline')}: {formatDateTime(payload.deadline, lang, tz)}
                 </p>
               )}
             </>

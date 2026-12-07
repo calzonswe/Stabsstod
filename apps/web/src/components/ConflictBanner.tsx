@@ -3,6 +3,7 @@
 // Shows both heads of a conflict side by side with author, time, and payload.
 // "Use this version" action writes a merge record with all heads as parents.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hlcCompare, hlcParse, type RecordEnvelope } from '@stabsstod/shared';
@@ -15,7 +16,9 @@ export interface ConflictBannerProps {
 }
 
 export function ConflictBanner({ heads, current: currentProp, onMerge }: ConflictBannerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const [merging, setMerging] = useState<string | null>(null);
 
   // Compute current from heads if not provided (uses highest HLC, tie-break deviceId)
@@ -28,7 +31,7 @@ export function ConflictBanner({ heads, current: currentProp, onMerge }: Conflic
 
   const formatTime = (hlc: string) => {
     const { wall } = hlcParse(hlc);
-    return new Date(wall).toLocaleString();
+    return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
 
   const handleMerge = async (selectedHead: RecordEnvelope) => {

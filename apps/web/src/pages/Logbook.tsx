@@ -5,6 +5,7 @@
 // struck through), conflict banner and entity history drawer.
 // Offline-first: writes go to local Dexie first and sync in the background.
 
+import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hlcParse, type RecordEnvelope } from '@stabsstod/shared';
@@ -23,13 +24,14 @@ export interface LogbookProps {
 
 export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
   const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
   const { entries, loading, error, createEntry, retractEntry, mergeEntry, refresh } =
     useLogbook(store, incidentId, authorId);
 
   const [showForm, setShowForm] = useState(false);
   const [text, setText] = useState('');
   const [category, setCategory] = useState('event');
-  const [eventTime, setEventTime] = useState(() => toLocalInputValue(new Date()));
+  const [eventTime, setEventTime] = useState(() => toDateTimeLocal(new Date().toISOString(), tz));
   const [source, setSource] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -61,7 +63,7 @@ export default function Logbook({ store, incidentId, authorId }: LogbookProps) {
       await createEntry({
         text: text.trim(),
         category: category as 'event' | 'info' | 'decision' | 'contact' | 'other',
-        eventTime: new Date(eventTime).toISOString(),
+        eventTime: fromDateTimeLocal(eventTime, tz),
         source: source.trim() || undefined,
       });
       setText('');
@@ -294,7 +296,9 @@ function LogEntryRow({
   onHistory: () => void;
   onConflict: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   // Display the last put payload — after a retract, `current` is the retract
   // record (payload = {reason}) and the original text lives in history.
   const display = entry.lastPut ?? entry.current;
@@ -339,7 +343,7 @@ function LogEntryRow({
             {payload?.text ?? ''}
           </p>
           <div className="mt-1 text-xs text-slate-500">
-            {wall ? new Date(wall).toLocaleString() : ''}
+            {wall ? formatDateTime(new Date(wall).toISOString(), lang, tz) : ''}
             {payload?.source ? ` · ${t('logbook.form.source')}: ${payload.source}` : ''}
             {display ? ` · ${display.authorId}` : ''}
           </div>
@@ -363,11 +367,4 @@ function LogEntryRow({
       </div>
     </div>
   );
-}
-
-function toLocalInputValue(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
 }

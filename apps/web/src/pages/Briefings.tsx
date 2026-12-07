@@ -16,6 +16,7 @@
 // Permissions (can()): briefings = chief/deputy only; briefing_report =
 // members of the reporting function (chief/deputy: any function).
 
+import { formatDateTime, formatTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -65,24 +66,11 @@ function templateFor(
 }
 
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatDateTime(iso);
 }
 
 function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatTime(iso);
 }
 
 function formatCountdown(ms: number): string {
@@ -92,9 +80,9 @@ function formatCountdown(ms: number): string {
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
 
-// datetime-local value → ISO (UTC) — the input value is local time.
+// datetime-local value → ISO (UTC), interpreted in the display time zone.
 function localToIso(value: string): string {
-  return new Date(value).toISOString();
+  return fromDateTimeLocal(value);
 }
 
 interface ScheduleFormState {
@@ -130,6 +118,7 @@ export default function Briefings({
   functions,
 }: BriefingsProps) {
   const { t, i18n } = useTranslation();
+  useDisplayTimeZone(); // re-render when the display zone changes
   const {
     briefings,
     reports,

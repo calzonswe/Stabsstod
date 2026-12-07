@@ -11,6 +11,7 @@
 // keeps it testable from fixtures. The default export is the page wrapper
 // that loads the incident context from the API.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
@@ -44,6 +45,7 @@ export interface SitrepProps {
 }
 
 export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
+  useDisplayTimeZone(); // re-render when the display zone changes
   const { t } = useTranslation();
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [loading, setLoading] = useState(true);
@@ -206,7 +208,7 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
         <header className="mb-6 border-b border-slate-200 pb-2">
           <h2 className="text-2xl font-bold text-slate-900">{t('sitrep.title')}</h2>
           <p className="text-sm text-slate-500">
-            {t('sitrep.generated', { date: new Date().toLocaleString('sv-SE') })}
+            {t('sitrep.generated', { date: formatDateTime(new Date().toISOString()) })}
           </p>
         </header>
 

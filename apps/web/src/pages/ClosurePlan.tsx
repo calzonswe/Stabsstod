@@ -7,6 +7,7 @@
 // The core `ClosurePlan` component receives already-loaded data; the default
 // export is the page wrapper that loads the incident context from the API.
 
+import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -44,7 +45,9 @@ export function ClosurePlan({
   authorId,
   actor,
 }: ClosurePlanProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const canWrite = actor
     ? can(actor, 'write', { entityType: 'closure_plan', incidentId, functionId: null }, {})
     : false;
@@ -214,7 +217,7 @@ export function ClosurePlan({
             </span>
             {announcedAt && (
               <span className="text-xs text-slate-500">
-                {t('closurePlan.announcedAt', { date: announcedAt })}
+                {t('closurePlan.announcedAt', { date: formatDateTime(announcedAt, lang, tz) })}
               </span>
             )}
           </div>
@@ -290,8 +293,10 @@ export function ClosurePlan({
               </label>
               <input
                 type="datetime-local"
-                value={announcedAt}
-                onChange={(e) => setAnnouncedAt(e.target.value)}
+                value={announcedAt ? toDateTimeLocal(announcedAt, tz) : ''}
+                onChange={(e) =>
+                  setAnnouncedAt(e.target.value ? fromDateTimeLocal(e.target.value, tz) : '')
+                }
                 className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
               />
             </div>

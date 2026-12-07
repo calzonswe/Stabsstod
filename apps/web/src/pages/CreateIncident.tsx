@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
@@ -22,6 +23,7 @@ type Preset = {
 
 export default function CreateIncident() {
   const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -42,7 +44,7 @@ export default function CreateIncident() {
   useEffect(() => {
     void loadPresets();
     // Default startedAt to now in ISO format (local datetime input).
-    setStartedAt(new Date().toISOString().slice(0, 16));
+    setStartedAt(toDateTimeLocal(new Date().toISOString(), tz));
   }, []);
 
   useEffect(() => {
@@ -77,7 +79,7 @@ export default function CreateIncident() {
         body: JSON.stringify({
           name,
           type,
-          startedAt: startedAt + ':00Z',
+          startedAt: fromDateTimeLocal(startedAt, tz),
           status,
           presetId: selectedPreset,
           members: chosen.map((m) => ({ userId: m.userId, role: m.role, functionIds: [] })),

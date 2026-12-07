@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDateTime as formatDateTimeIn } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Dialog } from '../components/Dialog.js';
@@ -22,29 +23,8 @@ async function api(path: string, init?: RequestInit) {
   return res.json();
 }
 
-/** ISO-style date, 24h clock, in the display timezone (plan.md §2). */
 function formatDateTime(iso: string, timezone: string): string {
-  const d = new Date(iso);
-  try {
-    return d.toLocaleString('sv-SE', {
-      timeZone: timezone,
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return d.toLocaleString('sv-SE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  }
+  return formatDateTimeIn(iso, 'sv', timezone);
 }
 
 export default function Account() {

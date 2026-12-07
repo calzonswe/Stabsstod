@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ErrorNotice } from '../components/ErrorNotice.js';
@@ -22,7 +23,9 @@ type IncidentRow = {
 };
 
 export default function Incidents() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const [incidents, setIncidents] = useState<IncidentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -132,7 +135,7 @@ export default function Incidents() {
                   </td>
                   <td className="px-4 py-3 text-sm text-slate-600">
                     {inc.startedAt
-                      ? new Date(inc.startedAt).toLocaleString()
+                      ? formatDateTime(inc.startedAt, lang, tz)
                       : t('incidents.col.unspecified')}
                   </td>
                   <td className="px-4 py-3 text-sm text-slate-600">{inc.role}</td>

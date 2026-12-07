@@ -12,6 +12,7 @@
 // - Permissions (can()): chief/deputy/function_lead manage tasks; others may
 //   create only 'proposed' tasks for their own function.
 
+import { formatDateTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -194,7 +195,9 @@ function TaskCard({
   parentTitle: string | null;
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const payload = task.current?.payload as TaskPayload;
   const overdue = isTaskOverdue(payload, new Date());
 
@@ -221,7 +224,7 @@ function TaskCard({
       </div>
       {payload.due && (
         <div className={`text-xs ${overdue ? 'text-red-700 font-medium' : 'text-red-600'}`}>
-          {t('tasks.due')}: {new Date(payload.due).toLocaleString()}
+          {t('tasks.due')}: {formatDateTime(payload.due, lang, tz)}
           {overdue && <span className="ml-1">({t('tasks.overdue')})</span>}
         </div>
       )}
@@ -326,7 +329,9 @@ function Stabsarbetsplan({
   functions: { id: string; name: string }[];
   byEntity: Map<string, TaskView>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
 
   return (
     <div className="space-y-2">
@@ -369,7 +374,7 @@ function Stabsarbetsplan({
                 <td className={`py-1 pr-2 ${overdue ? 'text-red-700 font-medium' : 'text-red-600'}`}>
                   {p.due ? (
                     <>
-                      {new Date(p.due).toLocaleString()}
+                      {formatDateTime(p.due, lang, tz)}
                       {overdue && <span className="ml-1">({t('tasks.overdue')})</span>}
                     </>
                   ) : (
@@ -406,6 +411,7 @@ function TaskForm({
   onDone: () => void;
 }) {
   const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [assigneeFunctionId, setAssigneeFunctionId] = useState(defaultFunctionId);
@@ -426,7 +432,7 @@ function TaskForm({
         description: description.trim(),
         assigneeFunctionId,
         assigneeUserId: assigneeUserId.trim() || undefined,
-        due: due ? new Date(due).toISOString() : undefined,
+        due: due ? fromDateTimeLocal(due, tz) : undefined,
         priority,
         // Non-managers may only create proposed tasks (plan.md §7).
         status: canManage ? status : 'proposed',

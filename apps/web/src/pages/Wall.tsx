@@ -10,6 +10,7 @@
 // is the page wrapper that loads the incident context and settings from the
 // API.
 
+import { formatDateTime as formatDateTimeIn, formatTimeSeconds } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -38,30 +39,8 @@ const WALL_SECTIONS: Array<{ id: WallSectionId; labelKey: string }> = [
   { id: 'map', labelKey: 'wall.section.map' },
 ] as const;
 
-/** ISO-style date, 24h clock, in the configured display timezone. */
 function formatDateTime(iso: string, timezone: string): string {
-  const d = new Date(iso);
-  try {
-    return d.toLocaleString('sv-SE', {
-      timeZone: timezone,
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    // Invalid IANA zone in the admin setting — fall back to local time.
-    return d.toLocaleString('sv-SE', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  }
+  return formatDateTimeIn(iso, 'sv', timezone);
 }
 
 export interface WallProps {
@@ -235,13 +214,7 @@ export function Wall({
           {t('wall.incident')}: {incidentName}
         </div>
         <div className="text-xl font-mono text-slate-300 tabular-nums">
-          {now.toLocaleTimeString('sv-SE', {
-            timeZone: timezone,
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false,
-          })}
+          {formatTimeSeconds(now.getTime(), timezone)}
         </div>
       </div>
     </div>

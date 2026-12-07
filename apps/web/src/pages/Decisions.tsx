@@ -10,6 +10,7 @@
 // version of the request (status → decided) plus a new decision record.
 // List has status filters; links to the log and to tasks/staff work plan.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { can, type Actor } from '@stabsstod/shared';
@@ -341,7 +342,9 @@ function RequestCard({
   onWithdraw: (entityId: string) => Promise<void>;
   onDecide: (requestEntityId: string, draft: DecisionDraft) => Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const [showDecisionForm, setShowDecisionForm] = useState(false);
   const [text, setText] = useState('');
   const [rationale, setRationale] = useState('');
@@ -427,7 +430,7 @@ function RequestCard({
             {dp?.decidedAt && (
               <div className="text-xs text-green-700">
                 {t(`decisions.decision.mandate.${dp.mandate}`)} ·{' '}
-                {new Date(dp.decidedAt).toLocaleString()}
+                {formatDateTime(dp.decidedAt, lang, tz)}
               </div>
             )}
           </div>

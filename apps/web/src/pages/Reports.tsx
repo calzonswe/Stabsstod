@@ -2,6 +2,7 @@
 // sitrep, archive export, closure plan, evaluation, wall display.
 // Cards the actor cannot use are shown disabled with the reason.
 
+import { formatDate } from '../time.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -56,7 +57,7 @@ export default function Reports({ incidentId, actor, incidentName }: Props) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `arkiv-${slug(incidentName ?? incidentId)}-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.download = `arkiv-${slug(incidentName ?? incidentId)}-${formatDate(new Date().toISOString())}.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();

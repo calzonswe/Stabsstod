@@ -10,6 +10,7 @@
 // current scroll window (+ one viewport buffer) are rendered, so a few hundred
 // events stay responsive.
 
+import { formatDate, formatDateTime, formatTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -32,6 +33,7 @@ export interface TimelineProps {
 
 export default function Timeline({ store, incidentId, authorId, actor }: TimelineProps) {
   const { t } = useTranslation();
+  useDisplayTimeZone(); // re-render when the display zone changes
   const {
     items,
     manualEvents,
@@ -177,32 +179,12 @@ const TYPE_STYLES: Record<
 };
 
 function formatTickTime(ms: number, zoom: TimelineZoom): string {
-  const d = new Date(ms);
-  if (zoom === 'hours') {
-    return d.toLocaleTimeString('sv-SE', {
-      timeZone: 'Europe/Stockholm',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  }
-  return d.toLocaleDateString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  const iso = new Date(ms).toISOString();
+  return zoom === 'hours' ? formatTime(iso) : formatDate(iso);
 }
 
 function formatItemTime(iso: string): string {
-  return new Date(iso).toLocaleString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatDateTime(iso);
 }
 
 export interface TimelineViewProps {
@@ -433,13 +415,9 @@ function EventForm({
 }) {
   const { t } = useTranslation();
 
-  const toLocalInput = (d: Date) => {
-    const off = d.getTimezoneOffset();
-    return new Date(d.getTime() - off * 60000).toISOString().slice(0, 16);
-  };
-
+  const tz = useDisplayTimeZone();
   const [title, setTitle] = useState('');
-  const [time, setTime] = useState(() => toLocalInput(new Date()));
+  const [time, setTime] = useState(() => toDateTimeLocal(new Date().toISOString(), tz));
   const [endTime, setEndTime] = useState('');
   const [type, setType] = useState<TimelineEventPayload['type']>('meeting');
   const [scope, setScope] = useState<TimelineEventPayload['scope']>('internal');
@@ -452,8 +430,8 @@ function EventForm({
       await onCreate(
         {
           title: title.trim(),
-          time: new Date(time).toISOString(),
-          endTime: endTime ? new Date(endTime).toISOString() : undefined,
+          time: fromDateTimeLocal(time, tz),
+          endTime: endTime ? fromDateTimeLocal(endTime, tz) : undefined,
           type,
           scope,
         },

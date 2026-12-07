@@ -8,6 +8,7 @@
 // Header shows incident name, status, elapsed time, my function,
 // sync chip, language switch, bell placeholder.
 
+import { useNow } from '../time.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
@@ -82,10 +83,9 @@ const TABS: { id: TabId; labelKey: string }[] = [
   { id: 'reports', labelKey: 'incidents.workspace.reports' },
 ];
 
-function formatElapsed(startedAt: string | null): string {
+function formatElapsed(startedAt: string | null, now: number): string {
   if (!startedAt) return '--:--:--';
   const start = new Date(startedAt).getTime();
-  const now = Date.now();
   const diffMs = now - start;
   const totalSeconds = Math.floor(diffMs / 1000);
   const h = Math.floor(totalSeconds / 3600);
@@ -98,6 +98,7 @@ export default function IncidentWorkspace() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
+  const now = useNow(1000); // ticking elapsed-time counter
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
@@ -258,7 +259,7 @@ export default function IncidentWorkspace() {
     return <div className="text-center py-10">{t('incidents.detail.notFound')}</div>;
   }
 
-  const elapsed = formatElapsed(incident.startedAt);
+  const elapsed = formatElapsed(incident.startedAt, now);
 
   return (
     <div className="max-w-7xl mx-auto py-6 space-y-6">

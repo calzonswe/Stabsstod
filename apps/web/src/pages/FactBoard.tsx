@@ -5,6 +5,7 @@
 // original column. Status transitions create a new version (history kept).
 // Filters: owner (author) and function.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hlcParse } from '@stabsstod/shared';
@@ -310,7 +311,9 @@ function FactCard({
   onRetract: () => void;
   onConflict: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const payload = fact.lastPut?.payload as
     | { text?: string; source?: string; status?: FactStatus; logEntryId?: string }
     | undefined;
@@ -331,7 +334,7 @@ function FactCard({
         {payload?.text ?? ''}
       </p>
       <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-        {wall && <span>{new Date(wall).toLocaleString()}</span>}
+        {wall && <span>{formatDateTime(new Date(wall).toISOString(), lang, tz)}</span>}
         {fact.lastPut && <span>· {fact.lastPut.authorId}</span>}
         {payload?.source && <span>· {payload.source}</span>}
         {payload?.logEntryId && (

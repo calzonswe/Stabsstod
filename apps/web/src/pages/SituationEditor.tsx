@@ -6,6 +6,7 @@
 // picture" is the latest version, rendered read-only. History lists all
 // versions; picking two shows a simple line diff.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { diffLines, renderSnapshotText, PROTECTED_VALUES } from '@stabsstod/shared';
@@ -28,7 +29,9 @@ export default function SituationEditor({
   incidentId,
   authorId,
 }: SituationEditorProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
   const { snapshot, loading, error, saveVersion, retractSnapshot, refresh } =
     useSituationSnapshots(store, incidentId, authorId);
 
@@ -325,9 +328,11 @@ export default function SituationEditor({
             {versions.map((v, idx) => (
               <div key={v.id} className="flex items-center gap-3 text-sm">
                 <span className="text-xs text-slate-500">
-                  v{idx + 1} · {new Date(
-                    Number(v.hlc.split('-')[0]),
-                  ).toLocaleString()}{' '}
+                  v{idx + 1} · {formatDateTime(
+                    new Date(Number(v.hlc.split('-')[0])).toISOString(),
+                    lang,
+                    tz,
+                  )}{' '}
                   · {v.authorId}
                 </span>
                 <label className="flex items-center gap-1 text-xs">

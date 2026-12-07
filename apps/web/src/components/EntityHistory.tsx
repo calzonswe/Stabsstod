@@ -2,6 +2,7 @@
 //
 // Drawer showing all versions of an entity ordered by HLC.
 
+import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { hlcParse, type RecordEnvelope } from '@stabsstod/shared';
 import { Dialog } from './Dialog.js';
@@ -14,11 +15,13 @@ export interface EntityHistoryProps {
 }
 
 export function EntityHistory({ history, isOpen, onClose }: EntityHistoryProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const tz = useDisplayTimeZone();
 
   const formatTime = (hlc: string) => {
     const { wall } = hlcParse(hlc);
-    return new Date(wall).toLocaleString();
+    return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
 
   if (!isOpen) {

@@ -15,6 +15,7 @@
 //   summarises the most important to hand over; a note may link a shift and
 //   name the person taking over.
 
+import { formatDateTime, formatTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -66,24 +67,11 @@ const ROLES: ShiftPayload['role'][] = [
 ];
 
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatDateTime(iso);
 }
 
 function formatClock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  return formatTime(iso);
 }
 
 function formatDuration(ms: number): string {
@@ -95,9 +83,9 @@ function formatDuration(ms: number): string {
   return `${m} min`;
 }
 
-// datetime-local value → ISO (UTC) — the input value is local time.
+// datetime-local value → ISO (UTC), interpreted in the display time zone.
 function localToIso(value: string): string {
-  return new Date(value).toISOString();
+  return fromDateTimeLocal(value);
 }
 
 export default function Shifts({
@@ -109,6 +97,7 @@ export default function Shifts({
   members,
 }: ShiftsProps) {
   const { t } = useTranslation();
+  useDisplayTimeZone(); // re-render when the display zone changes
   const {
     shifts,
     notes,

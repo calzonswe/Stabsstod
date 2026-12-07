@@ -9,6 +9,7 @@
 // which keeps it testable from fixtures. The default export is the page
 // wrapper that loads the incident context from the API.
 
+import { formatDateTime, formatTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -75,24 +76,14 @@ type MemberRow = {
 // Small presentational helpers
 // ---------------------------------------------------------------------------
 
-const STOCKHOLM = { timeZone: 'Europe/Stockholm', hour12: false } as const;
-
 function formatStockholmTime(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleTimeString(undefined, {
-    ...STOCKHOLM,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatTime(iso);
 }
 
 function formatStockholmDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString(undefined, {
-    ...STOCKHOLM,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDateTime(iso);
 }
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -659,6 +650,7 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
 // ---------------------------------------------------------------------------
 
 export default function DashboardPage() {
+  useDisplayTimeZone(); // re-render when the display zone changes
   const { t } = useTranslation();
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
