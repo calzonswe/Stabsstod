@@ -434,12 +434,25 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
     const q = req.query as { incidentId?: string; since?: string; limit?: string };
     const incidentId = q.incidentId;
-    const since = Number(q.since ?? 0);
-    const limit = Math.min(Number(q.limit ?? 500), 500);
+    // since: a server_seq cursor (whole number ≥ 0); limit: 1..500 (larger
+    // values are clamped). Anything else is a client error, not a 500 from
+    // Postgres (final review M1).
+    const wholeNumber = (v: string | undefined, dflt: number): number | null => {
+      if (v === undefined) return dflt;
+      if (!/^\d+$/.test(v)) return null;
+      const n = Number(v);
+      return Number.isSafeInteger(n) ? n : null;
+    };
+    const since = wholeNumber(q.since, 0);
+    const rawLimit = wholeNumber(q.limit, 500);
 
     if (!incidentId) {
       return reply.status(400).send({ error: 'incidentId required' });
     }
+    if (since === null || rawLimit === null || rawLimit < 1) {
+      return reply.status(400).send({ error: 'since and limit must be whole numbers (limit at least 1)' });
+    }
+    const limit = Math.min(rawLimit, 500);
 
     const actor = await getIncidentActor(pool, sessionUser.user_id, incidentId);
     if (!actor) {

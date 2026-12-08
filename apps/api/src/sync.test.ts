@@ -1024,6 +1024,24 @@ describe('sync endpoints — plan.md §5.3', () => {
       });
     });
 
+    it('answers 400 (not 500) for a bad since or limit (final review M1)', async () => {
+      for (const q of ['since=abc', 'since=-1', 'since=1.5', 'limit=-1', 'limit=0', 'limit=abc', 'since=99999999999999999999']) {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/api/sync/pull?incidentId=${incidentId}&${q}`,
+          headers: { cookie: `session=${adminToken}` },
+        });
+        expect(res.statusCode, q).toBe(400);
+      }
+      // A limit above the maximum is clamped, not refused.
+      const big = await app.inject({
+        method: 'GET',
+        url: `/api/sync/pull?incidentId=${incidentId}&since=0&limit=100000`,
+        headers: { cookie: `session=${adminToken}` },
+      });
+      expect(big.statusCode).toBe(200);
+    });
+
     it('pulls records since cursor 0', async () => {
       const res = await app.inject({
         method: 'GET',

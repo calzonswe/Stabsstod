@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
+import { pruneLoginAttempts } from './auth.js';
 import {
   TEST_DATABASE_URL,
   applyMigrations,
@@ -419,5 +420,18 @@ describe('authentication', () => {
       const res = await app.inject({ method: 'DELETE', url: '/api/auth/sessions' });
       expect(res.statusCode).toBe(401);
     });
+  });
+});
+
+describe('pruneLoginAttempts (final review M4)', () => {
+  it('drops keys whose failures are all older than the window and trims the rest', () => {
+    const m = new Map<string, number[]>([
+      ['ip:old', [100, 200]],
+      ['ip:mixed', [100, 1500]],
+      ['ip:new', [1200, 1300]],
+    ]);
+    pruneLoginAttempts(m, 1000);
+    expect([...m.keys()].sort()).toEqual(['ip:mixed', 'ip:new']);
+    expect(m.get('ip:mixed')).toEqual([1500]);
   });
 });

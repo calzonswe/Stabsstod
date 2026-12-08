@@ -60,6 +60,20 @@ const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_WINDOW_MS = 60 * 1000;
 const loginAttempts = new Map<string, number[]>();
 
+/**
+ * Forget failures older than the window (final review M4). Without this the
+ * map keeps one key per ip+username ever tried, so spraying usernames would
+ * grow memory without bound. Called on every login attempt; the map only
+ * holds keys with a failure in the last minute, so the sweep stays small.
+ */
+export function pruneLoginAttempts(attempts: Map<string, number[]>, windowStart: number): void {
+  for (const [key, times] of attempts) {
+    const recent = times.filter((t) => t > windowStart);
+    if (recent.length === 0) attempts.delete(key);
+    else if (recent.length !== times.length) attempts.set(key, recent);
+  }
+}
+
 // Deterministic one-way hash of the session token. The raw token is never
 // stored; only its hash is kept in the sessions table (lookup key).
 function sessionId(token: string): string {
@@ -122,6 +136,7 @@ export function registerAuth(app: FastifyInstance, config: { NODE_ENV: string },
 
     const now = Date.now();
     const windowStart = now - LOGIN_WINDOW_MS;
+    pruneLoginAttempts(loginAttempts, windowStart);
     const prior = loginAttempts.get(rateLimitKey) ?? [];
     const recentFailures = prior.filter((t) => t > windowStart);
     if (recentFailures.length >= LOGIN_MAX_ATTEMPTS) {
