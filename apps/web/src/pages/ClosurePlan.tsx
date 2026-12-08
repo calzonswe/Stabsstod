@@ -11,7 +11,7 @@ import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { can, type Actor } from '@stabsstod/shared';
+import type { Actor } from '@stabsstod/shared';
 import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
@@ -20,6 +20,7 @@ import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate } from '../writeContext.js';
 
 const CLOSURE_TYPES = ['closure_plan'] as const;
 
@@ -28,6 +29,8 @@ export interface ClosurePlanProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 export interface ClosurePlanItem {
@@ -49,13 +52,17 @@ export function ClosurePlan({
   incidentId,
   authorId,
   actor,
+  incidentStatus,
 }: ClosurePlanProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
-  const canWrite = actor
-    ? can(actor, 'write', { entityType: 'closure_plan', incidentId, functionId: null }, {})
-    : false;
+  // Same check as the server's push (B11), incl. closed incident.
+  const canWrite = canCreate(
+    actor,
+    { entityType: 'closure_plan', functionId: null, payload: {}, kind: 'put' },
+    incidentStatus,
+  );
 
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [loading, setLoading] = useState(true);
@@ -225,7 +232,7 @@ export function ClosurePlan({
             <EntityActions
               entity={planEntity}
               fieldLabels={fieldLabels}
-              {...resolvePermissions(actor, planEntity)}
+              {...resolvePermissions(actor, planEntity, { incidentStatus })}
               store={store}
               actorUserId={authorId}
             />
@@ -568,6 +575,7 @@ export default function ClosurePlanPage() {
       incidentId={id}
       authorId={user?.id ?? ''}
       actor={actor}
+      incidentStatus={incident.status}
     />
   );
 }

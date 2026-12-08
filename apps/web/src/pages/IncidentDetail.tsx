@@ -435,8 +435,9 @@ export default function IncidentWorkspace() {
                 store={localStore}
                 incidentId={id!}
                 authorId={user?.id ?? ''}
-                functionId={myMember?.functionIds[0] ?? null}
                 actor={actor}
+                incidentStatus={incident.status}
+                functions={functions}
               />
             </div>
           </div>
@@ -485,6 +486,8 @@ export default function IncidentWorkspace() {
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
             />
           </div>
         )}
@@ -493,7 +496,12 @@ export default function IncidentWorkspace() {
             <h2 className="text-lg font-semibold text-slate-900 mb-4">
               {t('incidents.workspace.reports')}
             </h2>
-            <Reports incidentId={id!} actor={actor} incidentName={incident.name} />
+            <Reports
+              incidentId={id!}
+              actor={actor}
+              incidentName={incident.name}
+              incidentStatus={incident.status}
+            />
           </div>
         )}
       </main>

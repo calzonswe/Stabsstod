@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
-import { materializeOne, type Actor } from '@stabsstod/shared';
+import { canPushRecord, materializeOne, type Actor } from '@stabsstod/shared';
 import { LocalStore } from '../localStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 import { Evaluation } from './Evaluation.tsx';
@@ -59,5 +59,32 @@ describe('Evaluation (B9)', () => {
       expect(records).toHaveLength(2);
       expect(materializeOne(records, entityId)?.conflict).toBe(false);
     });
+  });
+});
+
+describe('Evaluation write path (B11)', () => {
+  it("a staff member's version carries their function and is accepted, also on a closed incident", async () => {
+    const store = new LocalStore({ userId: 'user-eval-b11' });
+    const entityId = `evaluation-${INCIDENT}`;
+    await seedConcurrentVersions(store, { entityId, entityType: 'evaluation', incidentId: INCIDENT, payloads: [AAR] });
+    const staff: Actor = { userId: 'user-2', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-1'] };
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Evaluation store={store} incidentId={INCIDENT} authorId="user-2" actor={staff} incidentStatus="closed" />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Redigera' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-1');
+    expect(canPushRecord(staff, entry.record, null, { incidentStatus: 'closed' })).toBe(true);
+  });
+
+  it('staff without a function: no edit button, a hint', async () => {
+    const store = new LocalStore({ userId: 'user-eval-b11-2' });
+    component(store, { userId: 'user-3', incidentId: INCIDENT, role: 'staff_member', functionIds: [] });
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+    expect(screen.queryByRole('button', { name: 'Redigera' })).toBeNull();
   });
 });

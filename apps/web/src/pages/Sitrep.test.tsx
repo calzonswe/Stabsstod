@@ -11,7 +11,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import { Sitrep } from './Sitrep.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, EntityType, type RecordEnvelope } from '@stabsstod/shared';
+import { canPushRecord, newRecord, EntityType, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-sitrep';
@@ -48,11 +48,19 @@ async function seed(
   return record;
 }
 
-function renderSitrep(store: LocalStore) {
+const CHIEF: Actor = { userId: 'user-sitrep', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] };
+
+function renderSitrep(store: LocalStore, actor: Actor | null = CHIEF, incidentStatus?: string) {
   return render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter>
-        <Sitrep store={store} incidentId={INCIDENT} authorId="user-sitrep" />
+        <Sitrep
+          store={store}
+          incidentId={INCIDENT}
+          authorId={actor?.userId ?? 'user-sitrep'}
+          actor={actor}
+          incidentStatus={incidentStatus}
+        />
       </MemoryRouter>
     </I18nextProvider>,
   );
@@ -133,5 +141,27 @@ describe('Sitrep (M35)', () => {
     };
     expect(payload.sections).toContain('mission');
     expect(payload.snapshot.mission).toBeDefined();
+  });
+});
+
+describe('Sitrep write path (B11)', () => {
+  afterEach(cleanup);
+
+  it("staff save the sitrep for their own function — a record the server accepts", async () => {
+    const store = makeStore('user-sitrep-b11');
+    const staff: Actor = { userId: 'user-2', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-1'] };
+    renderSitrep(store, staff);
+    fireEvent.click(await screen.findByText('Spara'));
+    await screen.findByText('Sparad');
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-1');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('observers: save disabled with a hint', async () => {
+    const store = makeStore('user-sitrep-b11-2');
+    renderSitrep(store, { userId: 'user-9', incidentId: INCIDENT, role: 'observer', functionIds: [] });
+    expect(await screen.findByText('Spara')).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
   });
 });

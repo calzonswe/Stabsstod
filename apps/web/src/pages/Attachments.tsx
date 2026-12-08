@@ -11,7 +11,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { can, type Actor, type AttachmentPayload } from '@stabsstod/shared';
+import type { Actor, AttachmentPayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { useAttachments, type AttachmentView } from '../hooks/useAttachments.js';
@@ -19,6 +19,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const ATTACHMENT_TYPES = ['attachment'] as const;
@@ -28,6 +30,10 @@ export interface AttachmentsProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 const MAX_PREVIEW = 10 * 1024 * 1024; // 10 MB preview limit
@@ -47,6 +53,8 @@ export default function Attachments({
   incidentId,
   authorId,
   actor,
+  incidentStatus,
+  functions,
 }: AttachmentsProps) {
   const { t } = useTranslation();
   const {
@@ -83,16 +91,12 @@ export default function Attachments({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
-  // The record's functionId is the author's own function (chief/deputy → null).
-  const myFunctionId = actor?.functionIds[0] ?? null;
-  const canUpload = actor
-    ? can(
-        actor,
-        'write',
-        { entityType: 'attachment', incidentId, functionId: myFunctionId },
-        {},
-      )
-    : false;
+  // The record's functionId is the author's own function (chief/deputy →
+  // whole incident, or a picked function). B11: decided with the same check
+  // the server runs on push.
+  const target = useWriteTarget(actor, 'attachment', incidentStatus);
+  const myFunctionId = target.functionId;
+  const canUpload = target.canWrite;
 
   const live = useMemo(
     () =>
@@ -104,19 +108,12 @@ export default function Attachments({
   );
 
   const canRetract = (view: AttachmentView): boolean =>
-    actor
-      ? can(
-          actor,
-          'retract',
-          {
-            entityType: 'attachment',
-            incidentId,
-            functionId: view.functionId,
-            authorId: view.current!.authorId,
-          },
-          {},
-        )
-      : false;
+    canRetractEntity(
+      actor,
+      'attachment',
+      versions.get(view.entityId) ?? entityOf(view),
+      incidentStatus,
+    );
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -192,6 +189,7 @@ export default function Attachments({
 
   return (
     <div className="space-y-4">
+      <WriteHint reason={target.blockReason} />
       {/* Upload form */}
       {canUpload && (
         <form
@@ -204,6 +202,12 @@ export default function Attachments({
           <h3 className="text-lg font-semibold text-slate-900 mb-2">
             {t('attachments.create')}
           </h3>
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
               <span className="text-sm text-slate-700">
@@ -300,7 +304,7 @@ export default function Attachments({
                           <EntityActions
                             entity={v}
                             fieldLabels={fieldLabels}
-                            {...resolvePermissions(actor, v)}
+                            {...resolvePermissions(actor, v, { incidentStatus })}
                             store={store}
                             actorUserId={authorId}
                           />

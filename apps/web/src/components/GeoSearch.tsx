@@ -4,12 +4,17 @@
 // lets the user zoom the map to a result. For admin areas with a GeoJSON
 // boundary, offers "Mark as affected area" which creates a map_feature
 // record (requires the drawing context: store + incident + author).
+// B11: the record goes through the normal offline-first write path (local
+// store + outbox, real HLC/device id) — it used to be POSTed straight to
+// /api/sync/push, which failed offline and bypassed the local store — and
+// the action is only offered when the server would accept it (canWrite).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MapInstance } from '../map/MapLibreAdapter.js';
 import type { LocalStore } from '../localStore.js';
-import type { MapFeaturePayload } from '@stabsstod/shared';
+import { newRecord, type MapFeaturePayload } from '@stabsstod/shared';
+import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 interface GeoResult {
   id: string;
@@ -30,6 +35,8 @@ interface GeoSearchProps {
   incidentId: string;
   authorId: string;
   functionId: string | null;
+  /** May the user write a map feature with `functionId`? (B11) */
+  canWrite?: boolean;
 }
 
 function parseBbox(bbox: string | null): [[number, number], [number, number]] | null {
@@ -45,7 +52,7 @@ function parseBbox(bbox: string | null): [[number, number], [number, number]] | 
 
 export default function GeoSearch(props: GeoSearchProps) {
   const { t } = useTranslation();
-  const { map, store, incidentId, authorId, functionId } = props;
+  const { map, store, incidentId, authorId, functionId, canWrite = false } = props;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeoResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -122,38 +129,33 @@ export default function GeoSearch(props: GeoSearchProps) {
         validity: 'now',
         description: t('geo.affectedDescription', { name: result.name, kind: result.kind }),
       };
-      await fetch('/api/sync/push', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          incidentId,
-          records: [
-            {
-              id: crypto.randomUUID(),
-              entityId: crypto.randomUUID(),
-              entityType: 'map_feature',
-              incidentId,
-              parentIds: [],
-              functionId,
-              authorId,
-              deviceId: crypto.randomUUID(),
-              hlc: '000000000000001-00001-browser',
-              createdAtClient: new Date().toISOString(),
-              kind: 'put',
-              schemaVersion: 1,
-              payload: draft,
-            },
-          ],
-        }),
+      if (!store || !canWrite) return;
+      const deviceId = getDeviceId();
+      const { record, state } = newRecord({
+        entityId: crypto.randomUUID(),
+        entityType: 'map_feature',
+        incidentId,
+        parentIds: [],
+        functionId,
+        authorId,
+        deviceId,
+        schemaVersion: 1,
+        payload: draft,
+        createdAtClient: new Date().toISOString(),
+        kind: 'put',
+        state: loadHlcState(),
       });
+      saveHlcState(state, deviceId);
+      // Local store + outbox; the sync engine pushes it when online.
+      await store.addLocalRecord(record);
       setSelected(null);
       setResults([]);
       setQuery('');
-    } catch {
-      // Sync failure is surfaced elsewhere; just close the dropdown.
+    } catch (err) {
+      // Local write failed (storage): log it; the dropdown stays open.
+      console.error('marking affected area failed', err);
     }
-  }, [store, incidentId, authorId, functionId, t]);
+  }, [store, incidentId, authorId, functionId, canWrite, t]);
 
   const hasQuery = query.trim() !== '';
   // Dropdown is visible once the (debounced) query settled: results,
@@ -226,7 +228,7 @@ export default function GeoSearch(props: GeoSearchProps) {
                   </div>
                 </button>
               ))}
-              {selected && (
+              {selected && canWrite && (
                 <button
                   type="button"
                   onClick={() =>

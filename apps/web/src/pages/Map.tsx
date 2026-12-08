@@ -32,6 +32,7 @@ import { SEVERITY_PAINT } from '../map/MapLibreAdapter.js';
 import type { GeoJSONFeatureCollection } from '../map/MapLibreAdapter.js';
 import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { defaultFunctionIdFor, writableFunctionIds } from '../writeContext.js';
 
 const PMTILES_PATH = '/tiles/sweden.pmtiles';
 const PMTILES_SOURCE_URL = `pmtiles://${PMTILES_PATH}`;
@@ -97,9 +98,12 @@ interface MapProps {
   store?: LocalStore | null;
   incidentId?: string;
   authorId?: string;
-  functionId?: string | null;
-  /** Incident membership of the signed-in user (conflict resolution, B9). */
+  /** Incident membership of the signed-in user: gates drawing (B11) and conflict resolution (B9). */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
   /**
    * Wall display mode (plan.md §10 / M37): render the incident's features
    * read-only. No drawing tools, no search box, no layer toggle.
@@ -115,11 +119,19 @@ export default function Map({
   store,
   incidentId,
   authorId,
-  functionId,
   actor = null,
+  incidentStatus,
+  functions,
   readonlyFeatures,
 }: MapProps = {}) {
   const { t } = useTranslation();
+  // "Mark as affected area" (GeoSearch) writes a map feature for the user's
+  // default allowed function — same check as the server's push (B11).
+  const geoOptions = writableFunctionIds(actor, 'map_feature', {}, incidentStatus);
+  const preferredFunctionId = defaultFunctionIdFor(actor, 'map_feature');
+  const geoFunctionId = geoOptions.includes(preferredFunctionId)
+    ? preferredFunctionId
+    : (geoOptions[0] ?? null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapInstance | null>(null);
   const [status, setStatus] = useState<'loading' | 'missing' | 'ready'>('loading');
@@ -327,8 +339,9 @@ export default function Map({
           store={store!}
           incidentId={incidentId!}
           authorId={authorId!}
-          functionId={functionId ?? null}
           actor={actor}
+          incidentStatus={incidentStatus}
+          functions={functions}
         />
       )}
       {status === 'ready' && mapLoaded && readonlyFeatures === undefined && (
@@ -337,7 +350,8 @@ export default function Map({
           store={store ?? null}
           incidentId={incidentId ?? ''}
           authorId={authorId ?? ''}
-          functionId={functionId ?? null}
+          functionId={geoFunctionId}
+          canWrite={geoOptions.length > 0}
         />
       )}
       {status === 'ready' && mapLoaded && readonlyFeatures === undefined && onlineTileUrl && (

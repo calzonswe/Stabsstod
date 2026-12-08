@@ -25,9 +25,11 @@ import { MapLibreAdapter, SEVERITY_PAINT, type GeoJSONFeature, type GeoJSONGeome
 import type { MapMouseEvent } from 'maplibre-gl';
 import { useMapFeatures } from '../hooks/useMapFeatures.js';
 import type { LocalStore } from '../localStore.js';
-import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
+import type { Actor, MapFeaturePayload, RecordEnvelope } from '@stabsstod/shared';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from './WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 import { Dialog } from './Dialog.js';
 import { EntityActions } from './EntityActions.js';
@@ -42,9 +44,13 @@ interface MapDrawProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
-  functionId: string | null;
-  /** Incident membership of the signed-in user; gates conflict resolution. */
+  /** Incident membership of the signed-in user; gates drawing, editing,
+   *  retracting (B11) and conflict resolution (B9). */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 // Display labels come from i18n (map.mode.*, map.layer.*, map.severity.*,
@@ -105,7 +111,11 @@ interface MapFeatureForm {
 
 export default function MapDraw(props: MapDrawProps) {
   const { t } = useTranslation();
-  const { map, store, incidentId, authorId, functionId, actor = null } = props;
+  const { map, store, incidentId, authorId, actor = null, incidentStatus, functions } = props;
+  // B11: a new feature's functionId is one the server accepts for this user
+  // (own function; chief/deputy also the whole incident; picker if several).
+  const target = useWriteTarget(actor, 'map_feature', incidentStatus);
+  const functionId = target.functionId;
   const {
     features,
     loading,
@@ -254,7 +264,7 @@ export default function MapDraw(props: MapDrawProps) {
   // ------------------------------------------------------------------
 
   const saveNewFeature = useCallback(async () => {
-    if (!newFeatureGeometry) return;
+    if (!newFeatureGeometry || !target.canWrite) return;
     const draft: MapFeaturePayload = {
       label: form.label,
       layer: form.layer,
@@ -265,7 +275,7 @@ export default function MapDraw(props: MapDrawProps) {
     };
     await createFeature(draft, functionId);
     setNewFeatureGeometry(null);
-  }, [createFeature, functionId, form, newFeatureGeometry]);
+  }, [createFeature, functionId, form, newFeatureGeometry, target.canWrite]);
 
   const saveEditedFeature = useCallback(async () => {
     if (!editingEntityId) return;
@@ -332,6 +342,13 @@ export default function MapDraw(props: MapDrawProps) {
   // ------------------------------------------------------------------
 
   const editingEntity = editingEntityId ? versions.get(editingEntityId) : undefined;
+  const entityFor = (fv: { entityId: string; current: RecordEnvelope | null }) =>
+    versions.get(fv.entityId) ?? entityOf(fv);
+  const editingView = editingEntityId
+    ? shownFeatures.find((fv) => fv.entityId === editingEntityId)
+    : undefined;
+  const canSaveEdit =
+    !!editingView && canEditEntity(actor, 'map_feature', entityFor(editingView), undefined, incidentStatus);
 
   if (!map) return null;
 
@@ -343,7 +360,8 @@ export default function MapDraw(props: MapDrawProps) {
       {/* Drawing toolbar (top-left) */}
       <div className="absolute top-3 left-3 z-20 flex flex-col gap-1">
         <div className="bg-white/90 backdrop-blur rounded-lg shadow-md p-2 border border-slate-200">
-          {DRAW_MODES.map((m) => (
+          {/* Drawing modes only for users who may write a feature (B11). */}
+          {DRAW_MODES.filter((m) => target.canWrite || m.mode === 'select').map((m) => (
             <button
               key={m.id}
               type="button"
@@ -360,11 +378,16 @@ export default function MapDraw(props: MapDrawProps) {
               {m.icon}
             </button>
           ))}
+          {!target.canWrite && (
+            <div className="w-40 mt-1">
+              <WriteHint reason={target.blockReason} />
+            </div>
+          )}
         </div>
       </div>
 
       {/* Feature properties form (bottom-left) */}
-      {(newFeatureGeometry || editingEntityId) && (
+      {((newFeatureGeometry && target.canWrite) || editingEntityId) && (
         <div className="absolute bottom-3 left-3 z-20 w-80 bg-white rounded-lg shadow-xl border border-slate-200 p-4 flex flex-col gap-3">
           {editingEntityId ? (
             <div className="flex items-center justify-between gap-2">
@@ -373,7 +396,7 @@ export default function MapDraw(props: MapDrawProps) {
                 <EntityActions
                   entity={editingEntity}
                   fieldLabels={fieldLabels}
-                  {...resolvePermissions(actor, editingEntity)}
+                  {...resolvePermissions(actor, editingEntity, { incidentStatus })}
                   store={store}
                   actorUserId={authorId}
                   onResolved={() => setEditingEntityId(null)}
@@ -381,7 +404,15 @@ export default function MapDraw(props: MapDrawProps) {
               )}
             </div>
           ) : (
-            <h3 className="text-sm font-semibold">{t('map.newFeature', { defaultValue: 'Nytt kartobjekt' })}</h3>
+            <>
+              <h3 className="text-sm font-semibold">{t('map.newFeature', { defaultValue: 'Nytt kartobjekt' })}</h3>
+              <FunctionPicker
+                options={target.options}
+                value={target.functionId}
+                onChange={target.setFunctionId}
+                functions={functions}
+              />
+            </>
           )}
           <div className="flex flex-col gap-2">
             <label className="text-xs font-medium text-slate-600">{t('map.label')}</label>
@@ -451,6 +482,7 @@ export default function MapDraw(props: MapDrawProps) {
               {t('map.form.cancel')}
             </button>
             {editingEntityId ? (
+              canSaveEdit && (
               <button
                 type="button"
                 onClick={saveEditedFeature}
@@ -458,6 +490,7 @@ export default function MapDraw(props: MapDrawProps) {
               >
                 {t('map.form.save')}
               </button>
+              )
             ) : (
               <button
                 type="button"
@@ -542,18 +575,20 @@ export default function MapDraw(props: MapDrawProps) {
                   >
                     ✎
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRetractFor(fv.entityId);
-                      setRetractReason('');
-                    }}
-                    className="ml-1 text-red-500 hover:text-red-700"
-                    title={t('map.retract')}
-                    aria-label={t('map.retract')}
-                  >
-                    ×
-                  </button>
+                  {canRetractEntity(actor, 'map_feature', entityFor(fv), incidentStatus) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRetractFor(fv.entityId);
+                        setRetractReason('');
+                      }}
+                      className="ml-1 text-red-500 hover:text-red-700"
+                      title={t('map.retract')}
+                      aria-label={t('map.retract')}
+                    >
+                      ×
+                    </button>
+                  )}
                 </li>
               );
             })}

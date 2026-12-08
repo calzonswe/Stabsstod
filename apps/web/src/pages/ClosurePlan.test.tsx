@@ -63,3 +63,23 @@ describe('ClosurePlan (B9)', () => {
     });
   });
 });
+
+describe('ClosurePlan on a closed incident (B11)', () => {
+  it('chief gets no edit button (the server rejects writes on a closed incident)', async () => {
+    const store = new LocalStore({ userId: 'user-closure-b11' });
+    const entityId = `closure-plan-${INCIDENT}`;
+    await seedConcurrentVersions(store, {
+      entityId,
+      entityType: 'closure_plan',
+      incidentId: INCIDENT,
+      payloads: [{ items: [{ what: 'Loggbok', action: 'archive', owner: 'Stabschef' }], status: 'draft' }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ClosurePlan store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} incidentStatus="closed" />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Loggbok');
+    expect(screen.queryByRole('button', { name: 'Redigera' })).toBeNull();
+  });
+});

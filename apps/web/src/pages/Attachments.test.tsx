@@ -253,3 +253,36 @@ describe('Attachments page — conflict and history (B9)', () => {
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });
+
+describe('Attachments write path (B11)', () => {
+  afterEach(cleanup);
+
+  const INC = 'incident-b11-att';
+  const renderAs = (actor: { role: 'staff_member' | 'observer' | 'chief_of_staff'; functionIds: string[] }, incidentStatus?: string) =>
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Attachments
+          store={new LocalStore({ userId: `user-b11-${actor.role}` })}
+          incidentId={INC}
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: INC, ...actor }}
+          incidentStatus={incidentStatus}
+        />
+      </I18nextProvider>,
+    );
+
+  it('staff without a function: hint, no upload form', async () => {
+    renderAs({ role: 'staff_member', functionIds: [] });
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+    expect(screen.queryByText('Ladda upp fil')).toBeNull();
+  });
+
+  it('staff with a function: upload form; closed incident: none', async () => {
+    renderAs({ role: 'staff_member', functionIds: ['fn-1'] });
+    expect(await screen.findByText('Ladda upp fil')).toBeInTheDocument();
+    cleanup();
+    renderAs({ role: 'chief_of_staff', functionIds: [] }, 'closed');
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('avslutad');
+    expect(screen.queryByText('Ladda upp fil')).toBeNull();
+  });
+});

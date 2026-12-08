@@ -20,11 +20,14 @@ import {
   selectSitrepSections,
   type SitrepSectionData,
   newRecord,
+  type Actor,
   type RecordEnvelope,
 } from '@stabsstod/shared';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 const SECTIONS: Array<{ id: keyof SitrepSectionData; labelKey: string }> = [
   { id: 'mission', labelKey: 'sitrep.section.mission' },
@@ -42,11 +45,27 @@ export interface SitrepProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
+  /** Incident membership of the signed-in user (gates saving, B11). */
+  actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
-export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
+export function Sitrep({
+  store,
+  incidentId,
+  authorId,
+  actor = null,
+  incidentStatus,
+  functions,
+}: SitrepProps) {
   useDisplayTimeZone(); // re-render when the display zone changes
   const { t } = useTranslation();
+  // B11: a saved sitrep follows the default write rule — the record's
+  // functionId is one the server accepts for this user (picker if several).
+  const target = useWriteTarget(actor, 'sitrep', incidentStatus);
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
@@ -94,7 +113,7 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
   }, []);
 
   const saveSitrep = useCallback(async () => {
-    if (!store) return;
+    if (!store || !target.canWrite) return;
     setSaving(true);
     try {
       const sitrepRecords = await store.getRecordsByEntity(
@@ -110,7 +129,7 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
         entityType: 'sitrep',
         incidentId,
         parentIds: sitrepRecords.map((r) => r.id),
-        functionId: null,
+        functionId: target.functionId,
         authorId,
         deviceId: getDeviceId(),
         schemaVersion: 1,
@@ -133,7 +152,7 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
     } finally {
       setSaving(false);
     }
-  }, [store, incidentId, authorId, records, selected, data, t]);
+  }, [store, incidentId, authorId, records, selected, data, t, target.canWrite, target.functionId]);
 
   if (loading) {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
@@ -164,9 +183,15 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
           >
             🖨️ {t('sitrep.print')}
           </button>
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
+          />
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || !target.canWrite}
             className={`text-xs font-medium rounded border px-2 py-1 no-print ${
               saving
                 ? 'bg-slate-200 text-slate-500 border-slate-300'
@@ -179,6 +204,9 @@ export function Sitrep({ store, incidentId, authorId }: SitrepProps) {
           {saved && (
             <span className="text-xs text-green-600 no-print">{t('sitrep.saved')}</span>
           )}
+          <span className="no-print">
+            <WriteHint reason={target.blockReason} />
+          </span>
         </div>
       </div>
 
@@ -419,7 +447,11 @@ export default function SitrepPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
-  const [incident, setIncident] = useState<{ id: string; name: string; status: string } | null>(null);
+  const [incident, setIncident] = useState<
+    { id: string; name: string; status: string; role: string } | null
+  >(null);
+  const [members, setMembers] = useState<{ id: string; functionIds: string[] }[]>([]);
+  const [functions, setFunctions] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   // B2: the shared per-incident store (synced by IncidentSyncProvider).
@@ -439,7 +471,10 @@ export default function SitrepPage() {
         id: data.incident.id,
         name: data.incident.name,
         status: data.incident.status,
+        role: data.incident.role,
       });
+      setMembers((data.members ?? []) as { id: string; functionIds: string[] }[]);
+      setFunctions((data.functions ?? []) as { id: string; name: string }[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to load incident');
     } finally {
@@ -469,11 +504,23 @@ export default function SitrepPage() {
     );
   }
 
+  const actor: Actor | null = user
+    ? {
+        userId: user.id,
+        incidentId: id,
+        role: incident.role as Actor['role'],
+        functionIds: members.find((m) => m.id === user.id)?.functionIds ?? [],
+      }
+    : null;
+
   return (
     <Sitrep
       store={localStore}
       incidentId={id}
       authorId={user?.id ?? ''}
+      actor={actor}
+      incidentStatus={incident.status}
+      functions={functions}
     />
   );
 }

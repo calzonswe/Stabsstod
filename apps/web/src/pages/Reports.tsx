@@ -6,12 +6,15 @@ import { formatDate } from '../time.js';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { can, type Actor } from '@stabsstod/shared';
+import type { Actor } from '@stabsstod/shared';
+import { writableFunctionIds } from '../writeContext.js';
 
 type Props = {
   incidentId: string;
   actor: Actor | null;
   incidentName?: string;
+  /** Incident status: a closed incident is read-only except evaluation (M36). */
+  incidentStatus?: string;
 };
 
 const CARD = 'bg-white border border-slate-200 rounded-lg shadow-sm p-4 flex flex-col gap-2';
@@ -27,7 +30,7 @@ function slug(name: string): string {
   );
 }
 
-export default function Reports({ incidentId, actor, incidentName }: Props) {
+export default function Reports({ incidentId, actor, incidentName, incidentStatus }: Props) {
   const { t } = useTranslation();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
@@ -35,12 +38,12 @@ export default function Reports({ incidentId, actor, incidentName }: Props) {
   const isMember = actor !== null;
   // Mirrors apps/api/src/export.ts: only chief_of_staff / deputy_chief may export.
   const canExport = actor?.role === 'chief_of_staff' || actor?.role === 'deputy_chief';
-  const canWriteClosure = actor
-    ? can(actor, 'write', { entityType: 'closure_plan', incidentId, functionId: null }, {})
-    : false;
-  const canWriteEvaluation = actor
-    ? can(actor, 'write', { entityType: 'evaluation', incidentId, functionId: null }, {})
-    : false;
+  // Same check as the server's push (B11): evaluation is writable for one's
+  // own function (staff included), and stays writable on a closed incident.
+  const canWriteClosure =
+    writableFunctionIds(actor, 'closure_plan', {}, incidentStatus).length > 0;
+  const canWriteEvaluation =
+    writableFunctionIds(actor, 'evaluation', {}, incidentStatus).length > 0;
 
   async function exportArchive() {
     setExporting(true);

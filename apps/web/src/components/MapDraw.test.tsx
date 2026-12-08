@@ -65,7 +65,6 @@ describe('MapDraw conflict and history (B9)', () => {
           store={store}
           incidentId={INCIDENT}
           authorId="user-1"
-          functionId="fn-1"
           actor={{ userId: 'user-1', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-1'] }}
         />
       </I18nextProvider>,
@@ -78,5 +77,53 @@ describe('MapDraw conflict and history (B9)', () => {
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     expect(screen.getAllByText('Allvarlighetsgrad').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
+  });
+});
+
+describe('MapDraw write gating (B11)', () => {
+  const feature = {
+    label: 'Brandplats',
+    layer: 'situation',
+    geometry: { type: 'Point', coordinates: [18, 59] },
+    severity: 'info',
+    validity: 'now',
+  };
+  async function renderAs(actor: { role: 'observer' | 'staff_member'; functionIds: string[] }) {
+    const store = new LocalStore({ userId: `user-mapdraw-b11-${actor.role}` });
+    await seedConcurrentVersions(store, {
+      entityId: 'feat-b11',
+      entityType: 'map_feature',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payloads: [feature],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MapDraw
+          map={{ on: () => {}, off: () => {} } as never}
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: INCIDENT, ...actor }}
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Brandplats');
+  }
+
+  it('observers: only the select tool, a hint, no retract and no save', async () => {
+    await renderAs({ role: 'observer', functionIds: [] });
+    expect(screen.queryByRole('button', { name: i18n.t('map.mode.point') })).toBeNull();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: i18n.t('map.retract') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
+    expect(screen.queryByRole('button', { name: i18n.t('map.form.save') })).toBeNull();
+  });
+
+  it('staff in the feature function: drawing tools and save on edit', async () => {
+    await renderAs({ role: 'staff_member', functionIds: ['fn-1'] });
+    expect(screen.getByRole('button', { name: i18n.t('map.mode.point') })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
+    expect(screen.getByRole('button', { name: i18n.t('map.form.save') })).toBeInTheDocument();
   });
 });

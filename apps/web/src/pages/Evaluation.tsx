@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { can, type Actor } from '@stabsstod/shared';
+import type { Actor } from '@stabsstod/shared';
 import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
@@ -26,6 +26,8 @@ import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 const EVALUATION_TYPES = ['evaluation'] as const;
 
@@ -34,6 +36,10 @@ export interface EvaluationProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status (evaluation stays writable when closed — M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 export interface EvaluationPayload {
@@ -50,11 +56,15 @@ export function Evaluation({
   incidentId,
   authorId,
   actor,
+  incidentStatus,
+  functions,
 }: EvaluationProps) {
   const { t } = useTranslation();
-  const canWrite = actor
-    ? can(actor, 'write', { entityType: 'evaluation', incidentId, functionId: null }, {})
-    : false;
+  // B11: evaluation follows the default write rule (own function; chief/
+  // deputy also the whole incident) — the version's functionId must be one
+  // the server accepts for this user. It stays writable on a closed incident.
+  const target = useWriteTarget(actor, 'evaluation', incidentStatus);
+  const canWrite = target.canWrite;
 
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,7 +186,7 @@ export function Evaluation({
         entityType: 'evaluation',
         incidentId,
         parentIds: heads.map((h) => h.id),
-        functionId: null,
+        functionId: target.functionId,
         authorId,
         deviceId: getDeviceId(),
         schemaVersion: 1,
@@ -193,7 +203,7 @@ export function Evaluation({
     } finally {
       setSaving(false);
     }
-  }, [store, incidentId, evalEntityId, authorId, canWrite, saving, why, what, whoAffected, how, useOfResult, learnings]);
+  }, [store, incidentId, evalEntityId, authorId, canWrite, target.functionId, saving, why, what, whoAffected, how, useOfResult, learnings]);
 
   if (loading) {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
@@ -221,7 +231,7 @@ export function Evaluation({
             <EntityActions
               entity={evalEntity}
               fieldLabels={fieldLabels}
-              {...resolvePermissions(actor, evalEntity)}
+              {...resolvePermissions(actor, evalEntity, { incidentStatus })}
               store={store}
               actorUserId={authorId}
             />
@@ -237,6 +247,8 @@ export function Evaluation({
           )}
         </div>
       </div>
+
+      <WriteHint reason={target.blockReason} />
 
       {evaluation && !editing && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
@@ -295,6 +307,12 @@ export function Evaluation({
 
       {editing && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
+          />
           <div className="space-y-3">
             <div className="space-y-2">
               <label className="text-xs font-medium text-slate-600 block">
@@ -429,6 +447,9 @@ export default function EvaluationPage() {
     status: string;
     role: string;
   } | null>(null);
+  // B11: the user's functions (the evaluation is written for one of them).
+  const [members, setMembers] = useState<{ id: string; functionIds: string[] }[]>([]);
+  const [functions, setFunctions] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   // B2: the shared per-incident store (synced by IncidentSyncProvider).
@@ -450,6 +471,8 @@ export default function EvaluationPage() {
         status: data.incident.status,
         role: data.incident.role,
       });
+      setMembers((data.members ?? []) as { id: string; functionIds: string[] }[]);
+      setFunctions((data.functions ?? []) as { id: string; name: string }[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to load incident');
     } finally {
@@ -484,7 +507,7 @@ export default function EvaluationPage() {
         userId: user.id,
         incidentId: id,
         role: incident.role as Actor['role'],
-        functionIds: [],
+        functionIds: members.find((m) => m.id === user.id)?.functionIds ?? [],
       }
     : null;
 
@@ -494,6 +517,8 @@ export default function EvaluationPage() {
       incidentId={id}
       authorId={user?.id ?? ''}
       actor={actor}
+      incidentStatus={incident.status}
+      functions={functions}
     />
   );
 }
