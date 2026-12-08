@@ -291,7 +291,13 @@ export default function IncidentWorkspace() {
               <span className="font-medium">{t('incidents.header.myFunction')}</span>
               <span>
                 {myMember && myMember.functionIds.length > 0
-                  ? myMember.functionIds.map((fid) => functions.find((f) => f.id === fid)?.name ?? functionName(fid)).join(', ')
+                  ? Array.from(
+                      new Set(
+                        myMember.functionIds.map(
+                          (fid) => functions.find((f) => f.id === fid)?.name ?? functionName(fid),
+                        ),
+                      ),
+                    ).join(', ')
                   : '—'}
               </span>
             </div>

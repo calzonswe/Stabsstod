@@ -152,6 +152,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // cleared regardless.
     }
     if (opts.wipeLocal && userId) {
+      // Names cache first and independently: it must go even if the database
+      // delete below fails.
+      clearIncidentMetaCache();
       try {
         // Tell other tabs first (they stop their sync and close the
         // database), then stop every engine here so none can re-create it.
@@ -159,7 +162,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         announceWipe(userId);
         await shutdownAllSync();
         await new LocalStore({ userId }).delete();
-        clearIncidentMetaCache();
       } catch (err) {
         console.error('Could not delete local data on logout:', err);
         setLogoutError(true);

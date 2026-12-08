@@ -482,6 +482,11 @@ function TaskForm({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [assigneeFunctionId, setAssigneeFunctionId] = useState(defaultFunctionId);
+  // Observers cannot act; prefer members of the chosen function.
+  const actors = members.filter((m) => m.role !== 'observer');
+  const candidates = assigneeFunctionId
+    ? actors.filter((m) => m.functionIds.includes(assigneeFunctionId))
+    : actors;
   const [assigneeUserId, setAssigneeUserId] = useState('');
   const [due, setDue] = useState('');
   const [priority, setPriority] = useState<TaskDraft['priority']>('normal');
@@ -504,7 +509,9 @@ function TaskForm({
         title: title.trim(),
         description: description.trim(),
         assigneeFunctionId,
-        assigneeUserId: assigneeUserId.trim() || undefined,
+        assigneeUserId: candidates.some((m) => m.id === assigneeUserId)
+          ? assigneeUserId
+          : undefined,
         due: due ? fromDateTimeLocal(due, tz) : undefined,
         priority,
         status: effectiveStatus,
@@ -547,13 +554,15 @@ function TaskForm({
           ))}
         </select>
         <select
-          value={assigneeUserId}
+          value={candidates.some((m) => m.id === assigneeUserId) ? assigneeUserId : ''}
           onChange={(e) => setAssigneeUserId(e.target.value)}
           aria-label={t('tasks.form.assignee')}
           className="px-3 py-2 border border-slate-300 rounded text-sm"
         >
-          <option value="">{t('tasks.form.assignee')}</option>
-          {members.map((m) => (
+          <option value="">
+            {candidates.length === 0 ? t('tasks.form.noCandidates') : t('tasks.form.assignee')}
+          </option>
+          {candidates.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>

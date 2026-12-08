@@ -11,7 +11,7 @@ export function metaWrapper(members: MetaMember[]) {
   return function MetaWrapper({ children }: { children: ReactNode }) {
     return (
       <IncidentMetaContext.Provider
-        value={{ incident: null, members, functions: [], reload: async () => {} }}
+        value={{ incident: null, members, functions: [], loaded: true, hasData: true, reload: async () => {} }}
       >
         {children}
       </IncidentMetaContext.Provider>

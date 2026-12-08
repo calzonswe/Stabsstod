@@ -833,6 +833,8 @@
   "common.unknownUser": "Unknown user",
   "common.incidentWide": "Whole incident",
   "common.unknownFunction": "Unknown function",
+  "common.userShort": "user {{id}}",
+  "tasks.form.noCandidates": "No people to choose from",
   "common.retry": "Retry",
   "common.close": "Close",
   "users.empty": "No users.",

@@ -11,7 +11,7 @@ export interface MemberNames {
   /** The name when the id is a known member or function, else null. */
   knownName(id: string): string | null;
   /** All members with their display names (for pickers). */
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; role: string; functionIds: string[] }[];
 }
 
 export function useMemberNames(): MemberNames {
@@ -23,17 +23,24 @@ export function useMemberNames(): MemberNames {
   const userName = useCallback(
     (id: string) => {
       const m = members?.find((x) => x.id === id);
-      if (!m) return t('common.unknownUser');
-      return m.displayName || m.username;
+      if (m) return m.displayName || m.username;
+      // Not loaded yet: neutral placeholder, never a wrong label.
+      if (meta && !meta.loaded) return '…';
+      // Offline with nothing cached: keep entries distinguishable.
+      if (meta && !meta.hasData) return t('common.userShort', { id: id.slice(-4) });
+      return t('common.unknownUser');
     },
-    [members, t],
+    [members, meta, t],
   );
   const functionName = useCallback(
     (id: string | null) => {
       if (id === null) return t('common.incidentWide');
-      return functions?.find((f) => f.id === id)?.name ?? t('common.unknownFunction');
+      const name = functions?.find((f) => f.id === id)?.name;
+      if (name) return name;
+      if (meta && !meta.loaded) return '…';
+      return t('common.unknownFunction');
     },
-    [functions, t],
+    [functions, meta, t],
   );
   const knownName = useCallback(
     (id: string) => {
@@ -44,7 +51,12 @@ export function useMemberNames(): MemberNames {
     [members, functions],
   );
   const list = useMemo(
-    () => (members ?? []).map((m) => ({ id: m.id, name: m.displayName || m.username })),
+    () => (members ?? []).map((m) => ({
+        id: m.id,
+        name: m.displayName || m.username,
+        role: m.role,
+        functionIds: m.functionIds,
+      })),
     [members],
   );
   return { userName, functionName, knownName, members: list };

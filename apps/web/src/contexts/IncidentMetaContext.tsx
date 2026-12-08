@@ -26,6 +26,10 @@ export interface IncidentMeta {
   incident: MetaIncident | null;
   members: MetaMember[];
   functions: MetaFunction[];
+  /** False until the first fetch has finished (or a cached copy was found). */
+  loaded: boolean;
+  /** True when real member data is present (fetched or cached). */
+  hasData: boolean;
   reload: () => Promise<void>;
 }
 
@@ -52,7 +56,19 @@ function readCache(key: string): Cached | null {
   }
 }
 
+// Set by a wipe: stops a late reload() from re-writing the cache.
+let wiped = false;
+
+function removeCache(key: string): void {
+  try {
+    globalThis.localStorage?.removeItem(key);
+  } catch (err) {
+    console.warn('Could not drop the cached incident members:', err);
+  }
+}
+
 function writeCache(key: string, value: Cached): void {
+  if (wiped) return;
   try {
     globalThis.localStorage?.setItem(key, JSON.stringify(value));
   } catch (err) {
@@ -62,6 +78,7 @@ function writeCache(key: string, value: Cached): void {
 
 /** Removes every cached member list (called when local data is wiped). */
 export function clearIncidentMetaCache(): void {
+  wiped = true;
   try {
     const ls = globalThis.localStorage;
     if (!ls) return;
@@ -83,13 +100,23 @@ export function IncidentMetaProvider({
   children: ReactNode;
 }) {
   const key = `${CACHE_PREFIX}${userId}:${incidentId}`;
+  const [initial] = useState(() => readCache(key));
   const [data, setData] = useState<Cached>(
-    () => readCache(key) ?? { incident: null, members: [], functions: [] },
+    initial ?? { incident: null, members: [], functions: [] },
   );
+  const [loaded, setLoaded] = useState(initial !== null);
+  const [hasData, setHasData] = useState(initial !== null);
 
   const reload = useCallback(async () => {
     try {
       const res = await fetch(`/api/incidents/${incidentId}`, { credentials: 'include' });
+      if (res.status === 403 || res.status === 404) {
+        // No longer allowed to see this incident: do not keep its names.
+        removeCache(key);
+        setData({ incident: null, members: [], functions: [] });
+        setHasData(false);
+        return;
+      }
       if (!res.ok) throw new Error(`API /api/incidents/${incidentId} failed: ${res.status}`);
       const body = (await res.json()) as {
         incident?: MetaIncident;
@@ -102,18 +129,22 @@ export function IncidentMetaProvider({
         functions: body.functions ?? [],
       };
       setData(next);
+      setHasData(true);
       writeCache(key, next);
     } catch (err) {
       // Offline or server down: keep showing the cached names.
       console.warn('Could not refresh the incident members; using the cached copy:', err);
+    } finally {
+      setLoaded(true);
     }
   }, [incidentId, key]);
 
   useEffect(() => {
+    wiped = false; // a new session starts here
     void reload();
   }, [reload]);
 
-  const value = useMemo<IncidentMeta>(() => ({ ...data, reload }), [data, reload]);
+  const value = useMemo<IncidentMeta>(() => ({ ...data, loaded, hasData, reload }), [data, loaded, hasData, reload]);
   return <IncidentMetaContext.Provider value={value}>{children}</IncidentMetaContext.Provider>;
 }
 

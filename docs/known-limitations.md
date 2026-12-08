@@ -61,6 +61,10 @@ These are known issues accepted into v1:
 - **Closure plan / evaluation from before B9**: versions saved before B9 have
   no parents and show "Konflikt" until someone resolves or saves once more
   (a save collapses them).
+- **Member-name cache on logout (D2)**: the cached member names/usernames per
+  incident stay in the browser's localStorage after a normal logout, just like
+  the local data. Only "wipe local data" on logout removes them, so use it on
+  shared computers.
 - **M20**: acknowledge action lacks a dedicated UI flow in some paths.
 
 None of these block the v1 release criteria; they are tracked here so the

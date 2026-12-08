@@ -13,6 +13,8 @@ const meta: IncidentMeta = {
     { id: 'u2', username: 'bo', displayName: null, role: 'observer', functionIds: [] },
   ],
   functions: [{ id: 'f1', name: 'Ledning' }],
+  loaded: true,
+  hasData: true,
   reload: async () => {},
 };
 const wrapper = ({ children }: { children: ReactNode }) => (
