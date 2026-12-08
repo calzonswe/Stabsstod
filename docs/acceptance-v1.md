@@ -81,3 +81,98 @@ Failures found by the e2e sweep:
 - **F4b** The server announces status changes over SSE (`incident-status`); the workspace, dashboard, function home, sitrep, closure plan and evaluation pages apply the new status at once.
 - **F2** Log line includes actor user id and old → new status; durable audit is open (above).
 - **Minor** Retract dialog stays open with a translated error on failure; reason limited to 2000 characters; status update guarded against concurrent changes; no-op status changes are not logged.
+
+## Install rehearsal (task E2)
+
+Date 2026-12-08. A fresh `git clone` of the repo (branch `v1/completion`) into a scratch
+folder, then the README followed literally, on the same Docker host that runs the live
+stack. Compose derives the project name from the folder (`stabsstod-rehearsal`), so the
+rehearsal got its own containers and volumes; the live stack (port 3000) was not touched.
+
+Deviations from a real owner's install (all because of the rehearsal setting):
+- Port 3200 instead of 3000 (`API_PORT=3200` in `.env`); the live stack holds 3000. The
+  README had no way to choose the port: **finding 1**, fixed (below).
+- Map data: no download. `data/maps` was a symlink to the live `data/maps` (2.4 GB); the
+  tile route answered `206 Partial Content` for `/tiles/sweden.pmtiles`.
+- Passwords were throwaway random values (not shown here).
+- Login, password change, user, incident and log entry were done through the HTTP API
+  with curl, not by clicking in the browser (the UI paths are covered by the e2e suite).
+  The log entry was written with `POST /api/sync/push`, the same call the app's sync uses.
+- **No host reboot** (ruling R9). `docker compose restart` and `stop` + `start` were used
+  instead. A real reboot (Docker starting the containers at boot) was NOT tested.
+
+### Transcript (trimmed)
+
+```
+git clone <repo> stabsstod-rehearsal && git checkout v1/completion
+mkdir -p data/maps data/places data/backups         # added to the README by this task
+cp .env.example .env        # set POSTGRES_PASSWORD, ADMIN_PASSWORD, API_PORT=3200
+docker compose up -d --build
+  Container stabsstod-rehearsal-db-1  Healthy
+  Container stabsstod-rehearsal-api-1 Started
+docker compose ps
+  stabsstod-rehearsal-api-1  Up 25 seconds (healthy)  127.0.0.1:3200->3000/tcp
+  stabsstod-rehearsal-db-1   Up 30 seconds (healthy)  5432/tcp
+./scripts/smoke.sh                       -> OK: smoke test passed
+docker compose logs api                  -> admin user bootstrapped: admin (must-change-password)
+
+POST /api/auth/login (admin, ADMIN_PASSWORD)   -> {"username":"admin","mustChangePassword":true}
+POST /api/auth/change-password                 -> {"ok":true}
+POST /api/auth/login (new password)            -> mustChangePassword:false
+POST /api/admin/users (anna, role user)        -> 201
+POST /api/incidents (preset small)             -> {"incident":{"name":"Rehearsal incident", ... 4 functionIds}}
+POST /api/sync/push (one log_entry)            -> {"results":[{"status":"accepted","serverSeq":1}]}
+GET  /api/sync/pull                            -> "Rehearsal log entry: roads closed"
+
+scripts/backup.sh
+  Backup complete: data/backups/20261208-190520 (records: 1, incidents: 2)
+scripts/restore-drill.sh data/backups/20261208-190520    -> DRILL PASSED
+docker compose down -v        # live data of the REHEARSAL project deleted on purpose
+  Volume stabsstod-rehearsal_pgdata / _attachments Removed
+docker compose up -d          # empty stack, as README "new machine" says
+echo yes | scripts/restore.sh
+  Loading the database dump... Starting the api... smoke test passed
+  Restore complete.
+login admin (the NEW password) -> works; login anna -> works
+incidents -> ["Rehearsal incident","x"];  log entry -> "Rehearsal log entry: roads closed"
+
+docker compose restart        -> both healthy after ~25 s, smoke test OK
+docker compose stop           -> no containers running
+docker compose start          -> both healthy after ~30 s, log entry still there
+```
+
+The rehearsal project was removed afterwards with `docker compose down -v` and the clone
+deleted. The live stack was still healthy.
+
+### Findings and what was done
+
+1. **No way to choose the port (fixed).** `docker-compose.yml` hard-coded `3000`, so a
+   second stack, or a server where 3000 is taken, could not start. Added `API_PORT`
+   (default 3000) to `docker-compose.yml`, `.env.example`, the README, and `scripts/smoke.sh`
+   (reads `API_PORT` from the environment or `.env`).
+2. **Root-owned `data/` folder (fixed in README).** On a fresh clone `data/` does not exist.
+   `docker compose up` created `data/maps` and `data/places` owned by root, so
+   `scripts/backup.sh` failed (`mkdir: Permission denied` on `data/backups`) and
+   `scripts/fetch-map.sh` could not write. The README now has `mkdir -p data/maps
+   data/places data/backups` before the first start, plus a one-line `chown` recovery
+   command (tested: it fixed the rehearsal folder). The rehearsal was then redone from a
+   fresh clone with the corrected README, and everything above ran on that second pass.
+3. **Map and place data were not mentioned in the normal install (fixed).** Only the
+   air-gapped section mentioned `fetch-map.sh`. Added a "Map and place data" section and a
+   note that the app works without it (the map page shows a missing-file message).
+4. **Shared image tag (not changed, FYI).** The compose file names the image
+   `stabsstod/api:latest` for every project, so `docker compose build` in a second copy
+   re-tags the image that the live stack uses. The live containers keep running their old
+   image until they are recreated; with identical code this is harmless, with different
+   code the live stack would pick up the new image at its next `up`.
+5. **API container exits when the database stops (not changed).** `docker compose restart`
+   stops both containers at once; the API logged an unhandled `terminating connection due
+   to administrator command` and exited, then `restart: unless-stopped` brought it back
+   healthy. It recovers by itself, but a shorter outage would be possible if the app
+   reconnected instead of exiting.
+6. **API does not enforce the forced password change (not changed).** While
+   `mustChangePassword` is true, `POST /api/incidents` still succeeded when called directly;
+   only the web UI forces the change. Low risk (the caller already has the admin
+   password), but worth a decision from the owner.
+7. The rehearsal clone ran without `docker-compose.override.yml`, so the database port was
+   not published (`5432/tcp` only), as the README intends.
