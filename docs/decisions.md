@@ -375,3 +375,9 @@ ownership automatically (the container would run privileged code at every start)
 - **Rejected:** leaving the chief with full mission write (contradicted "chief may only set acknowledgedByChief").
 - **Open point for the owner:** if "chief" was meant to include the deputy, restrict `deputy_chief` too: a one-line change in the mission case of `packages/shared/src/permissions.ts`.
 - **Side effect:** the chief can no longer create or retract a mission.
+
+## D5: Chief of staff can no longer retract a mission (2026-12-08)
+
+- **Chosen:** the mission rule from D4 also applies to retraction. `chief_of_staff` may only acknowledge a mission (set `acknowledgedByChief`); retracting a mission is left to `decision_maker` and `deputy_chief` (and the mission's original author). This narrows the general §7 retract rule ("the record's author, or chief/deputy") for missions only.
+- **Why:** a retraction removes the mission entirely, which is a bigger change than editing it; allowing it would contradict "chief may only set acknowledgedByChief".
+- **Rejected:** keeping the general retract rule for missions (would let the chief silently remove the decision maker's mission).

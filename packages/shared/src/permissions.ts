@@ -98,7 +98,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** Key-order independent deep equality for JSON values. */
-function jsonEqual(a: unknown, b: unknown): boolean {
+/** Structural equality of JSON values; own keys only. Exported for tests. */
+export function jsonEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&
@@ -110,7 +111,7 @@ function jsonEqual(a: unknown, b: unknown): boolean {
   if (isObject(a) && isObject(b)) {
     const ka = Object.keys(a).filter((k) => a[k] !== undefined);
     const kb = Object.keys(b).filter((k) => b[k] !== undefined);
-    return ka.length === kb.length && ka.every((k) => k in b && jsonEqual(a[k], b[k]));
+    return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && jsonEqual(a[k], b[k]));
   }
   return a === b;
 }

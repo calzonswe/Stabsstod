@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, canPushRecord, recordLikeFromEnvelope, type Actor, type RecordLike } from './permissions.js';
+import { can, canPushRecord, jsonEqual, recordLikeFromEnvelope, type Actor, type RecordLike } from './permissions.js';
 import { EntityType } from './record.js';
 
 // ---------------------------------------------------------------------------
@@ -560,5 +560,21 @@ describe('mission: chief of staff may only set acknowledgedByChief (plan.md §7)
     for (const role of ['deputy_chief', 'decision_maker'] as const) {
       expect(can(actor(role), 'write', mission({ ...base, content: 'B' }), ctx(base))).toBe(true);
     }
+  });
+});
+
+describe('jsonEqual (D5.a)', () => {
+  it('compares own keys only, never inherited ones', () => {
+    const inherited = Object.create({ content: 'x' }) as Record<string, unknown>;
+    inherited.other = 'y';
+    // Same key count; "content" exists only on the prototype of the second.
+    expect(jsonEqual({ content: 'x' }, inherited)).toBe(false);
+    expect(jsonEqual({ toString: 'x' }, { other: 'x' })).toBe(false);
+  });
+
+  it('treats undefined-valued keys as absent and compares nested values', () => {
+    expect(jsonEqual({ a: 1, b: undefined }, { a: 1 })).toBe(true);
+    expect(jsonEqual({ a: [1, { c: 2 }] }, { a: [1, { c: 2 }] })).toBe(true);
+    expect(jsonEqual({ a: [1, { c: 2 }] }, { a: [1, { c: 3 }] })).toBe(false);
   });
 });
