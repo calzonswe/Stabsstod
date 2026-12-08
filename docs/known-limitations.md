@@ -1,71 +1,82 @@
 # Known limitations — Stabsstöd v1
 
-Honest limits from plan.md §11, plus defects carried across milestones.
+What is still true at the v1 release candidate (2026-12-08). Things that were fixed
+during v1 completion are not listed. Items marked **v1.1** are accepted for now and
+planned for the next version; the reason is given with each.
 
-## Sync correctness (riskiest part)
+## Things only you can do or decide (open before real use)
 
-M9–M12 (shared record model, HLC, materialize, push/pull/SSE) is the
-riskiest part of the system. The code is kept simple and well-tested; no
-optimisation is done before tests pass.
+- **Place search has no data until you import it.** The map search box answers, but finds
+  nothing until you run the OpenStreetMap import once on a machine with internet
+  (`scripts/prepare-places.sh`, then the import command in docs/admin.md §9). The
+  prepare script has never been run against the real download, so expect small
+  adjustments the first time. Reason: downloading ~700 MB needs your approval.
+- **The example nginx file was never run against a real nginx.** The proxy documentation
+  and example (docs/reverse-proxy.md, deploy/nginx/) were checked for logic, and the
+  HTTPS/offline behaviour was verified on `localhost` (a browser treats it as secure),
+  but not through a real proxy with a real certificate. Do the step-by-step check in
+  reverse-proxy.md on your proxy before you depend on it.
+- **Host reboot was not tested.** `restart: unless-stopped` and `docker compose
+  restart/stop/start` were tested; a real power-cycle of the host (Docker starting the
+  containers by itself) was not.
+- **Real devices were not tested offline.** Offline behaviour is proven with a headless
+  desktop browser (Chromium). Phones, tablets, iOS Safari and **touch** input (drawing on
+  the map with a finger, the camera button) have not been tried. Test your own devices.
+- **Deputy chief may write the mission.** The plan allows the chief of staff to
+  acknowledge only, while the deputy chief and the decision maker can write it. If you
+  want the deputy restricted too, it is a one-line change. Please confirm.
+- **Incident status rule.** Chief of staff, deputy chief and admin may start wind-down
+  and close (also straight from "active"); only an admin may reopen. Please confirm
+  (docs/decisions.md).
+- **Existing data on the live database.** The live database holds 21 users and one
+  probably-test incident; nothing was deleted. See the A4 report for recommendations.
 
-## Service workers need HTTPS
+## Open items inside the app (v1.1)
 
-Without HTTPS that devices trust (your reverse proxy's certificate), offline mode will
-not work. This is explained in docs/reverse-proxy.md and visible on the Account page
-("Offline support: active / not available — why"). The example nginx configuration has
-not been run against a real nginx by the project team.
+- **No durable audit trail of incident status changes.** Closing and reopening an
+  incident is written only as a log line (who, old → new), which Docker's log rotation
+  eventually discards. A durable record needs a new table (a data-model change, so it
+  needs your decision). Recommended: a table shown on the wind-down page.
+- **Multi-tab caveats.** Several tabs of the same browser share the local data. A wipe on
+  logout in one tab logs the others out (tested in unit tests only, not in a real second
+  tab); a tab that is slow to react may briefly show "blocked". Use one tab per user.
+- **Offline cached workspace after a proxy error.** If the proxy answers 502/503/504 the
+  app serves the cached workspace without a visible "possibly outdated" marker.
+- **Closed incident and buttons.** Pages do not pass the incident status to the permission
+  check everywhere, so an edit button can appear on a closed incident; the server rejects
+  the write and it shows under Sync problems.
+- **Old closure plans/evaluations** saved before the B9 fix have no parents and show
+  "Konflikt" until someone saves once more.
+- **Member-name cache on logout.** Cached member names stay in the browser after a normal
+  logout (like the local data). Tick "Radera lokala data" on shared computers.
+- **Window/tab focus does not trigger a sync** (visibility change does; a 30 s timer
+  covers the rest); a permanent 4xx on one record retries every 30 s.
+- **New tasks default to "Föreslagen"** even for people who may choose "Att göra".
+- **Same-name users created at the same instant** return 500 instead of 409.
+- **Closing without a wind-down plan** is allowed.
+- **Unsynced work on a closed incident** from a device that was offline is rejected and
+  listed under Sync problems (by design; the chief should wait for devices to sync).
+- **Retract dialog labels** for a retract-versus-edit conflict can be swapped.
+- **Raw entity type names** appear in the Sync problems panel.
+- **Retracts that arrive out of order** (before their original) are rejected and must be
+  retried by hand from the Sync problems panel.
+- **Not shown as retracted by design:** time axis, map, dashboard, function home, wall,
+  sitrep, summaries.
+- **The API exits when the database stops** at the same time (for example
+  `docker compose restart`); it comes back by itself within about half a minute.
+- **Shared image name.** Every copy of the project builds `stabsstod/api:latest`; a second
+  copy on the same server re-tags the image the live stack uses.
 
-## Map data size and glyph hosting
+## Limits of the design (accepted)
 
-The usual reasons an "offline" map silently depends on the internet. M29
-includes a test for local tile/glyph serving.
-
-## Address-level search
-
-May be too heavy for v1. City/place/kommun/län search is the fallback.
-
-## Clock skew
-
-HLC orders concurrent edits, but wall-clock times typed by users (event time)
-are the user's responsibility.
-
-## Local device data
-
-Devices store data locally. On shared computers use the "wipe local data on
-logout" option (warns if unsynced items exist).
-
-## Not in v1
-
-SSO, chat, need-to-know partitioning, multi-organisation, native apps, server
-clustering, server-side PDF rendering.
-
-## Carried defects (left over from earlier milestones)
-
-These are known issues accepted into v1:
-
-- **M30**: feature persistence after reload e2e test not yet written.
-- **M31**: geo search sort order; `markAsAffected` bypasses the outbox;
-  `Stockholms län` / `lan` fixture inconsistency.
-- **API tests pollute runtime DB**: API tests run against a real test
-  Postgres and can leave fixture data behind.
-- **M18/M19**: fixed in B9 (per-field, labelled diff in every conflict and
-  history view).
-- **Retracted entities hidden (B9 follow-up, D5)**: most modules hide
-  retracted entities instead of showing them struck through with the reason
-  (plan.md §5.2). Since B9 a retraction that is *in conflict* stays visible so
-  the conflict can be resolved; plain retractions are still hidden.
-- **Closed incident (B9 follow-up)**: pages do not pass the incident status to
-  the permission check, so edit/resolve buttons can appear on a closed
-  incident; the server rejects those writes (shown as rejected in the sync
-  badge).
-- **Closure plan / evaluation from before B9**: versions saved before B9 have
-  no parents and show "Konflikt" until someone resolves or saves once more
-  (a save collapses them).
-- **Member-name cache on logout (D2)**: the cached member names/usernames per
-  incident stay in the browser's localStorage after a normal logout, just like
-  the local data. Only "wipe local data" on logout removes them, so use it on
-  shared computers.
-- **M20**: acknowledge action lacks a dedicated UI flow in some paths.
-
-None of these block the v1 release criteria; they are tracked here so the
-organisation is aware of them.
+- **Service workers need HTTPS.** Without a certificate the devices trust, offline mode
+  does not work. The Account page says so ("Offline-stöd: aktivt / inte tillgängligt").
+- **Clock skew.** Conflicts are ordered by a hybrid logical clock, but the event times
+  that people type are their own responsibility.
+- **Local data on devices.** Shared computers need "Radera lokala data" at logout; it
+  warns about unsynced changes.
+- **Attachments** need the original device to come back online to upload; maximum size
+  is `MAX_UPLOAD_MB` (25 by default). A file is not downloadable until uploaded.
+- **Address-level search** is not in v1; place, kommun and län search is.
+- **Not in v1:** SSO, chat, need-to-know partitioning, multi-organisation, native apps,
+  server clustering, server-side PDF rendering (print to PDF from the browser).
