@@ -42,9 +42,17 @@ without them, on purpose):
 Optional: `TRUST_PROXY=1` only if one reverse proxy in front of the app sets the
 client address (see below), and only if nothing except the proxy can reach port 3000;
 `BIND_ADDRESS` chooses which address the app listens on (default `127.0.0.1`, meaning
-only this computer; use `0.0.0.0` or the server's LAN address to let other computers
-connect). `API_PORT` chooses the port (default `3000`; change it if something else on
-the server already uses 3000, then use that port instead of 3000 below).
+only this computer). `API_PORT` chooses the port (default `3000`; change it if something
+else on the server already uses 3000, then use that port instead of 3000 below).
+`LOG_LEVEL` sets how much the app writes to its log (default `info`).
+
+**Other computers need HTTPS.** Login only works over HTTPS, or on the server itself
+via `http://localhost`. The reason: the login cookie is marked "Secure", and browsers
+refuse to keep a Secure cookie that arrives over plain `http://` from any other address,
+so the login seems to succeed and the next click logs you out again. To let other
+computers in, put the reverse proxy (HTTPS) in front and keep `BIND_ADDRESS=127.0.0.1`
+(see "Behind a reverse proxy" below). Setting `BIND_ADDRESS=0.0.0.0` and browsing to
+`http://<server>:3000` from another computer does **not** work.
 
 ### 2. Start, stop, update
 
@@ -59,12 +67,21 @@ All commands are run in the `stabsstod` folder.
 | See the status | `docker compose ps` (both lines should say `healthy`) |
 | Read the app log | `docker compose logs -f api` (Ctrl+C leaves the log) |
 | Read the database log | `docker compose logs -f db` |
+| Read only the last hour of the app log | `docker compose logs --since 1h api` |
 
 Both containers have `restart: unless-stopped`: after a power loss or reboot of the
 server they come back by themselves, as long as Docker itself starts at boot. If you
 stop them yourself with `docker compose stop`, they stay stopped.
 
 Never run `docker compose down -v`: the `-v` deletes the database.
+
+**Where the logs are:** Docker keeps each container's output; read it with the
+`docker compose logs` commands above. The app writes one line per event in JSON (a
+structured text format): errors, warnings, and notable events such as an incident status
+change, with the user id. It never writes passwords or login cookies. Each container
+keeps at most 5 log files of 10 MB (set in `docker-compose.yml`); the oldest lines are
+dropped, so the logs cannot fill the disk. Every web request is logged by your reverse
+proxy, not by the app.
 
 The map and place search need extra data that is not in git (see "Map and place data"
 below). Without it the app still works, and the map page shows a message that the map
@@ -107,11 +124,15 @@ Wait about 15 seconds, then run `docker compose ps`; both should say `healthy`.
 
 ### Behind a reverse proxy (HTTPS)
 
-Stabsstöd has no HTTPS of its own: your organisation's reverse proxy provides it, and
-offline mode only works over HTTPS (or on `localhost`). In `.env` set `TRUST_PROXY=1`
-(and `BIND_ADDRESS`, see below) when a proxy is in front. This is only safe while port
-3000 is reachable by the proxy alone: keep `BIND_ADDRESS=127.0.0.1` or firewall the port.
-If the proxy's address is fixed, `TRUST_PROXY=<that address>` is the strictest choice. The requirements, an example
+Stabsstöd has no HTTPS of its own: your organisation's reverse proxy provides it. HTTPS
+is **required** for every computer other than the server itself: without it login does
+not work (see "Other computers need HTTPS" above), and offline mode does not work either.
+In `.env` set `TRUST_PROXY=1` when a proxy is in front. This is only safe while port 3000
+is reachable by the proxy alone: keep `BIND_ADDRESS=127.0.0.1` (proxy on the same
+server). Do not rely on a firewall rule for port 3000: on Linux, ports that Docker
+publishes bypass `ufw` and `firewalld` rules, so a "blocked" port can still be open. If
+the proxy runs on another machine, set `TRUST_PROXY=<the proxy's IP address>`: then a
+client that reaches port 3000 directly cannot fake its address. The requirements, an example
 nginx file, certificate advice and a step-by-step check are in
 [docs/reverse-proxy.md](docs/reverse-proxy.md).
 
@@ -134,9 +155,10 @@ nginx file, certificate advice and a step-by-step check are in
 ### 5. Add users (admin only)
 
 From **Inställningar** → **Användarhantering**:
-1. Click **Skapa användare**, enter username, password (policy applies), optional display
-   name and role.
-2. Click **Skapa**.
+1. Click **Skapa användare**, enter username, a first password (policy applies), optional
+   display name and role.
+2. Click **Skapa**. Give the user the first password; they must choose their own at first
+   login.
 3. From inside an incident, use **Stab → Lägg till medlem** to add users to that incident.
 
 ### 6. Offline behaviour
@@ -170,7 +192,8 @@ box says "Offline-stöd: aktivt", or "inte tillgängligt" with the reason (for e
 "Sidan är inte HTTPS").
 
 Over plain HTTP on `localhost` the app works and offline mode works too, because
-browsers treat `localhost` as secure. From any other address, plain HTTP means no offline mode.
+browsers treat `localhost` as secure. From any other address plain HTTP does not work at
+all: login fails (the Secure login cookie is refused) and offline mode is unavailable.
 
 ### 8. Backup and restore
 
@@ -243,7 +266,23 @@ Without a folder the newest backup is used. The restore is **destructive**: the 
 database and attachments are replaced, so the script asks you to type `yes` first (skip the
 question with `--yes`). Take a fresh backup first unless you are sure you do not need the
 current state. On a new machine: install Docker, put the repo and your `.env` in place,
-run `docker compose up -d`, then `scripts/restore.sh`.
+run `docker compose up -d`, then `scripts/restore.sh`. If a step fails, the script prints
+`RESTORE FAILED at step: ...`; fix the problem and run it again.
+
+**After a restore, every device must start over (important):**
+
+1. Tell everyone that entries made after the backup time (shown in the backup's
+   `manifest.txt`) are no longer on the server and must be entered again.
+2. On each device (computer, tablet, phone) that used the app, press **Logga ut** and tick
+   **Radera lokala data på den här enheten**. If the dialog says there are unsynced
+   changes, write them down first: they exist only on that device.
+3. Log in again; the device then loads the restored data from the server.
+4. Re-enter what was written down and anything else made after the backup time.
+
+Why: each device remembers how far it has read from the server, and after a restore the
+server is back at an earlier point, so a device that is not wiped would silently miss new
+entries and would not resend its own newer ones. Automatic detection of a restore is
+planned for v1.1 (see docs/known-limitations.md).
 
 ### 9. Air-gapped install
 
@@ -282,7 +321,10 @@ the policy).
 ### Security headers
 
 The API sets HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
-a strict CSP (no remote origins) on every response.
+a strict CSP (Content-Security-Policy: the browser rule for which servers a page may load
+from) on every response. It allows no remote servers, with one exception: if an admin sets
+an online map tile service in **Inställningar** (it must be an `https://` address), that
+one server is allowed for map images.
 
 ### After updating from an older version: attachments folder permissions
 

@@ -28,14 +28,23 @@ planned for the next version; the reason is given with each.
 - **Incident status rule.** Chief of staff, deputy chief and admin may start wind-down
   and close (also straight from "active"); only an admin may reopen. Please confirm
   (docs/decisions.md).
+- **Who may retract a decision.** The author, chief of staff or deputy chief (plan §7
+  retract rule, applied in the final review). Please confirm (docs/decisions.md).
 - **Existing data on the live database.** The live database holds 21 users and one
   probably-test incident; nothing was deleted. See the A4 report for recommendations.
 
 ## Open items inside the app (v1.1)
 
+- **A restore is not detected automatically (v1.1).** After `scripts/restore.sh` every
+  device must log out with "Radera lokala data" and log in again (README, "Backup and
+  restore"). If one is forgotten it silently misses new entries and never resends its own
+  entries made after the backup time. Planned: a server "data epoch" (a random id that
+  restore.sh renews); a device that sees it change starts over and offers to resend its
+  local records.
 - **No durable audit trail of incident status changes.** Closing and reopening an
-  incident is written only as a log line (who, old → new), which Docker's log rotation
-  eventually discards. A durable record needs a new table (a data-model change, so it
+  incident is written only as a log line in the app log (who, old → new), which the log
+  rotation (5 files of 10 MB) eventually discards. A durable record needs a new table
+  (a data-model change, so it
   needs your decision). Recommended: a table shown on the wind-down page.
 - **Multi-tab caveats.** Several tabs of the same browser share the local data. A wipe on
   logout in one tab logs the others out (tested in unit tests only, not in a real second
@@ -64,13 +73,30 @@ planned for the next version; the reason is given with each.
   sitrep, summaries.
 - **The API exits when the database stops** at the same time (for example
   `docker compose restart`); it comes back by itself within about half a minute.
+- **Migration file and its "applied" marker are not one transaction (v1.1).** A crash
+  between the two re-runs that migration at the next start. All current migrations are
+  safe to re-run, so this only matters for future ones.
+- **Unused task-edit helper (v1.1).** `editTask` in apps/web/src/hooks/useTasks.ts would
+  overwrite a version that arrived meanwhile. Nothing calls it today; remove or fix it
+  before it is used.
+- **Export ZIP is built in memory (v1.1).** A very large incident (many big attachments)
+  could run the API out of memory during export. Streaming the ZIP would avoid it.
+- **Export skips attachment files missing on disk.** Their records are still in
+  records.json and a warning is written to the app log, but the archive itself has no
+  note of the missing files.
+- **Online map tiles change the CSP within about 30 seconds** of saving the setting, and
+  only pages loaded after that pick it up (reload the map page).
 - **Shared image name.** Every copy of the project builds `stabsstod/api:latest`; a second
   copy on the same server re-tags the image the live stack uses.
 
 ## Limits of the design (accepted)
 
-- **Service workers need HTTPS.** Without a certificate the devices trust, offline mode
-  does not work. The Account page says so ("Offline-stöd: aktivt / inte tillgängligt").
+- **HTTPS is required for other computers.** Over plain HTTP from any address other than
+  `localhost`, login does not work (the login cookie is "Secure") and offline mode does not
+  work (service workers need HTTPS). Without a certificate the devices trust, offline
+  mode is off; the Account page says so ("Offline-stöd: aktivt / inte tillgängligt").
+- **Docker-published ports bypass the Linux firewall** (`ufw`/`firewalld`). Keep
+  `BIND_ADDRESS=127.0.0.1` behind a proxy on the same server.
 - **Clock skew.** Conflicts are ordered by a hybrid logical clock, but the event times
   that people type are their own responsibility.
 - **Local data on devices.** Shared computers need "Radera lokala data" at logout; it

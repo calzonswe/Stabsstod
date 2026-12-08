@@ -4,10 +4,18 @@ Stabsstöd does not include its own HTTPS server. Your organisation's reverse pr
 (a "reverse proxy" is a program, for example nginx, that receives the browsers'
 secure connections and passes them on to the app) provides HTTPS.
 
-**Why this matters:** offline mode only works on a secure page. Browsers refuse to run the
-"service worker" (the small program in the browser that keeps the app working without
-network) on plain `http://` pages, except on the machine itself (`localhost`). If the
-proxy is set up wrong, the app looks fine but offline mode silently does not work.
+**Why this matters:** HTTPS is **required** for every computer other than the server
+itself, for two reasons:
+
+1. **Login.** The login cookie is marked "Secure". Browsers refuse to keep a Secure cookie
+   that arrives over plain `http://` from any address other than `localhost`. Over plain
+   HTTP from another computer the login seems to succeed, and the next click says you are
+   not logged in. Opening the port with `BIND_ADDRESS=0.0.0.0` and browsing to
+   `http://<server>:3000` therefore does not work.
+2. **Offline mode.** Browsers refuse to run the "service worker" (the small program in the
+   browser that keeps the app working without network) on plain `http://` pages, except
+   on the machine itself (`localhost`). If the proxy is set up wrong, the app may look fine
+   but offline mode silently does not work.
 
 > **Honest note:** the example nginx file in `deploy/nginx/stabsstod.conf.example` was
 > **not run against a real nginx** by the project team (the nginx image could not be
@@ -82,8 +90,9 @@ TRUST_PROXY=1
 
 # Which network address the app listens on:
 #   127.0.0.1   the proxy runs on the SAME machine (safest; nothing else can reach the app)
-#   0.0.0.0     the proxy runs on ANOTHER machine; then use a firewall so that only
-#               the proxy machine may connect to port 3000
+#   0.0.0.0     the proxy runs on ANOTHER machine; then also set TRUST_PROXY to the
+#               proxy's IP address (see below). This is NOT a way to let browsers
+#               connect directly: without HTTPS, login does not work.
 BIND_ADDRESS=127.0.0.1
 ```
 
@@ -95,8 +104,13 @@ whatever address the client claims, so it is only safe if the proxy overwrites t
 **Read this:** `TRUST_PROXY=1` protects the client address (and so the login lockout)
 **only while port 3000 can be reached by the proxy and nobody else.** Anyone who can
 connect to port 3000 directly can claim any address they like. So keep
-`BIND_ADDRESS=127.0.0.1` (proxy on the same machine) or firewall port 3000 so only the
-proxy machine may connect.
+`BIND_ADDRESS=127.0.0.1` (proxy on the same machine).
+
+**Firewall warning (Linux):** ports that Docker publishes bypass `ufw` and `firewalld`
+rules. A rule that "blocks port 3000" may have no effect, and the port stays open to the
+network. Do not rely on it. When the proxy is on another machine, use
+`TRUST_PROXY=<the proxy's IP address>` (below): then a client that reaches port 3000
+directly cannot fake its address, even if the port is open.
 
 The strictest option, when the proxy's address never changes, is to list it:
 `TRUST_PROXY=10.0.0.5`. Then the app believes the forwarded address only when the

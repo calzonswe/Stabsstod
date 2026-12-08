@@ -7,7 +7,10 @@ language switch in the header.
 ## 1. HTTPS and offline mode
 
 HTTPS is provided by your organisation's reverse proxy; Stabsstöd has none of its own.
-Offline mode needs devices to trust the proxy's certificate. Everything about this
+HTTPS is required for every computer other than the server itself: over plain HTTP from
+another computer login does not work (the login cookie is "Secure" and the browser
+refuses it), and offline mode does not work either. Offline mode also needs devices to
+trust the proxy's certificate. Everything about this
 (proxy requirements, example nginx file, installing a CA certificate on each type of
 device, checking that it works) is in [reverse-proxy.md](reverse-proxy.md).
 
@@ -15,7 +18,9 @@ On any device, the **Konto** page shows "Offline-stöd: aktivt" or "inte tillgä
 reason (not HTTPS / old browser / offline engine not yet installed). Ask users to check
 this once on each device before relying on it. If the proxy sits in front of the app,
 `TRUST_PROXY` in `.env` must only be set while port 3000 is closed to everyone except the
-proxy (see reverse-proxy.md).
+proxy (see reverse-proxy.md). Note that on Linux, ports published by Docker bypass
+`ufw`/`firewalld` rules: keep `BIND_ADDRESS=127.0.0.1`, or set `TRUST_PROXY` to the
+proxy's IP address when the proxy is on another machine.
 
 ## 2. Bootstrap admin and first login
 
@@ -31,13 +36,15 @@ env var in `.env`.
 
 ## 3. User management (Inställningar → Användarhantering)
 
-- **Skapa användare**: username, password (policy enforced), optional display
-  name, role (`user` or `admin`).
-- **Inaktivera / Aktivera**: disabling a user prevents new logins; existing
-  sessions are not forcibly ended (use "Logga ut alla enheter" on /konto for
-  that).
-- **Återställ lösenord**: issues a policy-compliant temporary password. Show it
-  to the user; they must change it at next login.
+- **Skapa användare**: username, a first password (policy enforced), optional display
+  name, role (`user` or `admin`). Give the user the first password; they must choose
+  their own at first login, so you never know their permanent password.
+- **Inaktivera / Aktivera**: disabling a user logs them out everywhere at once: all
+  their sessions are ended and their open live-update connections are closed. They
+  cannot log in again until you choose **Aktivera**.
+- **Återställ lösenord**: issues a policy-compliant temporary password and logs the
+  user out on every device (useful if a device is lost or stolen). Show the temporary
+  password to the user; they must change it at next login.
 
 A user with "must change password" (new account or after a reset) can do nothing else
 until the password is changed. The web app sends them to the change-password page and the
@@ -60,7 +67,8 @@ From **Insatser**:
 - **Status** (wind-down plan page): chief of staff, deputy chief and admin can start
   wind-down and close; only an admin can reopen a closed incident (back to wind-down).
   A closed incident is read-only except the evaluation. The change is only written to
-  the log (actor and old → new status); there is no durable audit table yet (see
+  the app log (`docker compose logs api`, a line `incident status changed <old> -> <new>
+  by user <id>`); there is no durable audit table yet (see
   [known-limitations.md](known-limitations.md)).
 
 ## 5. Sync and offline
@@ -110,7 +118,25 @@ Restore:
 scripts/restore.sh [data/backups/<YYYYMMDD-HHMMSS>]
 ```
 
-Destructive — replaces the database and attachments volume.
+Destructive — replaces the database and attachments volume. If a step fails the script
+prints `RESTORE FAILED at step: ...`; fix the cause and run it again.
+
+**After a restore, every device must log out with "Radera lokala data på den här
+enheten" and log in again.** Why: each device remembers how far it has read from the
+server, and after a restore the server is back at an earlier point, so a device that is
+not wiped silently misses new entries and never resends its own newer ones. Entries made
+after the backup time are not on the server any more and must be entered again; write
+down any unsynced changes the logout dialog reports before wiping. Step-by-step in the
+README ("Backup and restore"). Automatic detection is planned for v1.1.
+
+## Logs
+
+- `docker compose logs -f api` (app) and `docker compose logs -f db` (database).
+- The app writes JSON lines: errors, warnings (for example an attachment missing on
+  disk during export) and incident status changes. Never passwords or cookies.
+- `LOG_LEVEL` in `.env` (`error`, `warn`, `info` default, `debug`); apply with
+  `docker compose up -d`.
+- Each container keeps at most 5 files of 10 MB; the oldest lines are dropped.
 
 ## 7. Password policy
 
@@ -128,7 +154,12 @@ Set on every API response (static assets too):
 | `Strict-Transport-Security` | `max-age=31536000` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `no-referrer` |
-| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'` |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'` |
+
+If an online map tile service is set under **Inställningar** (it must start with
+`https://`), its address (scheme, host and port) is added to `img-src` and `connect-src`
+so the map can load those tiles. Nothing else is opened up. A change applies to newly
+loaded pages within a few seconds.
 
 ## 9. Place and kommun/län search data
 
