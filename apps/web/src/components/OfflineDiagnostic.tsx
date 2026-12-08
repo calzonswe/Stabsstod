@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getSwRegistrationError } from '../swStatus.js';
 
 type State =
   | { kind: 'checking' }
@@ -33,6 +34,12 @@ export function OfflineDiagnostic() {
         const reg = await navigator.serviceWorker.getRegistration();
         if (reg?.active) {
           set({ kind: 'active' });
+        } else if (getSwRegistrationError()) {
+          set({
+            kind: 'unavailable',
+            reasonKey: 'offlineDiagnostic.reason.error',
+            detail: getSwRegistrationError() ?? undefined,
+          });
         } else {
           set({ kind: 'unavailable', reasonKey: 'offlineDiagnostic.reason.notRegistered' });
         }

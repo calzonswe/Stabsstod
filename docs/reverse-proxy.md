@@ -28,7 +28,7 @@ Your proxy must do all five. The binding list is also in `docs/decisions.md`.
 3. **Pass on the client address** (`X-Forwarded-For`) and the protocol
    (`X-Forwarded-Proto`). Otherwise the app thinks everybody comes from the proxy, and the
    login lockout (5 wrong passwords per minute) would lock out everybody at once, or the
-   audit log would show only the proxy's address. Then set `TRUST_PROXY=true` (below).
+   audit log would show only the proxy's address. Then set `TRUST_PROXY=1` (below).
 4. **Allow request bodies of at least `MAX_UPLOAD_MB`** (default 25 MB), for photo and
    file uploads. In nginx this is `client_max_body_size`. The example uses 30 MB.
 5. **Do not cache `/sw.js` or `/index.html` for long.** If a device keeps an old copy,
@@ -51,20 +51,20 @@ the worst day. Put the certificate's expiry date in a calendar with a reminder.
 Ask your IT department for the **root certificate file** (`.crt` or `.cer`; the public
 part only, never the private key). Then:
 
-- **Windows:** double-click the file, choose "Install Certificate", "Local Machine",
+- **Windows:** (needs administrator rights) double-click the file, choose "Install Certificate", "Local Machine",
   "Place all certificates in the following store", "Trusted Root Certification
   Authorities". Restart the browser.
 - **macOS:** double-click the file (opens Keychain Access), add it to "System", open it,
   expand "Trust" and set "When using this certificate" to "Always Trust". Restart the browser.
 - **iPhone / iPad:** open the file (for example from a mail or a web link), allow the
-  profile download, install it under Settings, "Profile Downloaded". Then go to
+  profile download, install it under Settings, "Profile Downloaded". (The download must be started from Safari, not another app.) Then go to
   Settings, General, About, "Certificate Trust Settings" and switch the certificate on.
 - **Android:** Settings, Security, "Encryption and credentials", "Install a
-  certificate", "CA certificate", pick the file. (Menu names vary a little by phone.)
+  certificate", "CA certificate", pick the file. (Menu names vary by phone. Android requires a screen lock (PIN) to be set. Chrome uses this list; Firefox on Android may ignore it.)
 - **Linux (Chrome/Chromium use their own list):** in Chrome open
   `chrome://settings/certificates`, tab "Authorities", import. For the system:
   copy the file to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
-- **Firefox** (any system): Settings, Privacy and Security, "View Certificates",
+- **Firefox** (computers): Settings, Privacy and Security, "View Certificates",
   "Authorities", import, tick "Trust this CA to identify websites".
 
 Managed company devices usually get the root certificate automatically; check with IT first.
@@ -74,8 +74,9 @@ Managed company devices usually get the root certificate automatically; check wi
 Open `.env` in the project folder and set:
 
 ```
-# Tell the app a proxy is in front, so it uses the real client address.
-TRUST_PROXY=true
+# How many reverse proxies stand in front of the app. 1 = one proxy (the normal case).
+# The app then trusts only the address that proxy saw, so nobody can fake their address.
+TRUST_PROXY=1
 
 # Which network address the app listens on:
 #   127.0.0.1   the proxy runs on the SAME machine (safest; nothing else can reach the app)
@@ -84,9 +85,12 @@ TRUST_PROXY=true
 BIND_ADDRESS=127.0.0.1
 ```
 
-Important: with `TRUST_PROXY=true` the app believes the `X-Forwarded-For` header. So
-**only the proxy may reach port 3000**; otherwise anyone could fake their address.
-Leave `TRUST_PROXY=false` if people connect straight to the app. Apply the change with
+Other accepted values: `false` (people connect straight to the app; default), a
+number such as `2` (two proxies in a chain), or a list of proxy addresses such as
+`10.0.0.5,192.168.1.0/24`. `true` also works but is **discouraged**: it believes
+whatever address the client claims, so it is only safe if the proxy overwrites the header.
+
+Also keep the app's port closed to everyone but the proxy. Apply the change with
 `docker compose up -d` in the project folder.
 
 ## Example nginx configuration
@@ -143,7 +147,7 @@ curl -i https://stabsstod.example.internal/api/events?incidentId=x
 **4. The client address (requirement 3):** make 6 wrong login attempts in a row with the
 same username from one device. The 6th must say "too many login attempts" (429). Then try
 the same username from a **second device**: it must still get "wrong password" (401), not
-429. If the second device is also blocked, `TRUST_PROXY` is not `true`, or the proxy does
+429. If the second device is also blocked, `TRUST_PROXY` is not set (`1`), or the proxy does
 not send `X-Forwarded-For`. (Wait one minute for the block to expire.)
 
 **5. Uploads (requirement 4):** attach a photo of about 20 MB to a log entry. If you see

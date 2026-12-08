@@ -10,10 +10,21 @@ const envSchema = z.object({
   POSTGRES_PASSWORD: z.string().min(1),
   ADMIN_USERNAME: z.string().min(1).default('admin'),
   ADMIN_PASSWORD: z.string().min(1),
+  // false | true | <number of proxies in front> | comma-separated IP/CIDR list.
+  // Recommended behind one proxy: 1. `true` trusts every hop (discouraged).
   TRUST_PROXY: z
-    .enum(['true', 'false'])
+    .string()
+    .trim()
     .default('false')
-    .transform((v) => v === 'true'),
+    .transform((v): boolean | number | string => {
+      if (v === '' || v === 'false') return false;
+      if (v === 'true') return true;
+      if (/^\d+$/.test(v)) return Number(v);
+      return v;
+    })
+    .refine((v) => typeof v !== 'string' || /^[0-9a-fA-F:.,/\s]+$/.test(v), {
+      message: 'must be false, true, a number, or a comma-separated list of IP/CIDR addresses',
+    }),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
 });
 

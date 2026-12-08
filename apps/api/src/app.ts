@@ -32,7 +32,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const config = opts.config ?? loadConfig();
   const pool = opts.pool ?? new Pool({ connectionString: config.DATABASE_URL });
 
-  const app = Fastify({ logger: false, trustProxy: config.TRUST_PROXY });
+  // A number means "this many proxies in front": trust the nearest N hops.
+  const trustProxy =
+    typeof config.TRUST_PROXY === 'number'
+      ? (_addr: string, hop: number) => hop < (config.TRUST_PROXY as number)
+      : config.TRUST_PROXY;
+  const app = Fastify({ logger: false, trustProxy });
 
   // ---------------------------------------------------------------------------
   // Security headers (plan.md §7 / M38). Set on every response from this

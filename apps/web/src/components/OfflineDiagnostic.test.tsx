@@ -5,6 +5,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../i18n.ts';
 import { OfflineDiagnostic } from './OfflineDiagnostic.js';
+import { setSwRegistrationError } from '../swStatus.js';
 
 function renderIt() {
   return render(
@@ -25,6 +26,7 @@ function stubServiceWorker(sw: unknown) {
 describe('OfflineDiagnostic', () => {
   afterEach(() => {
     cleanup();
+    setSwRegistrationError(null);
     vi.unstubAllGlobals();
     // Remove the stub so the next test starts clean.
     delete (navigator as unknown as Record<string, unknown>).serviceWorker;
@@ -69,5 +71,14 @@ describe('OfflineDiagnostic', () => {
     renderIt();
     expect(await screen.findByText(/Offline-stöd: inte tillgängligt/)).toBeInTheDocument();
     expect(screen.getByText(/ännu inte installerad/)).toBeInTheDocument();
+  });
+
+  it('shows the registration error captured at start-up', async () => {
+    stubSecure(true);
+    stubServiceWorker({ getRegistration: () => Promise.resolve(undefined) });
+    setSwRegistrationError('SSL certificate error');
+    renderIt();
+    expect(await screen.findByText(/Offline-stöd: inte tillgängligt/)).toBeInTheDocument();
+    expect(screen.getByText(/SSL certificate error/)).toBeInTheDocument();
   });
 });

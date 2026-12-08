@@ -190,6 +190,20 @@ describe('cache headers and reverse-proxy support (C1)', () => {
     }
   });
 
+  it('TRUST_PROXY=1: only the proxy-added (rightmost) address counts', async () => {
+    const app = await buildApp({ config: baseEnv({ TRUST_PROXY: '1' }) });
+    try {
+      // The client rotates the first entry; the proxy-seen address stays 2.2.2.2.
+      for (let i = 0; i < 5; i++) {
+        expect(await failedLogin(app, `9.9.9.${i}, 2.2.2.2`, 'c1-hop')).toBe(401);
+      }
+      expect(await failedLogin(app, '9.9.9.77, 2.2.2.2', 'c1-hop')).toBe(429);
+      expect(await failedLogin(app, '9.9.9.77, 3.3.3.3', 'c1-hop')).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('TRUST_PROXY=false: a spoofed X-Forwarded-For cannot dodge the lockout', async () => {
     const app = await buildApp({ config: baseEnv({ TRUST_PROXY: 'false' }) });
     try {

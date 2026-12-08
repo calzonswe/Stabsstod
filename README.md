@@ -31,7 +31,7 @@ without them, on purpose):
 - `ADMIN_PASSWORD` - the first password of the `admin` user. You must change it at the
   first login.
 
-Optional: `TRUST_PROXY=true` only if a reverse proxy in front of the app sets the
+Optional: `TRUST_PROXY=1` only if one reverse proxy in front of the app sets the
 client address (see below); `BIND_ADDRESS` chooses which address the app listens on
 (default `127.0.0.1`, meaning only this computer; use `0.0.0.0` or the server's LAN
 address to let other computers connect).
@@ -82,7 +82,7 @@ Wait about 15 seconds, then run `docker compose ps`; both should say `healthy`.
 ### Behind a reverse proxy (HTTPS)
 
 Stabsstöd has no HTTPS of its own: your organisation's reverse proxy provides it, and
-offline mode only works over HTTPS (or on `localhost`). In `.env` set `TRUST_PROXY=true`
+offline mode only works over HTTPS (or on `localhost`). In `.env` set `TRUST_PROXY=1`
 (and `BIND_ADDRESS`, see below) when a proxy is in front. The requirements, an example
 nginx file, certificate advice and a step-by-step check are in
 [docs/reverse-proxy.md](docs/reverse-proxy.md).
