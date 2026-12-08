@@ -11,7 +11,11 @@ Offline mode needs devices to trust the proxy's certificate. Everything about th
 (proxy requirements, example nginx file, installing a CA certificate on each type of
 device, checking that it works) is in [reverse-proxy.md](reverse-proxy.md).
 
-On any device, the **Konto** page shows "Offline-stöd: aktivt" or "inte tillgängligt" and the reason.
+On any device, the **Konto** page shows "Offline-stöd: aktivt" or "inte tillgängligt" and the
+reason (not HTTPS / old browser / offline engine not yet installed). Ask users to check
+this once on each device before relying on it. If the proxy sits in front of the app,
+`TRUST_PROXY` in `.env` must only be set while port 3000 is closed to everyone except the
+proxy (see reverse-proxy.md).
 
 ## 2. Bootstrap admin and first login
 
@@ -35,6 +39,10 @@ env var in `.env`.
 - **Återställ lösenord**: issues a policy-compliant temporary password. Show it
   to the user; they must change it at next login.
 
+A user with "must change password" (new account or after a reset) can do nothing else
+until the password is changed. The web app sends them to the change-password page and the
+server refuses every other API call with 403 `password change required`.
+
 Roles: `admin` can manage users, settings, and all incidents. `chief_of_staff`
 and `deputy_chief` can write mission/direction and manage members/functions.
 `function_lead` and `staff_member` write within their functions. `observer`
@@ -44,10 +52,25 @@ sees only.
 
 From **Insatser**:
 - **Skapa insats**: name, type, start time, and which functions to pre-create.
-- Inside an incident, **Stab → Lägg till medlem** adds existing users to the
-  incident with a role and optional function assignment.
+- On the incident's overview page the member list has **Lägg till**, **Ändra** and
+  **Ta bort**. The member editor sets the user's **role** (chief of staff, deputy chief,
+  function lead, staff member, decision maker, observer) and ticks their **staff
+  functions**. An observer cannot hold a function. Functions are created from the
+  preset when the incident is made, so assign them with **Ändra** afterwards.
+- **Status** (wind-down plan page): chief of staff, deputy chief and admin can start
+  wind-down and close; only an admin can reopen a closed incident (back to wind-down).
+  A closed incident is read-only except the evaluation. The change is only written to
+  the log (actor and old → new status); there is no durable audit table yet (see
+  [known-limitations.md](known-limitations.md)).
 
 ## 5. Sync and offline
+
+Shared computers: users can tick "Radera lokala data på den här enheten" when logging
+out; this deletes the incident data, queued files and cached names in that browser (it
+warns about unsynced changes). Without it the data stays on the device. Attachments are
+stored on the device first and uploaded once when online (statuses *Väntar på
+uppladdning / Laddar upp / Uppladdad / Misslyckades*); the camera button works on phones
+and tablets over HTTPS.
 
 The client sync engine (plan §5.3):
 
@@ -57,6 +80,12 @@ The client sync engine (plan §5.3):
 - Live updates via SSE `GET /api/events` (`event: records`).
 - Triggers: browser `online` event, tab focus, and a 30 s re-query on
   ingestion.
+
+What users see of this: the header badge (Synkad / N väntar på synk / Offline / Synkfel
+/ N synkproblem) and, on click, the **Synkproblem** panel listing changes the server
+rejected, with **Försök igen**. Outside an incident the header shows the totals for all
+incidents on the device; sync runs in the background for every incident with pending
+data. A 401 (login expired) opens a re-login dialog that keeps the unsynced changes.
 
 Unknown parent ids are not errors — a record can reference a parent that
 hasn't arrived yet; it resolves when the parent is pulled.
