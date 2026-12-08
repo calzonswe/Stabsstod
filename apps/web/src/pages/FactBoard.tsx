@@ -18,7 +18,7 @@ import {
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 export interface FactBoardProps {
   store: LocalStore | null;
@@ -251,7 +251,7 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
                         <EntityActions
                           entity={fact}
                           fieldLabels={fieldLabels}
-                          canWrite={canWriteEntity(actor, fact)}
+                          {...resolvePermissions(actor, fact)}
                           store={store}
                           actorUserId={authorId}
                         />

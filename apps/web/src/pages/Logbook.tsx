@@ -14,7 +14,7 @@ import { useLogbook, type LogEntryView } from '../hooks/useLogbook.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 export interface LogbookProps {
   store: LocalStore | null;
@@ -221,7 +221,7 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
                 <EntityActions
                   entity={entry}
                   fieldLabels={fieldLabels}
-                  canWrite={canWriteEntity(actor, entry)}
+                  {...resolvePermissions(actor, entry)}
                   store={store}
                   actorUserId={authorId}
                 />

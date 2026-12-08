@@ -23,8 +23,10 @@ export interface EntityActionsProps {
   entity: MaterializedEntity;
   /** i18n'd labels for the diff view (dotted keys for nested fields). */
   fieldLabels: Record<string, string>;
-  /** From can(actor, 'write', record). Resolving is a write. */
+  /** Overall gate (resolvePermissions(): at least one version may be kept). */
   canWrite: boolean;
+  /** Per-version gate (resolvePermissions()); default: every version. */
+  canResolveWith?: (head: RecordEnvelope) => boolean;
   /** Where the resolving version is written. */
   store: LocalStore | null;
   /** Signed-in user id — the author of the resolving version. */
@@ -36,6 +38,7 @@ export function EntityActions({
   entity,
   fieldLabels,
   canWrite,
+  canResolveWith,
   store,
   actorUserId,
   onResolved,
@@ -97,6 +100,7 @@ export function EntityActions({
                 current={entity.current}
                 fieldLabels={fieldLabels}
                 canWrite={canWrite}
+                canResolveWith={canResolveWith}
                 onMerge={handleMerge}
               />
             )}

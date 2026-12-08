@@ -30,7 +30,8 @@ import { useResources, type ResourceDraft, type ResourceView } from '../hooks/us
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const RESOURCE_TYPES = ['resource'] as const;
 
@@ -101,8 +102,12 @@ export default function Resources({
     : false;
 
   const live = useMemo(
-    () => resources.filter((r) => !r.retracted && r.current),
-    [resources],
+    () =>
+      // B9: a retraction in conflict stays visible (badge reachable).
+      withConflictedRetractions(resources, (id) => versions.get(id)).filter(
+        (r) => !r.retracted && r.current,
+      ),
+    [resources, versions],
   );
 
   const canMaintain = (view: { functionId: string | null }): boolean =>
@@ -238,7 +243,7 @@ export default function Resources({
                       <EntityActions
                         entity={v}
                         fieldLabels={fieldLabels}
-                        canWrite={canWriteEntity(actor, v)}
+                        {...resolvePermissions(actor, v)}
                         store={store}
                         actorUserId={authorId}
                       />

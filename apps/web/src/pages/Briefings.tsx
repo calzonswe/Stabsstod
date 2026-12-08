@@ -41,7 +41,8 @@ import {
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const REPORT_TYPES = ['briefing_report'] as const;
 
@@ -165,7 +166,7 @@ export default function Briefings({
     <EntityActions
       entity={entity}
       fieldLabels={kind === 'briefing' ? briefingLabels : reportLabels}
-      canWrite={canWriteEntity(actor, entity)}
+      {...resolvePermissions(actor, entity)}
       store={store}
       actorUserId={authorId}
     />
@@ -192,7 +193,8 @@ export default function Briefings({
 
   const liveBriefings = useMemo(
     () =>
-      briefings
+      // B9: a retraction in conflict stays visible (badge reachable).
+      withConflictedRetractions(briefings, (id) => briefings.find((x) => x.entityId === id))
         .filter((b) => !b.retracted && b.current)
         .map((b) => ({
           view: b,
@@ -267,7 +269,7 @@ export default function Briefings({
             functions={functions}
             actor={actor}
             incidentId={incidentId}
-            reports={reports}
+            reports={withConflictedRetractions(reports, (id) => reportVersions.get(id))}
             onEdit={editBriefing}
             onRetract={retractBriefing}
             onSaveReport={saveReport}

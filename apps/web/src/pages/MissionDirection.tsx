@@ -20,6 +20,7 @@ import {
   type MissionPayloadShape,
 } from '../hooks/useMissionDirection.js';
 import { EntityActions } from '../components/EntityActions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
 export interface MissionDirectionProps {
@@ -52,12 +53,14 @@ export default function MissionDirection({
         authorId={authorId}
         canWrite={canWriteMission}
         canAcknowledge={canAcknowledge}
+        actor={actor}
       />
       <DirectionSection
         store={store}
         incidentId={incidentId}
         authorId={authorId}
         canWrite={canWriteDirection}
+        actor={actor}
       />
     </div>
   );
@@ -71,12 +74,14 @@ function MissionSection({
   authorId,
   canWrite,
   canAcknowledge,
+  actor,
 }: {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
   canWrite: boolean;
   canAcknowledge: boolean;
+  actor: Actor | null;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -152,7 +157,7 @@ function MissionSection({
             <EntityActions
               entity={mission}
               fieldLabels={fieldLabels}
-              canWrite={canWrite}
+              {...resolvePermissions(actor, mission)}
               store={store}
               actorUserId={authorId}
             />
@@ -296,11 +301,13 @@ function DirectionSection({
   incidentId,
   authorId,
   canWrite,
+  actor,
 }: {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
   canWrite: boolean;
+  actor: Actor | null;
 }) {
   const { t } = useTranslation();
   const { direction, loading, error, saveDirection, refresh } = useDirection(
@@ -366,7 +373,7 @@ function DirectionSection({
             <EntityActions
               entity={direction}
               fieldLabels={fieldLabels}
-              canWrite={canWrite}
+              {...resolvePermissions(actor, direction)}
               store={store}
               actorUserId={authorId}
             />

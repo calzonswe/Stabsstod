@@ -31,7 +31,8 @@ import { useActors, type ActorDraft, type ActorView } from '../hooks/useActors.j
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const ACTOR_TYPES = ['actor'] as const;
 
@@ -115,13 +116,14 @@ export default function Actors({
 
   const live = useMemo(
     () =>
-      actors
+      // B9: a retraction in conflict stays visible (badge reachable).
+      withConflictedRetractions(actors, (id) => versions.get(id))
         .filter((a) => !a.retracted && a.current)
         .map((a) => ({
           view: a,
           payload: a.current!.payload as ActorPayload,
         })),
-    [actors],
+    [actors, versions],
   );
 
   const nameOf = (entityId: string): string =>
@@ -233,7 +235,7 @@ export default function Actors({
                   <EntityActions
                     entity={v}
                     fieldLabels={fieldLabels}
-                    canWrite={canWriteEntity(actor, v)}
+                    {...resolvePermissions(actor, v)}
                     store={store}
                     actorUserId={authorId}
                   />

@@ -1,40 +1,53 @@
 // Client-side permission check for resolving a conflict (B9).
 //
-// Resolving writes a new version of the entity, so it is a 'write' under
-// can() — checked against the entity's current version (functionId, and the
-// task status / decision mandate that some type gates look at). The server
-// re-checks every record, so this only hides buttons that would be rejected.
+// Resolving writes a new record carrying the CHOSEN version: its functionId,
+// its payload (task status, decision mandate — both stored in the payload)
+// and its kind. So permission is decided per version, against the record
+// that would be written, with the same shared helper the server uses on push
+// (canPushRecord). A retraction may only be kept by the entity's original
+// author or chief/deputy. This way the UI never offers a resolve that the
+// server would reject (which would leave this device "resolved" and every
+// other device still in conflict).
 
-import { can, type Actor, type EntityType } from '@stabsstod/shared';
+import { canPushRecord, type Actor, type CanContext, type RecordEnvelope } from '@stabsstod/shared';
 import type { MaterializedEntity } from './localStore.js';
 
-export function canWriteEntity(
+/** May `actor` keep version `head` of `entity` (i.e. push the resolving record)? */
+export function canResolveTo(
   actor: Actor | null | undefined,
   entity: MaterializedEntity,
-  context: { incidentStatus?: string } = {},
+  head: RecordEnvelope,
+  context: CanContext = {},
 ): boolean {
-  const rec = entity.current ?? entity.heads[0];
-  if (!actor || !rec) return false;
-  const payload = (rec.payload ?? {}) as { status?: unknown };
-  // The decision mandate is not stored in the payload; like Decisions.tsx it
-  // follows from the actor's role.
-  const mandate =
-    actor.role === 'decision_maker'
-      ? ('decision_maker' as const)
-      : actor.role === 'chief_of_staff'
-        ? ('delegated_chief' as const)
-        : undefined;
-  return can(
+  if (!actor) return false;
+  // Original author = author of the entity's first put (the server uses the
+  // first put by server order; history is ordered by HLC — the same record
+  // in practice, since the first put precedes every other version).
+  const firstPut = entity.history.find((r) => r.kind === 'put') ?? null;
+  return canPushRecord(
     actor,
-    'write',
     {
-      entityType: rec.entityType as EntityType,
-      incidentId: rec.incidentId,
-      functionId: rec.functionId,
-      authorId: rec.authorId,
-      status: typeof payload.status === 'string' ? payload.status : undefined,
-      mandate,
+      entityType: head.entityType,
+      incidentId: head.incidentId,
+      functionId: head.functionId,
+      authorId: actor.userId,
+      kind: head.kind,
+      payload: head.payload,
     },
+    firstPut?.authorId ?? null,
     context,
   );
+}
+
+/**
+ * Props for EntityActions: `canResolveWith` gates each version's "keep"
+ * button; `canWrite` is true when at least one version may be kept.
+ */
+export function resolvePermissions(
+  actor: Actor | null | undefined,
+  entity: MaterializedEntity,
+  context: CanContext = {},
+): { canWrite: boolean; canResolveWith: (head: RecordEnvelope) => boolean } {
+  const canResolveWith = (head: RecordEnvelope) => canResolveTo(actor, entity, head, context);
+  return { canWrite: entity.heads.some(canResolveWith), canResolveWith };
 }

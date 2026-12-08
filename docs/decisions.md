@@ -51,3 +51,15 @@ with `docker run` on the already-present api image, so the api need not be runni
 
 **Rejected:** keeping `/bin/sh` scripts (no `pipefail`); a dedicated drill compose file
 (duplicates config, would drift from the e2e one).
+
+## 2026-12-08 — Conflict resolution on every entity (B9)
+
+**Chosen:** one shared `EntityActions` (badge + "Versioner" dialog). Resolving = keep one
+whole version: ONE new record whose parents are all current heads (a retraction stays a
+retraction). Which versions a user may keep is decided per version with
+`canPushRecord` from `@stabsstod/shared` — the same function the server uses on push —
+so the UI never offers a resolve the server would reject. Saving an edit while an entity
+is in conflict also collapses all heads into the saved content (same as before B9).
+
+**Rejected:** field-by-field merge UI (more complex, little v1 value); checking permission
+against the current version only (offered resolves the server rejects → devices diverge).

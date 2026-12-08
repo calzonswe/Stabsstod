@@ -25,6 +25,7 @@ import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { EntityActions } from '../components/EntityActions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 const EVALUATION_TYPES = ['evaluation'] as const;
 
@@ -220,7 +221,7 @@ export function Evaluation({
             <EntityActions
               entity={evalEntity}
               fieldLabels={fieldLabels}
-              canWrite={canWrite}
+              {...resolvePermissions(actor, evalEntity)}
               store={store}
               actorUserId={authorId}
             />

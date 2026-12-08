@@ -27,6 +27,11 @@ export interface ConflictBannerProps {
   fieldLabels?: Record<string, string>;
   /** False hides the resolve buttons (read-only viewers). Default true. */
   canWrite?: boolean;
+  /**
+   * Per-version gate: only versions the user may keep (the server would
+   * accept the resolving record) get a button. Default: all.
+   */
+  canResolveWith?: (head: RecordEnvelope) => boolean;
 }
 
 export function ConflictBanner({
@@ -35,6 +40,7 @@ export function ConflictBanner({
   onMerge,
   fieldLabels = {},
   canWrite = true,
+  canResolveWith,
 }: ConflictBannerProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -129,7 +135,7 @@ export function ConflictBanner({
                   </dl>
                 )}
               </div>
-              {canWrite && (
+              {canWrite && (canResolveWith ? canResolveWith(head) : true) && (
                 <button
                   onClick={() => void handleMerge(head)}
                   disabled={merging !== null}

@@ -27,7 +27,8 @@ import type { LocalStore } from '../localStore.js';
 import { useTasks, type TaskDraft, type TaskView } from '../hooks/useTasks.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface TasksProps {
   store: LocalStore | null;
@@ -86,14 +87,18 @@ export default function Tasks({
     <EntityActions
       entity={view}
       fieldLabels={fieldLabels}
-      canWrite={canWriteEntity(actor, view)}
+      {...resolvePermissions(actor, view)}
       store={store}
       actorUserId={authorId}
     />
   );
 
   const activeTasks = useMemo(
-    () => tasks.filter((v) => !v.retracted && v.current),
+    () =>
+      // B9: a retracted task whose retraction is in conflict stays visible.
+      withConflictedRetractions(tasks, (id) => tasks.find((x) => x.entityId === id)).filter(
+        (v) => !v.retracted && v.current,
+      ),
     [tasks],
   );
 

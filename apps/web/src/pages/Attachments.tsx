@@ -18,7 +18,8 @@ import { useAttachments, type AttachmentView } from '../hooks/useAttachments.js'
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const ATTACHMENT_TYPES = ['attachment'] as const;
 
@@ -94,8 +95,12 @@ export default function Attachments({
     : false;
 
   const live = useMemo(
-    () => attachments.filter((a) => !a.retracted),
-    [attachments],
+    () =>
+      // B9: a retraction in conflict stays visible (badge reachable).
+      withConflictedRetractions(attachments, (id) => versions.get(id)).filter(
+        (a) => !a.retracted,
+      ),
+    [attachments, versions],
   );
 
   const canRetract = (view: AttachmentView): boolean =>
@@ -295,7 +300,7 @@ export default function Attachments({
                           <EntityActions
                             entity={v}
                             fieldLabels={fieldLabels}
-                            canWrite={canWriteEntity(actor, v)}
+                            {...resolvePermissions(actor, v)}
                             store={store}
                             actorUserId={authorId}
                           />

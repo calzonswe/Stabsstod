@@ -24,7 +24,7 @@ import {
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 export interface SituationEditorProps {
   store: LocalStore | null;
@@ -169,7 +169,7 @@ export default function SituationEditor({
             <EntityActions
               entity={snapshot}
               fieldLabels={fieldLabels}
-              canWrite={canWriteEntity(actor, snapshot)}
+              {...resolvePermissions(actor, snapshot)}
               store={store}
               actorUserId={authorId}
             />

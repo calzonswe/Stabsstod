@@ -149,4 +149,24 @@ describe('EntityActions', () => {
     expect(screen.queryByRole('button', { name: 'Nuvarande version' })).not.toBeInTheDocument();
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
   });
+
+  it('canResolveWith shows a keep button only on versions the user may keep', () => {
+    const store = new LocalStore({ userId: 'u-ea-2' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <EntityActions
+          entity={conflicted}
+          fieldLabels={labels}
+          canWrite={true}
+          canResolveWith={(h) => h.id === headA.id}
+          store={store}
+          actorUserId="me"
+        />
+      </I18nextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Konflikt' }));
+    expect(screen.getAllByRole('button', { name: 'Använd denna version' })).toHaveLength(1);
+    // headB (current) may not be kept → no button for it.
+    expect(screen.queryByRole('button', { name: 'Nuvarande version' })).not.toBeInTheDocument();
+  });
 });

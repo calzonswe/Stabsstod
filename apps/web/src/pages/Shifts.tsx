@@ -40,7 +40,8 @@ import {
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const VERSIONED_TYPES = ['shift', 'handover_note'] as const;
 
@@ -142,7 +143,7 @@ export default function Shifts({
       <EntityActions
         entity={v}
         fieldLabels={kind === 'shift' ? shiftLabels : noteLabels}
-        canWrite={canWriteEntity(actor, v)}
+        {...resolvePermissions(actor, v)}
         store={store}
         actorUserId={authorId}
       />
@@ -170,13 +171,14 @@ export default function Shifts({
 
   const liveShifts = useMemo(
     () =>
-      shifts
+      // B9: a retraction in conflict stays visible (badge reachable).
+      withConflictedRetractions(shifts, (id) => versions.get(id))
         .filter((s) => !s.retracted && s.current)
         .map((s) => ({
           view: s,
           payload: s.current!.payload as ShiftPayload,
         })),
-    [shifts],
+    [shifts, versions],
   );
 
   const shiftInfos = useMemo(
@@ -351,7 +353,7 @@ export default function Shifts({
               {},
             )
           : false;
-        const fnNotes = notes
+        const fnNotes = withConflictedRetractions(notes, (id) => versions.get(id))
           .filter(
             (n) => !n.retracted && n.current && n.functionId === fn.id,
           )

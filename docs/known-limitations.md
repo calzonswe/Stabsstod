@@ -47,8 +47,19 @@ These are known issues accepted into v1:
   `Stockholms län` / `lan` fixture inconsistency.
 - **API tests pollute runtime DB**: API tests run against a real test
   Postgres and can leave fixture data behind.
-- **M18**: diff labels not shown in all conflict views.
-- **M19**: conflict badge is plain (no per-field detail).
+- **M18/M19**: fixed in B9 (per-field, labelled diff in every conflict and
+  history view).
+- **Retracted entities hidden (B9 follow-up, D5)**: most modules hide
+  retracted entities instead of showing them struck through with the reason
+  (plan.md §5.2). Since B9 a retraction that is *in conflict* stays visible so
+  the conflict can be resolved; plain retractions are still hidden.
+- **Closed incident (B9 follow-up)**: pages do not pass the incident status to
+  the permission check, so edit/resolve buttons can appear on a closed
+  incident; the server rejects those writes (shown as rejected in the sync
+  badge).
+- **Closure plan / evaluation from before B9**: versions saved before B9 have
+  no parents and show "Konflikt" until someone resolves or saves once more
+  (a save collapses them).
 - **M20**: acknowledge action lacks a dedicated UI flow in some paths.
 
 None of these block the v1 release criteria; they are tracked here so the

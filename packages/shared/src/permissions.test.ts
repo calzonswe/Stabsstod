@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { can, type Actor, type RecordLike } from './permissions.js';
+import { can, canPushRecord, recordLikeFromEnvelope, type Actor, type RecordLike } from './permissions.js';
 import { EntityType } from './record.js';
 
 // ---------------------------------------------------------------------------
@@ -322,5 +322,62 @@ describe('can() permission matrix (plan.md §7)', () => {
         can(ownFnActor('function_lead'), 'write', record({ entityType: EntityType.direction, functionId: null }), {}),
       ).toBe(false);
     });
+  });
+});
+
+describe('canPushRecord (shared server/client push decision)', () => {
+  const who = (role: Actor['role'], functionIds: string[] = ['fn-1'], userId = 'u-1'): Actor => ({
+    userId,
+    incidentId: 'inc',
+    role,
+    functionIds,
+  });
+  const rec = (over: Partial<Parameters<typeof canPushRecord>[1]>) => ({
+    entityType: 'fact_item',
+    incidentId: 'inc',
+    functionId: 'fn-1',
+    authorId: 'u-1',
+    kind: 'put' as const,
+    payload: {},
+    ...over,
+  });
+
+  it('reads status and mandate from the payload', () => {
+    expect(
+      recordLikeFromEnvelope(rec({ payload: { status: 'todo', mandate: 'decision_maker' } })),
+    ).toMatchObject({ status: 'todo', mandate: 'decision_maker' });
+  });
+
+  it('decision: chief only with a delegated_chief mandate in the record', () => {
+    const d = (mandate: string) => rec({ entityType: 'decision', functionId: null, payload: { mandate } });
+    expect(canPushRecord(who('chief_of_staff'), d('decision_maker'), 'x', {})).toBe(false);
+    expect(canPushRecord(who('chief_of_staff'), d('delegated_chief'), 'x', {})).toBe(true);
+  });
+
+  it('task: staff member only for a proposed version', () => {
+    const t = (status: string) => rec({ entityType: 'task', payload: { status } });
+    expect(canPushRecord(who('staff_member'), t('todo'), 'x', {})).toBe(false);
+    expect(canPushRecord(who('staff_member'), t('proposed'), 'x', {})).toBe(true);
+  });
+
+  it('a version of another function is not writable', () => {
+    expect(canPushRecord(who('staff_member'), rec({ functionId: 'fn-2' }), 'x', {})).toBe(false);
+  });
+
+  it('retract: original author or chief/deputy only; unknown entity rejected', () => {
+    const r = rec({ kind: 'retract', payload: { reason: 'fel' } });
+    expect(canPushRecord(who('staff_member'), r, 'someone-else', {})).toBe(false);
+    expect(canPushRecord(who('staff_member'), r, 'u-1', {})).toBe(true);
+    expect(canPushRecord(who('deputy_chief'), r, 'someone-else', {})).toBe(true);
+    expect(canPushRecord(who('staff_member'), r, null, {})).toBe(false);
+  });
+
+  it('closed incident: nothing but evaluation', () => {
+    expect(canPushRecord(who('chief_of_staff'), rec({}), 'x', { incidentStatus: 'closed' })).toBe(false);
+    expect(
+      canPushRecord(who('chief_of_staff'), rec({ entityType: 'evaluation', functionId: null }), 'x', {
+        incidentStatus: 'closed',
+      }),
+    ).toBe(true);
   });
 });

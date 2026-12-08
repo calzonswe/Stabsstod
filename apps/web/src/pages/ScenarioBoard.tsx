@@ -24,7 +24,8 @@ import { useTasks } from '../hooks/useTasks.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface ScenarioBoardProps {
   store: LocalStore | null;
@@ -89,7 +90,14 @@ export default function ScenarioBoard({
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
 
-  const active = useMemo(() => scenarios.filter((s) => !s.retracted), [scenarios]);
+  // B9: a retracted scenario whose retraction is in conflict stays visible.
+  const active = useMemo(
+    () =>
+      withConflictedRetractions(scenarios, (id) =>
+        scenarios.find((x) => x.entityId === id),
+      ).filter((s) => !s.retracted),
+    [scenarios],
+  );
   const groups = useMemo(
     () =>
       groupScenarios(
@@ -226,7 +234,7 @@ export default function ScenarioBoard({
                                 <EntityActions
                                   entity={view}
                                   fieldLabels={fieldLabels}
-                                  canWrite={canWriteEntity(actor, view)}
+                                  {...resolvePermissions(actor, view)}
                                   store={store}
                                   actorUserId={authorId}
                                 />

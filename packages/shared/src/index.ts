@@ -86,8 +86,8 @@ export {
 export { getEntitySchema, validateEntityPayload } from './entityRegistry.js';
 export type { ScenarioGroup, ScenarioGroupItem } from './scenarios.js';
 export { groupScenarios, HORIZON_ORDER, LIKELIHOOD_ORDER } from './scenarios.js';
-export type { Actor, IncidentRole, Action, RecordLike, CanContext } from './permissions.js';
-export { can } from './permissions.js';
+export type { Actor, IncidentRole, Action, RecordLike, CanContext, PushableRecord } from './permissions.js';
+export { can, canPushRecord, recordLikeFromEnvelope } from './permissions.js';
 export type {
   MissionWidget,
   DirectionWidget,

@@ -19,6 +19,7 @@ import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { EntityActions } from '../components/EntityActions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 const CLOSURE_TYPES = ['closure_plan'] as const;
 
@@ -224,7 +225,7 @@ export function ClosurePlan({
             <EntityActions
               entity={planEntity}
               fieldLabels={fieldLabels}
-              canWrite={canWrite}
+              {...resolvePermissions(actor, planEntity)}
               store={store}
               actorUserId={authorId}
             />

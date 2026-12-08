@@ -154,3 +154,58 @@ export function can(
   }
   return canWrite(actor, r);
 }
+
+// ---------------------------------------------------------------------------
+// Push decision shared by server and client (B9 fix round 1).
+//
+// The server checks every pushed record with exactly this logic (after the
+// authorship check: authorId must be the signed-in user). The client uses it
+// to offer only actions the server will accept — e.g. which version of a
+// conflict the user may keep — so client and server cannot drift apart.
+// ---------------------------------------------------------------------------
+
+export interface PushableRecord {
+  entityType: string;
+  incidentId: string;
+  functionId: string | null;
+  authorId: string;
+  kind: 'put' | 'retract';
+  payload: unknown;
+}
+
+/** The fields of a record that can() looks at (status/mandate come from the payload). */
+export function recordLikeFromEnvelope(r: Omit<PushableRecord, 'kind'>): RecordLike {
+  const payload = (r.payload ?? undefined) as
+    | { status?: string; mandate?: 'decision_maker' | 'delegated_chief' }
+    | undefined;
+  return {
+    entityType: r.entityType as EntityType,
+    incidentId: r.incidentId,
+    functionId: r.functionId,
+    authorId: r.authorId,
+    status: payload?.status,
+    mandate: payload?.mandate,
+  };
+}
+
+/**
+ * Would the server accept this record from this actor?
+ * - retract: only the entity's original author (author of its first put) or
+ *   chief/deputy; `originalAuthorId` null (entity unknown) → rejected.
+ * - every record: can(actor, 'write', record) — functionId, task status and
+ *   decision mandate as carried by the record itself; closed incidents are
+ *   read-only except evaluation.
+ */
+export function canPushRecord(
+  actor: Actor,
+  record: PushableRecord,
+  originalAuthorId: string | null,
+  context: CanContext,
+): boolean {
+  const rl = recordLikeFromEnvelope(record);
+  if (record.kind === 'retract') {
+    if (originalAuthorId === null) return false;
+    if (!can(actor, 'retract', { ...rl, authorId: originalAuthorId }, context)) return false;
+  }
+  return can(actor, 'write', rl, context);
+}

@@ -24,7 +24,8 @@ import {
 } from '../hooks/useDecisions.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface DecisionsProps {
   store: LocalStore | null;
@@ -86,7 +87,7 @@ export default function Decisions({
     <EntityActions
       entity={entry}
       fieldLabels={kind === 'request' ? requestLabels : decisionLabels}
-      canWrite={canWriteEntity(actor, entry)}
+      {...resolvePermissions(actor, entry)}
       store={store}
       actorUserId={authorId}
     />
@@ -112,7 +113,10 @@ export default function Decisions({
     return <div className="text-center py-10">{t('decisions.loading')}</div>;
   }
 
-  const visible = requests.filter((r) => {
+  // B9: a retracted request whose retraction is in conflict stays visible.
+  const visible = withConflictedRetractions(requests, (id) =>
+    requests.find((x) => x.entityId === id),
+  ).filter((r) => {
     if (r.retracted) return false;
     const status = (r.current?.payload as DecisionRequestDraft | undefined)?.status;
     return filter === 'all' || status === filter;

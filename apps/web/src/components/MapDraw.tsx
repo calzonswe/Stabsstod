@@ -27,7 +27,8 @@ import { useMapFeatures } from '../hooks/useMapFeatures.js';
 import type { LocalStore } from '../localStore.js';
 import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
+import { withConflictedRetractions } from '../conflictVisibility.js';
 import { Dialog } from './Dialog.js';
 import { EntityActions } from './EntityActions.js';
 import { ErrorNotice } from './ErrorNotice.js';
@@ -117,6 +118,12 @@ export default function MapDraw(props: MapDrawProps) {
   // B9: heads/history for the feature popup's conflict badge + versions.
   // Resolving keeps one whole version (geometry included) — no field merge.
   const versions = useEntityVersions(store, incidentId, MAP_FEATURE_TYPES);
+  // Retracted features are not drawn — unless the retraction is in conflict
+  // (B9): then the newest put version is shown so the conflict is reachable.
+  const shownFeatures = useMemo(
+    () => withConflictedRetractions(features, (id) => versions.get(id)),
+    [features, versions],
+  );
   const fieldLabels = useMemo(
     () => ({
       label: t('map.label'),
@@ -187,7 +194,7 @@ export default function MapDraw(props: MapDrawProps) {
     td.start();
 
     // Load existing features from the local store into terra-draw.
-    const tfFeatures = features
+    const tfFeatures = shownFeatures
       .filter((fv) => fv.current)
       .map((fv) => payloadToFeature(fv.entityId, fv.current!.payload as MapFeaturePayload));
     adapter.setFeatures(tfFeatures);
@@ -211,11 +218,11 @@ export default function MapDraw(props: MapDrawProps) {
 
   useEffect(() => {
     if (!map || !adapterRef.current) return;
-    const tfFeatures = features
+    const tfFeatures = shownFeatures
       .filter((fv) => fv.current && visibleLayers.has((fv.current!.payload as MapFeaturePayload).layer))
       .map((fv) => payloadToFeature(fv.entityId, fv.current!.payload as MapFeaturePayload));
     adapterRef.current.setFeatures(tfFeatures);
-  }, [map, features, visibleLayers]);
+  }, [map, shownFeatures, visibleLayers]);
 
   // ------------------------------------------------------------------
   // Point mode: a click on the map sets the new feature's geometry (M39).
@@ -314,10 +321,10 @@ export default function MapDraw(props: MapDrawProps) {
   // Features on visible layers (list + map render share this filter).
   const visibleFeatures = useMemo(
     () =>
-      features.filter(
+      shownFeatures.filter(
         (fv) => fv.current && visibleLayers.has((fv.current.payload as MapFeaturePayload).layer),
       ),
-    [features, visibleLayers],
+    [shownFeatures, visibleLayers],
   );
 
   // ------------------------------------------------------------------
@@ -366,7 +373,7 @@ export default function MapDraw(props: MapDrawProps) {
                 <EntityActions
                   entity={editingEntity}
                   fieldLabels={fieldLabels}
-                  canWrite={canWriteEntity(actor, editingEntity)}
+                  {...resolvePermissions(actor, editingEntity)}
                   store={store}
                   actorUserId={authorId}
                   onResolved={() => setEditingEntityId(null)}

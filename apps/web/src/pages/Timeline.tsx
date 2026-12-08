@@ -25,7 +25,7 @@ import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
-import { canWriteEntity } from '../entityPermissions.js';
+import { resolvePermissions } from '../entityPermissions.js';
 
 export interface TimelineProps {
   store: LocalStore | null;
@@ -159,7 +159,7 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
                   <EntityActions
                     entity={v}
                     fieldLabels={fieldLabels}
-                    canWrite={canWriteEntity(actor, v)}
+                    {...resolvePermissions(actor, v)}
                     store={store}
                     actorUserId={authorId}
                   />

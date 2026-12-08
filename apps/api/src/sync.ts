@@ -14,11 +14,11 @@ import { Pool } from 'pg';
 import { z } from 'zod';
 import {
   can,
+  canPushRecord,
+  recordLikeFromEnvelope,
   type EntityType,
   type Actor,
   type Action,
-  type RecordLike,
-  type RecordEnvelope,
   RecordEnvelopeSchema,
   validateEntityPayload,
 } from '@stabsstod/shared';
@@ -135,16 +135,8 @@ async function getIncidentActor(
   };
 }
 
-function recordLikeFromEnvelope(r: RecordEnvelope): RecordLike {
-  return {
-    entityType: r.entityType as unknown as EntityType,
-    incidentId: r.incidentId,
-    functionId: r.functionId,
-    authorId: r.authorId,
-    status: (r.payload as { status?: string } | undefined)?.status,
-    mandate: (r.payload as { mandate?: 'decision_maker' | 'delegated_chief' } | undefined)?.mandate,
-  };
-}
+// recordLikeFromEnvelope and canPushRecord come from @stabsstod/shared: the
+// client uses the same helpers to offer only writes this server accepts (B9).
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -236,6 +228,7 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       }
 
       // Retract: only the original author or chief/deputy may retract.
+      let originalAuthor: string | null = null;
       if (record.kind === 'retract') {
         const orig = await pool.query(
           `SELECT author_id, entity_type FROM records
@@ -254,7 +247,7 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
           });
           continue;
         }
-        const originalAuthor: string = orig.rows[0].author_id;
+        originalAuthor = orig.rows[0].author_id as string;
         const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
         if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
           results.push({
@@ -267,8 +260,8 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
       // Permission check via can(). A closed incident is read-only except
       // for evaluation records (M36).
-      const rl = recordLikeFromEnvelope(record);
-      if (!(await canWrite(actor, rl, incidentStatus))) {
+      // Same decision the client makes (shared canPushRecord).
+      if (!canPushRecord(actor, record, originalAuthor, { incidentStatus })) {
         results.push({
           status: 'rejected',
           reason: `forbidden: cannot write ${record.entityType}`,
@@ -438,19 +431,6 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
     reply.raw.flushHeaders();
   });
-}
-
-// ---------------------------------------------------------------------------
-// Permission helper
-// ---------------------------------------------------------------------------
-
-async function canWrite(
-  actor: Actor,
-  rl: RecordLike,
-  incidentStatus?: string,
-): Promise<boolean> {
-  if (actor.incidentId !== rl.incidentId) return false;
-  return can(actor, 'write' as Action, rl, { incidentStatus });
 }
 
 export type { PushResult };

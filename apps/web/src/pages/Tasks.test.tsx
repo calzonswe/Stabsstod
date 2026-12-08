@@ -260,4 +260,40 @@ describe('Tasks (M22)', () => {
     expect(screen.getAllByText('Prioritet').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
+
+  it('a retract-vs-edit conflict stays visible with the badge (B9 fix round 1)', async () => {
+    const store = new LocalStore({ userId: 'user-m22-b9-retract' });
+    const entityId = 'task-b9-retract';
+    const base = await seedTask(store, entityId, taskPayload);
+    // Device A edits, device B retracts — both on top of the same version;
+    // the retraction is written last, so it is the current head.
+    const write = async (kind: 'put' | 'retract', payload: unknown, deviceId: string) => {
+      const { record, state } = newRecord({
+        entityId,
+        entityType: 'task',
+        incidentId: INCIDENT,
+        parentIds: [base.id],
+        functionId: 'fn-1',
+        authorId: 'user-lead',
+        deviceId,
+        schemaVersion: 1,
+        payload,
+        createdAtClient: new Date().toISOString(),
+        kind,
+        state: loadHlcState(),
+      });
+      saveHlcState(state, getDeviceId());
+      await store.ingestRemoteRecords([record]);
+    };
+    await write('put', { ...taskPayload, title: 'Beställ fler vattenprover' }, 'dev-a');
+    await write('retract', { reason: 'Dubblett' }, 'dev-b');
+
+    component(actorFor('chief_of_staff'), store);
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    // Displayed with the edited (put) version.
+    expect(screen.getAllByText(/Beställ fler vattenprover/).length).toBeGreaterThan(0);
+    fireEvent.click(badge);
+    // Both choices offered to the chief: keep the edit or keep the retraction.
+    expect(screen.getByText(/Återkallad/)).toBeInTheDocument();
+  });
 });
