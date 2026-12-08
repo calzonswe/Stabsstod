@@ -162,6 +162,14 @@ type PushResult =
 // ---------------------------------------------------------------------------
 
 export function registerSync(app: FastifyInstance, pool: Pool) {
+  // On shutdown, end every open SSE stream, otherwise app.close() waits for
+  // them forever (they never finish on their own).
+  app.addHook('onClose', async () => {
+    for (const clients of clientsByIncident.values()) {
+      for (const client of [...clients]) client.res.end();
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // POST /api/sync/push
   // ---------------------------------------------------------------------------

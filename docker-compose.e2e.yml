@@ -13,6 +13,7 @@ services:
       interval: 2s
       retries: 30
   api:
+    init: true
     image: stabsstod/api:latest
     environment:
       DATABASE_URL: postgres://postgres:e2e-db-password@db:5432/stabsstod_e2e

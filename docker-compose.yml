@@ -14,6 +14,7 @@ services:
       retries: 5
 
   api:
+    init: true
     # Explicit tag so the image can be moved to an air-gapped machine with
     # `docker save stabsstod/api:latest` / `docker load` (README, M38).
     image: stabsstod/api:latest

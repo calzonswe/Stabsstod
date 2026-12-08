@@ -3,13 +3,17 @@ FROM node:22-alpine AS build
 WORKDIR /app
 ENV PNPM_HOME=/root/.local/share/pnpm
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+RUN corepack enable && corepack prepare pnpm@12.18.0 --activate
+# Manifests first so the dependency layer is cached across source changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json drizzle.config.ts ./
+COPY packages/shared/package.json ./packages/shared/package.json
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/api/package.json ./apps/api/package.json
+RUN pnpm install --frozen-lockfile
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
 COPY apps/api ./apps/api
 COPY drizzle ./drizzle
-RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @stabsstod/web build \
  && pnpm --filter @stabsstod/api build \
  && pnpm --filter @stabsstod/api deploy --prod /out
@@ -35,4 +39,4 @@ RUN mkdir -p /data/attachments /app/data/maps && chown node:node /data/attachmen
 USER node
 EXPOSE 3000
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["sh", "-c", "node dist/migrate.js && node dist/index.js"]
+CMD ["serve"]

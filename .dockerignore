@@ -5,7 +5,9 @@ data/
 node_modules/
 **/node_modules/
 e2e/
-.env
+**/.env
+**/.env.*
+!**/.env.example
 *.md
 **/dist
 **/.vite

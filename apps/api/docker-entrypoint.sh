@@ -12,4 +12,10 @@ if ! mkdir -p "$DIR" 2>/dev/null || ! [ -w "$DIR" ]; then
   echo "  docker compose run --rm --no-deps --user root --entrypoint chown api -R node:node $DIR" >&2
   exit 1
 fi
+# Run migrations first, then replace this shell with the server so node
+# receives SIGTERM directly (graceful stop).
+if [ "$1" = "serve" ]; then
+  node dist/migrate.js
+  exec node dist/index.js
+fi
 exec "$@"

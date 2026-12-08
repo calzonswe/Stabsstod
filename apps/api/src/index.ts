@@ -38,3 +38,29 @@ const start = async () => {
 };
 
 void start();
+
+// Graceful stop (docker stop sends SIGTERM): close the listener and SSE
+// streams, then the database pool, and exit 0. A second signal or a hang of
+// more than 8 s forces exit so the container never waits for SIGKILL.
+let stopping = false;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`received ${signal}, shutting down`);
+  const force = setTimeout(() => {
+    console.error('shutdown timed out, forcing exit');
+    process.exit(1);
+  }, 8000);
+  force.unref();
+  try {
+    await app.close();
+    await pool.end();
+    console.log('shutdown complete');
+    process.exit(0);
+  } catch (err) {
+    console.error('error during shutdown', err);
+    process.exit(1);
+  }
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
