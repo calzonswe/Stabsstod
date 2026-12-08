@@ -99,6 +99,32 @@ describe('Logbook (offline-first write path)', () => {
     ).toBe('Brand i lager 3');
   });
 
+  it("tags a new entry with the author's own function (staff may only write there)", async () => {
+    const store = makeLocalStore('user-fn-1');
+    const staff: Actor = {
+      userId: 'user-2',
+      incidentId: INCIDENT,
+      role: 'staff_member',
+      functionIds: ['fn-genomforande'],
+    };
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-2" actor={staff} />
+      </I18nextProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getAllByText('Ny loggpost').length).toBeGreaterThan(0);
+    });
+    fireEvent.click(screen.getAllByText('Ny loggpost')[0]);
+    fireEvent.change(container.querySelector('textarea')!, { target: { value: 'Funktionslogg' } });
+    fireEvent.click(screen.getAllByText('Spara')[0]);
+    await waitFor(() => {
+      expect(screen.getAllByText('Funktionslogg').length).toBeGreaterThan(0);
+    });
+    const pending = await store.getPendingOutbox();
+    expect(pending[0].record.functionId).toBe('fn-genomforande');
+  });
+
   it('retracted entry is shown struck through', async () => {
     const store = makeLocalStore('user-m16-2');
     const state = loadHlcState();

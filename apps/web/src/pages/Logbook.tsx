@@ -28,7 +28,7 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
   const { t } = useTranslation();
   const tz = useDisplayTimeZone();
   const { entries, loading, error, createEntry, retractEntry, refresh } =
-    useLogbook(store, incidentId, authorId);
+    useLogbook(store, incidentId, authorId, actor?.functionIds[0] ?? null);
   const fieldLabels = useMemo(
     () => ({
       text: t('logbook.form.text'),

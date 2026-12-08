@@ -48,6 +48,8 @@ export function useLogbook(
   store: LocalStore | null,
   incidentId: string,
   authorId: string,
+  /** The author's own function: staff may only write records in their function. */
+  functionId: string | null = null,
 ): UseLogbookResult {
   const [entries, setEntries] = useState<LogEntryView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,7 +118,7 @@ export function useLogbook(
           entityType: 'log_entry',
           incidentId,
           parentIds: [],
-          functionId: null,
+          functionId,
           authorId,
           deviceId,
           schemaVersion: 1,
@@ -132,7 +134,7 @@ export function useLogbook(
         setError(err instanceof Error ? err.message : 'failed to create log entry');
       }
     },
-    [store, incidentId, authorId, deviceId, refresh],
+    [store, incidentId, authorId, functionId, deviceId, refresh],
   );
 
   const retractEntry = useCallback(

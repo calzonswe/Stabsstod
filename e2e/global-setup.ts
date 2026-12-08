@@ -8,6 +8,8 @@
 // Credentials for tests:
 //   admin       E2E_ADMIN_PASSWORD (env)
 //   e2e-chief   E2E_CHIEF_PASSWORD (env), usable immediately
+//   e2e-staff2  known password, usable immediately (username/password in
+//               e2e/.auth/credentials.json); used by two-users.test.ts
 //   e2e-staff   temporary password with must-change-password ON (written to
 //               e2e/.auth/credentials.json, git-ignored)
 
@@ -95,9 +97,27 @@ export default async function globalSetup(): Promise<void> {
     200,
   );
 
+  // e2e-staff2: usable staff user for tests that must not touch e2e-staff
+  // (reserved for the first-login test, which changes its password).
+  const staff2Password = 'Staff2-e2e-password-2026';
+  await admin.must('POST', '/api/admin/users', {
+    username: 'e2e-staff2',
+    password: staff2Password,
+    displayName: 'E2E Staff2',
+  }, 201);
+
   mkdirSync(join(here, '.auth'), { recursive: true });
   writeFileSync(
     join(here, '.auth', 'credentials.json'),
-    JSON.stringify({ staffUsername: 'e2e-staff', staffTempPassword: reset.tempPassword }, null, 2),
+    JSON.stringify(
+      {
+        staffUsername: 'e2e-staff',
+        staffTempPassword: reset.tempPassword,
+        staff2Username: 'e2e-staff2',
+        staff2Password,
+      },
+      null,
+      2,
+    ),
   );
 }
