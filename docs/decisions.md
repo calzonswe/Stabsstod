@@ -222,3 +222,38 @@ new dependency (`@fastify/multipart` is not installed) and make streaming easy.
 **Rejected:** `@fastify/multipart` (new dependency; earlier trouble with test injection);
 fixing the hand-written multipart parser on Buffers (more code, still buffers the whole
 file in memory); returning 403 vs 404 for downloads (would reveal which files exist).
+
+## B12 fix round 1 — Attachment follow-ups
+
+**Accepted: retracted attachments stay downloadable.** The record log is append-only and
+the incident is an archive: a retraction hides the attachment in the UI but does not
+revoke access to its bytes for members. Rejected: checking that the latest record per
+entity is a put (would make the archive export and history inconsistent with the
+download route).
+
+**Accepted: files are shared by content across incidents.** Bytes are stored once per
+sha256. A writer in incident Y who already knows the sha256 of a file in incident X can
+push an attachment record with that hash in Y and then download the bytes (and learn that
+the file exists). Knowing the hash already requires access to the file or its metadata
+(former member, device, export). Rejected for v1: a `(hash, incident_id)` table filled at
+upload time and required on download (a data-model change and migration).
+
+**Upload limit.** The admin setting `maxUploadMB` decides the limit, but never above
+`MAX_UPLOAD_MB` from `.env` (the hard ceiling, which should match the reverse proxy's
+body limit). `GET /api/settings` reports the effective value as `uploadLimitMB`. The web
+client checks it before an attachment is created, so a record whose bytes can never
+arrive is not synced to everyone.
+
+**Upload queue.** Queued bytes live in Dexie `blobs` with their incidentId. The sync
+engine uploads them after every successful sync and retries network/5xx failures with
+backoff (5 s → 5 min). A 413/403/400 answer is stored on the item and shown, translated,
+in the list. Only the manual "Försök igen" retries it, so a hopeless upload is not
+repeated forever.
+
+**Robustness.** Uploads idle for 120 s are aborted (408). The temp file is fsync'ed before
+the rename. Leftover `.upload-*` temp files are removed at startup, which assumes one API
+process per attachments directory (true for the compose setup). An app-wide error handler
+returns a generic 500 and logs the details. Downloads are sent with
+`Content-Security-Policy: sandbox`, and active content types (HTML, SVG, XML,
+JavaScript, CSS) are sent as `application/octet-stream`. Client aborts are logged at warn
+level.
