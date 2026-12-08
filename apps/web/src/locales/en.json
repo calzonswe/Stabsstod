@@ -55,6 +55,7 @@
   "sync.retry": "Try again",
   "sync.problems.explain": "The server did not accept these changes. They are kept on this device.",
   "sync.offlineBanner": "Offline",
+  "sync.pendingTotal": "{{count}} not synced",
   "conflict.title": "Conflict",
   "conflict.subtitle": "Multiple versions exist for this entity",
   "conflict.author": "Author",

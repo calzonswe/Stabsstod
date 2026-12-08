@@ -6,6 +6,7 @@ import '../testMockDexie.js';
 import { SyncEngine } from '../syncEngine.js';
 import type { LocalStore } from '../localStore.js';
 import { newRecord, hlcInitialState } from '@stabsstod/shared';
+import { trackBackgroundPass } from './activeSync.js';
 import {
   IncidentSyncProvider,
   useIncidentSync,
@@ -131,5 +132,35 @@ describe('IncidentSyncProvider (B2)', () => {
         fetchMock.mock.calls.some((call: unknown[]) => String(call[0]).includes('/api/sync/push')),
       ).toBe(true),
     );
+  });
+
+  it('waits for a background pass on the same incident before starting (B13)', async () => {
+    const startSpy = vi.spyOn(SyncEngine.prototype, 'start');
+    let release!: () => void;
+    trackBackgroundPass('inc-bg', new Promise<void>((r) => (release = r)));
+    render(
+      <IncidentSyncProvider incidentId="inc-bg" userId="user-bg">
+        <Probe />
+      </IncidentSyncProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(startSpy).not.toHaveBeenCalled();
+    release();
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not start after unmount while it was waiting for a background pass', async () => {
+    const startSpy = vi.spyOn(SyncEngine.prototype, 'start');
+    let release!: () => void;
+    trackBackgroundPass('inc-bg2', new Promise<void>((r) => (release = r)));
+    const { unmount } = render(
+      <IncidentSyncProvider incidentId="inc-bg2" userId="user-bg">
+        <Probe />
+      </IncidentSyncProvider>,
+    );
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(startSpy).not.toHaveBeenCalled();
   });
 });

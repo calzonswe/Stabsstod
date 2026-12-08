@@ -55,6 +55,7 @@
   "sync.retry": "Försök igen",
   "sync.problems.explain": "Dessa ändringar godtogs inte av servern. De finns kvar på den här enheten.",
   "sync.offlineBanner": "Offline",
+  "sync.pendingTotal": "{{count}} ej synkade",
   "conflict.title": "Konflikt",
   "conflict.subtitle": "Flera versioner finns för denna entitet",
   "conflict.author": "Författare",

@@ -19,10 +19,14 @@ import Account from './pages/Account.js';
 import { ReloginDialog } from './components/ReloginDialog.js';
 import { LogoutDialog } from './components/LogoutDialog.js';
 import IncidentLayout from './layout/IncidentLayout.js';
+import { useBackgroundSync } from './sync/useBackgroundSync.js';
+import { GlobalSyncIndicator } from './sync/GlobalSyncIndicator.js';
 
 function Layout() {
   const { t, i18n } = useTranslation();
-  const { user, logout, sessionExpired } = useAuth();
+  const { user, logout, sessionExpired, markSessionExpired } = useAuth();
+  // B13: push changes of incidents whose screens are not open.
+  const pendingTotal = useBackgroundSync(user?.id ?? null, sessionExpired, markSessionExpired);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const switchLang = () => i18n.changeLanguage(i18n.language === 'sv' ? 'en' : 'sv');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' && navigator.onLine);
@@ -105,12 +109,7 @@ function Layout() {
             {user ? (
               <>
                 <span className="hidden md:block text-sm text-slate-600">{user.username}</span>
-                {!isOnline && (
-                  <span className="flex items-center gap-1 px-2 py-1 bg-amber-100 text-amber-800 text-xs rounded border border-amber-200">
-                    <span className="w-1.5 h-1.5 bg-amber-500 rounded-full animate-pulse"></span>
-                    {t('sync.offlineBanner')}
-                  </span>
-                )}
+                <GlobalSyncIndicator isOnline={isOnline} pendingTotal={pendingTotal} />
                 <button
                   onClick={() => setConfirmingLogout(true)}
                   className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 transition-colors"

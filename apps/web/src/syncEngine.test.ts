@@ -827,3 +827,59 @@ describe('SyncEngine — 401 (B6)', () => {
     }
   });
 });
+
+describe('SyncEngine — one incident per engine (B13)', () => {
+  it('pushes only its own incident\'s outbox entries and counts only them', async () => {
+    const originalFetch = globalThis.fetch;
+    const pushed: Array<{ incidentId: string; ids: string[] }> = [];
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/api/sync/push')) {
+        const body = JSON.parse(String(init.body));
+        pushed.push({ incidentId: body.incidentId, ids: body.records.map((r: any) => r.id) });
+        const results = body.records.map(() => ({ status: 'accepted' }));
+        return { ok: true, status: 200, json: async () => ({ results }) } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ records: [], nextSince: 0, hasMore: false }),
+      } as unknown as Response;
+    }) as typeof fetch;
+    const store = new LocalStore({ userId: 'user-b13' });
+    const engine = new SyncEngine(store, 'user-b13', 'inc-A', BASE_URL);
+    try {
+      await store.addLocalRecord(makeRecord({ id: 'rec-A', incidentId: 'inc-A' }));
+      await store.addLocalRecord(makeRecord({ id: 'rec-B', incidentId: 'inc-B', entityId: 'e-B' }));
+      await engine.runOnce();
+      expect(pushed).toEqual([{ incidentId: 'inc-A', ids: ['rec-A'] }]);
+      // B's entry is untouched (not rejected with "incidentId mismatch").
+      const outbox = await store.getOutbox();
+      expect(outbox.map((e) => [e.id, e.status])).toEqual([['rec-B', 'pending']]);
+      expect(engine.getStatus().pendingCount).toBe(0);
+      expect(engine.running).toBe(false);
+    } finally {
+      engine.stop();
+      await store.close();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('runOnce opens no SSE connection and leaves no timers or listeners', async () => {
+    makeFetchStub();
+    const store = new LocalStore({ userId: 'user-b13-once' });
+    const engine = new SyncEngine(store, 'user-b13-once', INCIDENT, BASE_URL);
+    const before = MockEventSource.instances.length;
+    try {
+      await engine.runOnce();
+      expect(MockEventSource.instances.length).toBe(before);
+      expect(engine.running).toBe(false);
+      // A local write after the run triggers nothing.
+      await store.addLocalRecord(makeRecord({ id: 'rec-after' }));
+      await engine.settle();
+      expect(fakeAPI.records.has('rec-after')).toBe(false);
+    } finally {
+      await store.close();
+    }
+  });
+});

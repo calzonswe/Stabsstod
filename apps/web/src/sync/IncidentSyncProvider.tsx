@@ -18,7 +18,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
-import { registerActiveSync } from './activeSync.js';
+import { backgroundPassFor, registerActiveSync, withSettleTimeout } from './activeSync.js';
 import { useOptionalAuth } from '../contexts/AuthContext.js';
 import { SyncEngine, type SyncStatus } from '../syncEngine.js';
 
@@ -68,16 +68,28 @@ export function IncidentSyncProvider({
     // The engine may have been replaced (other incident/user): show its status.
     setStatus(engine.getStatus());
     const off = engine.onStatusChange(setStatus);
+    // Registering first means BackgroundSync skips this incident from now on.
     const unregister = registerActiveSync(engine, store);
-    void engine.start().catch((err: unknown) => {
-      console.error('Sync engine failed to start:', err);
-    });
+    let cancelled = false;
+    const startEngine = () => {
+      if (cancelled) return;
+      void engine.start().catch((err: unknown) => {
+        console.error('Sync engine failed to start:', err);
+      });
+    };
+    // B13: a background pass may be pushing this incident right now. Let it
+    // finish (at most 5 s) so two engines never push the same incident at
+    // once. Without one, start synchronously (StrictMode relies on that).
+    const bgPass = backgroundPassFor(incidentId);
+    if (bgPass) void withSettleTimeout(bgPass).then(startEngine);
+    else startEngine();
     return () => {
+      cancelled = true;
       off();
       unregister();
       engine.stop();
     };
-  }, [engine, store]);
+  }, [engine, store, incidentId]);
 
   const value = useMemo<IncidentSync>(
     () => ({

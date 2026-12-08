@@ -88,6 +88,21 @@ export class SyncEngine {
     this.baseUrl = baseUrl;
   }
 
+  getIncidentId(): string {
+    return this.incidentId;
+  }
+
+  /**
+   * B13: the outbox holds entries for every incident of this user; an engine
+   * only handles its own incident's. (Before B13 push sent all pending
+   * entries under this incident's id and the server rejected the others with
+   * "incidentId mismatch".)
+   */
+  private async pendingForIncident(): Promise<OutboxEntry[]> {
+    const pending = await this.store.getPendingOutbox();
+    return pending.filter((e) => e.record.incidentId === this.incidentId);
+  }
+
   getStatus(): SyncStatus {
     return { ...this.status };
   }
@@ -141,6 +156,23 @@ export class SyncEngine {
   }
 
   /**
+   * B13 background sync: one push + pull + attachment upload run, without
+   * SSE, window listeners or timers, then stop. Used for incidents whose
+   * screens are not open. stop() during the run makes it end early (the
+   * request in flight still completes; no uploads or retries follow).
+   */
+  async runOnce(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.syncOnce();
+      await this.settleUploads();
+    } finally {
+      this.stop();
+    }
+  }
+
+  /**
    * Resolve when the engine is fully settled: no sync in flight and no
    * pending trigger (i.e. no follow-up sync is about to start).
    */
@@ -183,6 +215,13 @@ export class SyncEngine {
     this.uploadPromise = (async () => {
       try {
         const r = await uploadPendingBlobs(this.store, this.incidentId, { baseUrl: this.baseUrl });
+        if (r.unauthorized) {
+          // Same as a 401 from push/pull: stop until re-login (B13).
+          console.error('Attachment upload stopped: session expired (401). Waiting for re-login.');
+          this.unauthorized = true;
+          this.onUnauthorized?.();
+          return;
+        }
         if (r.transientFailures > 0 && this.running) {
           const delay = this.uploadBackoffMs;
           this.uploadBackoffMs = Math.min(this.uploadBackoffMs * 2, SyncEngine.UPLOAD_RETRY_MAX_MS);
@@ -224,7 +263,7 @@ export class SyncEngine {
   private async periodicTick(): Promise<void> {
     if (!this.running) return;
     if (this.sse !== null) {
-      const pending = await this.store.getPendingOutbox();
+      const pending = await this.pendingForIncident();
       if (pending.length === 0) return;
     }
     await this.syncOnce();
@@ -272,7 +311,7 @@ export class SyncEngine {
       try {
         // Only show 'syncing' when there is something to push (no flicker
         // on idle ticks).
-        const pendingNow = await this.store.getPendingOutbox();
+        const pendingNow = await this.pendingForIncident();
         if (pendingNow.length > 0) {
           this.setStatus({
             state: 'syncing',
@@ -295,7 +334,7 @@ export class SyncEngine {
           console.error('Sync stopped: session expired (401). Waiting for re-login.');
           this.unauthorized = true;
           this.clearRetry();
-          const pending = await this.store.getPendingOutbox();
+          const pending = await this.pendingForIncident();
           this.setStatus({
             state: 'error',
             pendingCount: pending.length,
@@ -306,7 +345,7 @@ export class SyncEngine {
         }
         console.error('Sync error:', err);
         const isNetworkError = err instanceof TypeError;
-        const pending = await this.store.getPendingOutbox();
+        const pending = await this.pendingForIncident();
         this.setStatus({
           state: isNetworkError || !navigator.onLine ? 'offline' : 'error',
           pendingCount: pending.length,
@@ -331,8 +370,7 @@ export class SyncEngine {
   // ---------------------------------------------------------------------------
 
   private async push(): Promise<void> {
-    const pending = await this.store.getPendingOutbox();
-    const toPush = pending.filter((e) => e.status === 'pending');
+    const toPush = await this.pendingForIncident();
     if (toPush.length === 0) return;
 
     const records = toPush.map((e) => e.record);
@@ -465,7 +503,9 @@ export class SyncEngine {
   // ---------------------------------------------------------------------------
 
   private async updateCounts(): Promise<void> {
-    const all = await this.store.getOutbox();
+    const all = (await this.store.getOutbox()).filter(
+      (e) => e.record.incidentId === this.incidentId,
+    );
     const pending = all.filter((e) => e.status === 'pending');
     const rejected = all.filter((e) => e.status === 'rejected');
     let state: SyncState;
@@ -483,7 +523,7 @@ export class SyncEngine {
 
   async getProblemRecords(): Promise<OutboxEntry[]> {
     const all = await this.store.getOutbox();
-    return all.filter((e) => e.status === 'rejected');
+    return all.filter((e) => e.status === 'rejected' && e.record.incidentId === this.incidentId);
   }
 
   async retryProblem(recordId: string): Promise<void> {
