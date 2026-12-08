@@ -36,11 +36,13 @@ import {
   selectTimeScaleStrip,
   type FunctionStatus,
   type GeometryBounds,
+  type Actor,
   type HomeIdentity,
   type MapFeaturePayload,
   type RecordEnvelope,
   type ScenarioPayload,
 } from '@stabsstod/shared';
+import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore, type OutboxEntry } from '../localStore.js';
 import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
@@ -280,6 +282,8 @@ export interface DashboardProps {
   members: DashboardMember[];
   incident: DashboardIncident;
   me: HomeIdentity;
+  /** My incident role; lets the chief of staff acknowledge the mission here (D4). */
+  role?: Actor['role'];
 }
 
 const RAG_STYLES: Record<FunctionStatus['rag'], { dot: string; labelKey: 'dashboard.rag.red' | 'dashboard.rag.amber' | 'dashboard.rag.green' }> = {
@@ -288,7 +292,7 @@ const RAG_STYLES: Record<FunctionStatus['rag'], { dot: string; labelKey: 'dashbo
   green: { dot: 'bg-green-500', labelKey: 'dashboard.rag.green' },
 };
 
-export function Dashboard({ store, incidentId, functions, members, incident, me }: DashboardProps) {
+export function Dashboard({ store, incidentId, functions, members, incident, me, role }: DashboardProps) {
   const { t } = useTranslation();
   const metaNames = useMemberNames();
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
@@ -330,6 +334,10 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
 
   // --- Widget selectors (pure, unit-tested in @stabsstod/shared) ----------
   const mission = useMemo(() => selectMission(records), [records]);
+  const actor: Actor | null = useMemo(
+    () => (role ? { userId: me.userId, incidentId, role, functionIds: me.functionIds } : null),
+    [role, me.userId, me.functionIds, incidentId],
+  );
   const direction = useMemo(() => selectDirection(records), [records]);
   const elapsed = useMemo(() => selectElapsedTime(incident.startedAt, now), [incident.startedAt, now]);
   const briefing = useMemo(() => selectNextBriefing(records, now), [records, now]);
@@ -403,6 +411,7 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
                 {formatStockholmTime(mission.deadline)}
               </p>
               {mission.acknowledgedByChief && <p className="text-green-700">{t('dashboard.mission.acknowledged')}</p>}
+              <AcknowledgeMissionButton store={store} incidentId={incidentId} actor={actor} incidentStatus={incident.status} />
             </div>
           ) : (
             <p className="text-sm text-slate-500">{t('dashboard.mission.none')}</p>
@@ -716,6 +725,7 @@ export default function DashboardPage() {
       members={boardMembers}
       incident={{ id: incident.id, name: incident.name, startedAt: incident.startedAt, status: incident.status }}
       me={{ userId: user?.id ?? '', functionIds: meMember?.functionIds ?? [] }}
+      role={meMember?.role as Actor['role'] | undefined}
     />
   );
 }

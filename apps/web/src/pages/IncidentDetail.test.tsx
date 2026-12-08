@@ -8,7 +8,7 @@
 // without a redirect loop.
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import '../testMockDexie.js';
@@ -123,5 +123,19 @@ describe('Incident workspace role-specific landing (M33)', () => {
     // The workspace itself renders (the "Tillbaka" landing target).
     expect(await screen.findByText('Incident M33')).toBeInTheDocument();
     expect(screen.queryByText('HOME-LANDING')).toBeNull();
+  });
+
+  it('shows functions and members only on the Stab tab (D4)', async () => {
+    incidentRole = 'staff_member';
+    sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    expect(screen.queryByRole('heading', { name: 'Medlemmar' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Funktioner' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stab' }));
+    expect(await screen.findByRole('heading', { name: 'Medlemmar' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Funktioner' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Läge' }));
+    expect(screen.queryByRole('heading', { name: 'Medlemmar' })).toBeNull();
   });
 });

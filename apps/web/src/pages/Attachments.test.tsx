@@ -455,3 +455,40 @@ describe('Attachments page — upload state and server download (B12 fix round 1
     expect(await screen.findByRole('alert')).toHaveTextContent('Filen finns inte på servern ännu');
   });
 });
+
+describe('Attachments camera capture (D4)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const renderAtt = () =>
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Attachments
+          store={new LocalStore({ userId: 'user-d4-att' })}
+          incidentId="incident-d4-att"
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: 'incident-d4-att', role: 'staff_member', functionIds: ['fn-1'] }}
+          functions={[{ id: 'fn-1', name: 'Ledning' }]}
+        />
+      </I18nextProvider>,
+    );
+
+  it('shows a "Ta foto" camera input on touch devices', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const { container } = renderAtt();
+    await screen.findByText('Ta foto');
+    const cam = container.querySelector('input[capture="environment"]') as HTMLInputElement;
+    expect(cam).not.toBeNull();
+    expect(cam.accept).toBe('image/*');
+  });
+
+  it('hides the camera input on a mouse device', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    const { container } = renderAtt();
+    await screen.findByText('Inga bilagor ännu.');
+    expect(screen.queryByText('Ta foto')).toBeNull();
+    expect(container.querySelector('input[capture]')).toBeNull();
+  });
+});

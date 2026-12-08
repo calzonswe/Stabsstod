@@ -22,6 +22,7 @@ import {
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canCreate } from '../writeContext.js';
+import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
 export interface MissionDirectionProps {
@@ -51,9 +52,6 @@ export default function MissionDirection({
     { entityType: 'direction', functionId: null, payload: {}, kind: 'put' },
     incidentStatus,
   );
-  // Acknowledge is specifically the chief of staff's action (plan.md §7); it
-  // writes a mission version, so it needs mission write access too.
-  const canAcknowledge = actor?.role === 'chief_of_staff' && canWriteMission;
   const context = { incidentStatus };
 
   return (
@@ -63,7 +61,7 @@ export default function MissionDirection({
         incidentId={incidentId}
         authorId={authorId}
         canWrite={canWriteMission}
-        canAcknowledge={canAcknowledge}
+        incidentStatus={incidentStatus}
         actor={actor}
         context={context}
       />
@@ -86,7 +84,7 @@ function MissionSection({
   incidentId,
   authorId,
   canWrite,
-  canAcknowledge,
+  incidentStatus,
   actor,
   context,
 }: {
@@ -94,14 +92,14 @@ function MissionSection({
   incidentId: string;
   authorId: string;
   canWrite: boolean;
-  canAcknowledge: boolean;
+  incidentStatus?: string;
   actor: Actor | null;
   context: CanContext;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
-  const { mission, loading, error, saveMission, acknowledge, refresh } = useMission(
+  const { mission, loading, error, saveMission, refresh } = useMission(
     store,
     incidentId,
     authorId,
@@ -185,14 +183,13 @@ function MissionSection({
               {editing ? t('mission.closeEditor') : t('mission.edit')}
             </button>
           )}
-          {canAcknowledge && !editing && (
-            <button
-              onClick={() => void acknowledge()}
-              disabled={!!mission?.retracted || !payload || !!acknowledged}
-              className="px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
-            >
-              {t('mission.acknowledge')}
-            </button>
+          {!editing && (
+            <AcknowledgeMissionButton
+              store={store}
+              incidentId={incidentId}
+              actor={actor}
+              incidentStatus={incidentStatus}
+            />
           )}
         </div>
       </div>

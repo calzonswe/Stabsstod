@@ -117,9 +117,8 @@ describe('MissionDirection (permissions and versioning)', () => {
       expect(screen.getByRole('button', { name: 'Redigera inriktning' })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Redigera uppdrag' })).toBeInTheDocument();
-    // Acknowledge is disabled until a mission exists.
-    const ack = screen.getByRole('button', { name: /Bekräfta/ }) as HTMLButtonElement;
-    expect(ack.disabled).toBe(true);
+    // D4: no acknowledge button until a mission exists.
+    expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
   });
 
   it('saving the mission writes a version; acknowledging creates a new version with acknowledgedByChief', async () => {
@@ -136,7 +135,7 @@ describe('MissionDirection (permissions and versioning)', () => {
     });
 
     // Acknowledge.
-    const ack = screen.getByRole('button', { name: /Bekräfta/ }) as HTMLButtonElement;
+    const ack = (await screen.findByRole('button', { name: 'Bekräfta uppdraget' })) as HTMLButtonElement;
     expect(ack.disabled).toBe(false);
     fireEvent.click(ack);
 
@@ -154,6 +153,20 @@ describe('MissionDirection (permissions and versioning)', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/bekräftat av stabschefen/)).toBeInTheDocument();
+    });
+  });
+
+  it('acknowledge button disappears once acknowledged; deputy and observer never see it (D4)', async () => {
+    const store = makeStore('user-m20-d4');
+    await seedEntity(store, 'mission', { content: 'Uppdrag D4', issuedBy: 'user-dm' });
+    component(actorFor('deputy_chief'), store);
+    await screen.findByText('Uppdrag D4');
+    expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
+    cleanup();
+    component(actorFor('chief_of_staff'), store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekräfta uppdraget' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
     });
   });
 

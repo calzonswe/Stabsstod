@@ -5,7 +5,7 @@
 // in @stabsstod/shared. Acceptance: "dashboard renders from fixtures".
 
 import { describe, expect, it, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import '../testMockDexie.js';
@@ -65,7 +65,7 @@ async function seed(
   return record;
 }
 
-function renderDashboard(store: LocalStore) {
+function renderDashboard(store: LocalStore, role?: 'chief_of_staff' | 'staff_member') {
   return render(
     <I18nextProvider i18n={i18n}>
       <IncidentSyncContext.Provider
@@ -90,6 +90,7 @@ function renderDashboard(store: LocalStore) {
               status: 'active',
             }}
             me={{ userId: 'user-2', functionIds: ['fn-1'] }}
+            role={role}
           />
         </MemoryRouter>
       </IncidentSyncContext.Provider>
@@ -401,5 +402,35 @@ describe('Dashboard (M32)', () => {
     });
     // waitFor's default 1 s timeout is well below the 5 s poll interval.
     await waitFor(() => expect(screen.getByText('Live-post B2')).toBeInTheDocument());
+  });
+
+  it('chief sees one acknowledge button for an unacknowledged mission; it writes a new version (D4)', async () => {
+    const store = makeStore('user-d4-dash');
+    const first = await seed(store, 'mission-' + INCIDENT, 'mission', {
+      content: 'Rädda liv',
+      issuedBy: 'user-1',
+    });
+    renderDashboard(store, 'chief_of_staff');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekräfta uppdraget' }));
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity('mission-' + INCIDENT);
+      expect(recs.length).toBe(2);
+      const second = recs.find((r) => r.id !== first.id)!;
+      expect(second.parentIds).toContain(first.id);
+      const p = second.payload as { content: string; acknowledgedByChief?: { userId: string } };
+      expect(p.content).toBe('Rädda liv');
+      expect(p.acknowledgedByChief?.userId).toBe('user-2');
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
+    });
+  });
+
+  it('non-chief sees no acknowledge button (D4)', async () => {
+    const store = makeStore('user-d4-dash2');
+    await seed(store, 'mission-' + INCIDENT, 'mission', { content: 'Rädda liv', issuedBy: 'user-1' });
+    renderDashboard(store, 'staff_member');
+    await screen.findByText('Rädda liv');
+    expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
   });
 });

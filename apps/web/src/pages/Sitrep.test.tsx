@@ -71,6 +71,12 @@ describe('Sitrep (M35)', () => {
     cleanup();
   });
 
+  it('shows a real date after "Genererad" (no raw {{date}}) (D4)', async () => {
+    renderSitrep(makeStore('user-sitrep-d4'));
+    const el = await screen.findByText(/Genererad \d{4}-\d{2}-\d{2}/);
+    expect(el.textContent).not.toContain('{{');
+  });
+
   it('renders section selection with all sections checked by default', async () => {
     const store = makeStore('user-sitrep-1');
     renderSitrep(store);

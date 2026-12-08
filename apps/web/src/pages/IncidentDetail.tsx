@@ -65,14 +65,7 @@ type MemberRow = {
 };
 
 type TabId =
-  | 'situation'
-  | 'direction'
-  | 'coordination'
-  | 'log'
-  | 'timeline'
-  | 'map'
-  | 'staff'
-  | 'reports';
+  'situation' | 'direction' | 'coordination' | 'log' | 'timeline' | 'map' | 'staff' | 'reports';
 
 const TABS: { id: TabId; labelKey: string }[] = [
   { id: 'situation', labelKey: 'incidents.workspace.situation' },
@@ -175,20 +168,20 @@ export default function IncidentWorkspace() {
 
   // Build actor for can() permission checks
   const myMember = user && incident && id ? members.find((m) => m.id === user.id) : undefined;
-  const actor: Actor | null = user && incident && id && myMember
-    ? {
-        userId: user.id,
-        incidentId: id,
-        role: incident.role as Actor['role'],
-        functionIds: myMember.functionIds,
-      }
-    : null;
+  const actor: Actor | null =
+    user && incident && id && myMember
+      ? {
+          userId: user.id,
+          incidentId: id,
+          role: incident.role as Actor['role'],
+          functionIds: myMember.functionIds,
+        }
+      : null;
 
   // Permission checks using can()
   const canWriteMission = actor
     ? can(actor, 'write', { entityType: 'mission', incidentId: id!, functionId: null }, {})
     : false;
-
 
   const isChiefOrDeputy = incident?.role === 'chief_of_staff' || incident?.role === 'deputy_chief';
   const isAdmin = user?.role === 'admin';
@@ -200,7 +193,7 @@ export default function IncidentWorkspace() {
     api('/api/admin/users')
       .then((data) =>
         setAllUsers(
-          (data.users as (typeof allUsers[number] & { disabled?: boolean })[]).filter(
+          (data.users as ((typeof allUsers)[number] & { disabled?: boolean })[]).filter(
             (u) => !u.disabled,
           ),
         ),
@@ -305,10 +298,16 @@ export default function IncidentWorkspace() {
               <span className="font-medium">{t('incidents.header.elapsed')}</span>
               <span>{elapsed}</span>
             </div>
-            <Link to={`/incidents/${incident.id}/dashboard`} className="text-indigo-600 hover:text-indigo-700">
+            <Link
+              to={`/incidents/${incident.id}/dashboard`}
+              className="text-indigo-600 hover:text-indigo-700"
+            >
               {t('incidents.header.overview')}
             </Link>
-            <Link to={`/incidents/${incident.id}/home`} className="text-indigo-600 hover:text-indigo-700">
+            <Link
+              to={`/incidents/${incident.id}/home`}
+              className="text-indigo-600 hover:text-indigo-700"
+            >
               {t('incidents.header.myFunctionLink')}
             </Link>
             <SyncStatusBadge />
@@ -459,52 +458,195 @@ export default function IncidentWorkspace() {
           </div>
         )}
         {activeTab === 'staff' && (
-          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-            <h2 className="text-lg font-semibold text-slate-900 mb-4">
-              {t('incidents.workspace.staff')}
-            </h2>
-            <Briefings
-              store={localStore}
-              incidentId={id!}
-              authorId={user?.id ?? ''}
-              actor={actor}
-              functions={functions}
-              incidentStatus={incident.status}
-            />
-            <Shifts
-              store={localStore}
-              incidentId={id!}
-              authorId={user?.id ?? ''}
-              actor={actor}
-              functions={functions}
-              incidentStatus={incident.status}
-              members={members}
-            />
-            <Actors
-              store={localStore}
-              incidentId={id!}
-              authorId={user?.id ?? ''}
-              actor={actor}
-              incidentStatus={incident.status}
-              functions={functions}
-            />
-            <Resources
-              store={localStore}
-              incidentId={id!}
-              authorId={user?.id ?? ''}
-              actor={actor}
-              functions={functions}
-              incidentStatus={incident.status}
-              members={members}
-            />
-            <Attachments
-              store={localStore}
-              incidentId={id!}
-              authorId={user?.id ?? ''}
-              actor={actor}
-              incidentStatus={incident.status}
-              functions={functions}
-            />
+          <div className="space-y-4">
+            <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-slate-900 mb-4">
+                {t('incidents.workspace.staff')}
+              </h2>
+              <Briefings
+                store={localStore}
+                incidentId={id!}
+                authorId={user?.id ?? ''}
+                actor={actor}
+                functions={functions}
+                incidentStatus={incident.status}
+              />
+              <Shifts
+                store={localStore}
+                incidentId={id!}
+                authorId={user?.id ?? ''}
+                actor={actor}
+                functions={functions}
+                incidentStatus={incident.status}
+                members={members}
+              />
+              <Actors
+                store={localStore}
+                incidentId={id!}
+                authorId={user?.id ?? ''}
+                actor={actor}
+                incidentStatus={incident.status}
+                functions={functions}
+              />
+              <Resources
+                store={localStore}
+                incidentId={id!}
+                authorId={user?.id ?? ''}
+                actor={actor}
+                functions={functions}
+                incidentStatus={incident.status}
+                members={members}
+              />
+              <Attachments
+                store={localStore}
+                incidentId={id!}
+                authorId={user?.id ?? ''}
+                actor={actor}
+                incidentStatus={incident.status}
+                functions={functions}
+              />
+            </div>
+            {/* Functions and members: only on the Stab tab (D4) */}
+            <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-slate-900 mb-4">
+                {t('incidents.detail.functions')}
+              </h2>
+              <div className="space-y-3">
+                {functions.map((f) => (
+                  <div key={f.id} className="flex items-center gap-4">
+                    <span className="w-20 text-sm text-slate-600 font-medium">{f.name}</span>
+                    {isChiefOrDeputy || isAdmin || canWriteMission ? (
+                      <input
+                        type="text"
+                        defaultValue={f.name}
+                        aria-label={t('incidents.function.name')}
+                        onBlur={(e) =>
+                          e.target.value !== f.name && renameFunction(f.id, e.target.value)
+                        }
+                        className="flex-1 px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
+                      />
+                    ) : (
+                      <span className="text-sm text-slate-500">
+                        {t('incidents.detail.viewOnly')}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-slate-900 mb-4">
+                {t('incidents.detail.members')}
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200">
+                      <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        {t('incidents.col.username')}
+                      </th>
+                      <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        {t('incidents.col.displayName')}
+                      </th>
+                      <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        {t('incidents.col.role')}
+                      </th>
+                      <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
+                        {t('incidents.col.functions')}
+                      </th>
+                      {isAdmin && <th scope="col" className="px-4 py-3" />}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {members.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={isAdmin ? 5 : 4}
+                          className="px-4 py-8 text-center text-slate-500"
+                        >
+                          {t('incidents.detail.membersEmpty')}
+                        </td>
+                      </tr>
+                    ) : (
+                      members.map((m) => (
+                        <tr key={m.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3 text-sm text-slate-900 font-medium">
+                            {m.username}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {m.displayName || t('incidents.col.noDisplayName')}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {t(`shifts.role.${m.role}`, { defaultValue: m.role })}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-slate-600">
+                            {m.functionIds.length === 0 ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              m.functionIds
+                                .map(
+                                  (fid) =>
+                                    functions.find((f) => f.id === fid)?.name ?? functionName(fid),
+                                )
+                                .join(', ')
+                            )}
+                          </td>
+                          {isAdmin && (
+                            <td className="px-4 py-3 text-sm">
+                              <button
+                                type="button"
+                                onClick={() => setEditing(m.id)}
+                                className="text-indigo-600 hover:underline"
+                              >
+                                {t('members.edit')}
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {isAdmin && (
+              <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+                <h2 className="text-lg font-semibold text-slate-900 mb-4">
+                  {editing && editing !== 'new'
+                    ? t('members.edit')
+                    : t('incidents.detail.addMember')}
+                </h2>
+                {editing === null ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditing('new')}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
+                  >
+                    {t('incidents.detail.addMember')}
+                  </button>
+                ) : (
+                  <MemberEditor
+                    key={editing}
+                    users={
+                      editing === 'new'
+                        ? allUsers.filter((u) => !members.some((m) => m.id === u.id))
+                        : allUsers.filter((u) => u.id === editing)
+                    }
+                    functions={functions}
+                    initial={(() => {
+                      const m = members.find((x) => x.id === editing);
+                      return m
+                        ? { userId: m.id, role: m.role as IncidentRole, functionIds: m.functionIds }
+                        : undefined;
+                    })()}
+                    onSave={saveMember}
+                    onCancel={() => setEditing(null)}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
         {activeTab === 'reports' && (
@@ -521,134 +663,6 @@ export default function IncidentWorkspace() {
           </div>
         )}
       </main>
-
-      {/* Functions and members sections (kept from original) */}
-      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-        <h2 className="text-lg font-semibold text-slate-900 mb-4">
-          {t('incidents.detail.functions')}
-        </h2>
-        <div className="space-y-3">
-          {functions.map((f) => (
-            <div key={f.id} className="flex items-center gap-4">
-              <span className="w-20 text-sm text-slate-600 font-medium">{f.name}</span>
-              {isChiefOrDeputy || isAdmin || canWriteMission ? (
-                <input
-                  type="text"
-                  defaultValue={f.name}
-                  aria-label={t('incidents.function.name')}
-                  onBlur={(e) => e.target.value !== f.name && renameFunction(f.id, e.target.value)}
-                  className="flex-1 px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
-                />
-              ) : (
-                <span className="text-sm text-slate-500">{t('incidents.detail.viewOnly')}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-        <h2 className="text-lg font-semibold text-slate-900 mb-4">
-          {t('incidents.detail.members')}
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200">
-                <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
-                  {t('incidents.col.username')}
-                </th>
-                <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
-                  {t('incidents.col.displayName')}
-                </th>
-                <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
-                  {t('incidents.col.role')}
-                </th>
-                <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
-                  {t('incidents.col.functions')}
-                </th>
-                {isAdmin && <th scope="col" className="px-4 py-3" />}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {members.length === 0 ? (
-                <tr>
-                  <td colSpan={isAdmin ? 5 : 4} className="px-4 py-8 text-center text-slate-500">
-                    {t('incidents.detail.membersEmpty')}
-                  </td>
-                </tr>
-              ) : (
-                members.map((m) => (
-                <tr key={m.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 text-sm text-slate-900 font-medium">{m.username}</td>
-                  <td className="px-4 py-3 text-sm text-slate-600">
-                    {m.displayName || t('incidents.col.noDisplayName')}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-slate-600">{t(`shifts.role.${m.role}`, { defaultValue: m.role })}</td>
-                  <td className="px-4 py-3 text-sm text-slate-600">
-                    {m.functionIds.length === 0 ? (
-                      <span className="text-slate-400">—</span>
-                    ) : (
-                      m.functionIds
-                        .map((fid) => functions.find((f) => f.id === fid)?.name ?? functionName(fid))
-                        .join(', ')
-                    )}
-                  </td>
-                  {isAdmin && (
-                    <td className="px-4 py-3 text-sm">
-                      <button
-                        type="button"
-                        onClick={() => setEditing(m.id)}
-                        className="text-indigo-600 hover:underline"
-                      >
-                        {t('members.edit')}
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))
-            )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {isAdmin && (
-        <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">
-            {editing && editing !== 'new'
-              ? t('members.edit')
-              : t('incidents.detail.addMember')}
-          </h2>
-          {editing === null ? (
-            <button
-              type="button"
-              onClick={() => setEditing('new')}
-              className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
-            >
-              {t('incidents.detail.addMember')}
-            </button>
-          ) : (
-            <MemberEditor
-              key={editing}
-              users={
-                editing === 'new'
-                  ? allUsers.filter((u) => !members.some((m) => m.id === u.id))
-                  : allUsers.filter((u) => u.id === editing)
-              }
-              functions={functions}
-              initial={(() => {
-                const m = members.find((x) => x.id === editing);
-                return m
-                  ? { userId: m.id, role: m.role as IncidentRole, functionIds: m.functionIds }
-                  : undefined;
-              })()}
-              onSave={saveMember}
-              onCancel={() => setEditing(null)}
-            />
-          )}
-        </div>
-      )}
     </div>
   );
 }

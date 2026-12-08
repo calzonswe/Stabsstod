@@ -31,9 +31,11 @@ import {
   selectUpcomingBriefing,
   type AttentionItem,
   type FunctionStatus,
+  type Actor,
   type HomeIdentity,
   type RecordEnvelope,
 } from '@stabsstod/shared';
+import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
@@ -118,9 +120,11 @@ export interface FunctionHomeProps {
   members: FunctionHomeMember[];
   incident: FunctionHomeIncident;
   me: HomeIdentity;
+  /** My incident role; lets the chief of staff acknowledge the mission here (D4). */
+  role?: Actor['role'];
 }
 
-export function FunctionHome({ store, incidentId, functions, members, incident, me }: FunctionHomeProps) {
+export function FunctionHome({ store, incidentId, functions, members, incident, me, role }: FunctionHomeProps) {
   const { t } = useTranslation();
   const metaNames = useMemberNames();
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
@@ -237,6 +241,10 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
     }
   };
 
+  const actor: Actor | null = role
+    ? { userId: me.userId, incidentId, role, functionIds: me.functionIds }
+    : null;
+
   const hasShift = Boolean(myShift.current || myShift.next);
 
   return (
@@ -254,6 +262,7 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
           <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">
             {t('functionHome.toWorkspace')}
           </Link>
+          <AcknowledgeMissionButton store={store} incidentId={incidentId} actor={actor} incidentStatus={incident.status} />
           <NotificationBell store={store} incidentId={incidentId} me={me} />
         </div>
       </header>
@@ -502,6 +511,7 @@ export default function FunctionHomePage() {
       }))}
       incident={{ id: incident.id, name: incident.name, startedAt: incident.startedAt, status: incident.status }}
       me={{ userId: myMember.id, functionIds: myMember.functionIds }}
+      role={myMember.role as Actor['role']}
     />
   );
 }

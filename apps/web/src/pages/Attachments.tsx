@@ -42,6 +42,13 @@ export interface AttachmentsProps {
   functions?: { id: string; name: string }[];
 }
 
+/** Touch devices (phones/tablets) get a "Ta foto" camera input (plan.md §5.6). */
+function isTouchDevice(): boolean {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+}
+
 const MAX_PREVIEW = 10 * 1024 * 1024; // 10 MB preview limit
 
 function mimeIsImage(mime: string): boolean {
@@ -265,6 +272,20 @@ export default function Attachments({
                 </div>
               )}
             </label>
+            {isTouchDevice() && (
+              // Same handler and same upload path (addAttachment) as the file input.
+              <label className="flex flex-col gap-1">
+                <span className="text-sm text-slate-700">{t('attachments.takePhoto')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleFileChange}
+                  disabled={busy}
+                  className="border border-slate-300 rounded px-2 py-1 text-sm"
+                />
+              </label>
+            )}
             <label className="flex flex-col gap-1">
               <span className="text-sm text-slate-700">
                 {t('attachments.linkedEntities')}
