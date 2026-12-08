@@ -3,6 +3,63 @@
 Milestone log per plan.md §9. One entry per milestone: what was done, what was learned,
 anything left over. Newest milestone first.
 
+## v1 completion — done (2026-12-08), release candidate on branch `v1/completion`
+
+A review on 2026-12-07 (docs/review-2026-12-07.md) found that M0–M40 were "done" on paper but
+that several things did not really work together. This round fixed that, in six phases,
+all on one branch. Not merged to main and not tagged: that is the owner's decision.
+Evidence for each "definition of done" point: docs/acceptance-v1.md. Open items:
+docs/known-limitations.md.
+
+**Phase 0 — safety net (0.1, 0.2).** API tests could wipe the live database; they now
+refuse to run unless the database name ends in `_test`. One command, `scripts/check.sh`,
+runs all checks. End-to-end tests (Playwright) run against their own isolated stack.
+
+**Phase A — security and operations (A1–A4).** Forced password change works end to end;
+the database password and secrets no longer have weak defaults and the database port is
+no longer published; backup, restore and a restore drill scripts were made reliable
+(wrong settings now fail loudly, not silently); a read-only report of live users and
+data was produced (nothing deleted).
+
+**Phase B — sync you can trust (B1–B13).** The app now really syncs: live updates,
+a truthful status badge and a "sync problems" panel, a member editor with roles and
+functions, server-enforced authorship, time zone handling, a labelled difference in every
+conflict and history view, safe logout with local-data wipe, re-login without losing
+data, export, and background sync for every incident. Notable bugs found: retractions
+never reached the server (every retract was rejected); log entries written by staff were
+never synced (empty function id); the engine pushed other incidents' changes under the
+open incident; attachments had a path-traversal hole, corrupted binary files and a 1 MiB
+limit; a crafted client could take over another function's tasks or block an incident's
+mission by squatting its fixed ids. All fixed and tested.
+
+**Phase C — deployment (C1–C3).** Reverse-proxy guide and example, correct client
+addresses behind a proxy, an offline-support check on the Account page, a smaller and
+safer container image (315 MB, runs as a normal user, stops in under a second), and an
+offline importer for place and kommun/län search (data not downloaded yet).
+
+**Phase D — every module works (D1–D7).** All visible text is translated; incident
+member names show instead of ids; the MSB list of functions was adopted; an acceptance
+sweep through the real UI checked every module against its milestone. It found: no way to
+change an incident's status (added, with confirmation), map shapes other than points
+could not be drawn (own drawing adapter, no new dependency), editors silently overwrote
+other people's edits (now conflicts), the timeline opened at the wrong end, and decision
+requests without pros/cons were silently lost. Retracted items now show struck through.
+
+**Phase E — proof (E1–E3).** An offline scenario test (reload while offline, entries
+sync, second user sees them), repeated 80 times without a flake after two test-only races
+were fixed; an install rehearsal on a clean clone (install, backup, destroy, restore,
+restart); the server now also refuses every call except change-password while a password
+change is required; README and guides brought up to date.
+
+**Final run (E3):** `scripts/check.sh` passed (shared 401, web 489, api 191 tests plus
+typecheck and lint); the full Playwright suite passed (36 of 36).
+
+**Not proven here:** real reverse proxy with HTTPS, real phones/tablets and touch input,
+a real host reboot, place data import. See docs/known-limitations.md.
+
+**Next:** owner decides on tagging `v1.0.0`, merging to main, the open questions in
+docs/known-limitations.md, and runs the place-data import.
+
 ## M40 — Documentation and polish — done (2026-11-16)
 
 **Done:**

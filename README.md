@@ -5,9 +5,10 @@ Self-hosted, offline-first support system for an incident management staff ("sta
 The specification is [plan.md](plan.md); it is the source of truth. Progress is tracked in
 [PROGRESS.md](PROGRESS.md); open owner questions live in [QUESTIONS.md](QUESTIONS.md).
 
-Status: M40 complete — documentation and polish (README, admin guide, user guides sv/en,
-known limitations, accessibility pass, empty/loading/error states, shared Dialog and
-ErrorNotice components). See [docs/](docs/).
+Status: v1 completion done (2026-12-08) — release candidate, not yet tagged. All checks
+and the full end-to-end suite pass; what was and was not proven is in
+[docs/acceptance-v1.md](docs/acceptance-v1.md), what is still open in
+[docs/known-limitations.md](docs/known-limitations.md). See [docs/](docs/).
 
 ## Run it
 
