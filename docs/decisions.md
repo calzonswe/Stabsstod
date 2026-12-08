@@ -257,3 +257,41 @@ returns a generic 500 and logs the details. Downloads are sent with
 `Content-Security-Policy: sandbox`, and active content types (HTML, SVG, XML,
 JavaScript, CSS) are sent as `application/octet-stream`. Client aborts are logged at warn
 level.
+
+## B13 — Background sync for incidents whose screens are not open
+
+**Problem.** Only the incident on screen had a running sync engine. Changes written offline
+in incident A (and attachment bytes queued for A) waited until A was opened again; on a
+shared staff device that could mean a decision never reached the server.
+
+**Accepted: a small app-level background sync, reusing the sync engine.** While a user is
+logged in, `BackgroundSync` (started from the app layout) runs every 30 s, when the network
+returns, and right after login. It looks at the device's unsent changes and queued
+attachments, groups them by incident, and for each incident whose screens are *not* open
+runs one short engine run (`SyncEngine.runOnce`: send, fetch, upload attachments, stop) —
+no live connection, no long-lived engine, one incident after the other. Rejected: one
+permanent engine with a live connection per incident (many open server connections for
+work that is normally empty); a service-worker background sync (not supported in all
+browsers, harder to test, and it would duplicate the send logic).
+
+**Each engine handles only its own incident's changes.** Found while building this: an
+engine sent *all* unsent changes on the device under its own incident id, and the server
+rejected the other incidents' changes ("incidentId mismatch"), leaving them as sync
+problems. The engine now filters by incident, and its counts cover only its incident.
+
+**Never two engines on one incident.** The background sync skips incidents that have an
+open screen. If a screen opens while a background run for that incident is in flight, the
+screen's engine waits for that run (at most 5 s) before it starts. If the wait times out
+(a hung request), it starts anyway; that is still safe because the server recognises a
+record it already has by its id and answers "duplicate".
+
+**Failure handling.** A 401 (session expired) stops the background run at once, keeps
+every unsent change, shows the re-login dialog, and resumes after re-login. An upload 401
+now does the same in the engine (it was ignored before). Logout with "delete local data"
+stops the background sync and waits for its current run (at most 5 s) before the local
+database is deleted. Network errors simply wait for the next 30 s tick.
+
+**Header indicator.** The header shows the total number of unsent changes across all
+incidents ("3 ej synkade"): inside the offline banner when offline, as a small grey label
+when online and something still waits (e.g. the server is down). It refreshes after every
+background run and every 5 s.
