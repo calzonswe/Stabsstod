@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import { seedConcurrentVersions } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 import i18n from '../i18n.ts';
 import Briefings from './Briefings.tsx';
 import { LocalStore } from '../localStore.js';
@@ -347,7 +348,7 @@ describe('Briefings (M24)', () => {
     expect(container.querySelector('[data-testid^="report-"]')).toBeNull();
   });
 
-  it('chief retracts a briefing with a reason (append-only)', async () => {
+  it('chief retracts a briefing with a reason (append-only); it stays struck through (D5)', async () => {
     const store = new LocalStore({ userId: 'user-m24-5' });
     const put = await seedBriefing(
       store,
@@ -371,11 +372,10 @@ describe('Briefings (M24)', () => {
     const confirmButtons = screen.getAllByRole('button', { name: 'Ta bort' });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('heading', { name: 'Översyn av stabsarbete' }),
-      ).toBeNull();
-    });
+    await screen.findByText('Anledning: Fel tidpunkt');
+    // No more write controls on the retracted briefing.
+    expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull();
+    await expectRetractedShownThenHidden('Översyn av stabsarbete', 'Fel tidpunkt');
 
     const records = (await store.getRecordsByIncident(INCIDENT)).filter(
       (r) => r.entityId === 'bf-5',

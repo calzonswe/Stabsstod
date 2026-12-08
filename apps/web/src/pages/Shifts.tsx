@@ -43,7 +43,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canCreate, canRetractEntity, entityOf, writeBlockReason } from '../writeContext.js';
 import { WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 const VERSIONED_TYPES = ['shift', 'handover_note'] as const;
 
@@ -175,16 +176,24 @@ export default function Shifts({
     return () => clearInterval(timer);
   }, []);
 
-  const liveShifts = useMemo(
+  // D5 (§5.2): retracted shifts/notes are listed struck through with the
+  // reason unless toggled off; a retraction in conflict stays visible (B9).
+  // Warnings, "on duty now" and the note form use live shifts only.
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const rosterShifts = useMemo(
     () =>
-      // B9: a retraction in conflict stays visible (badge reachable).
-      withConflictedRetractions(shifts, (id) => versions.get(id))
-        .filter((s) => !s.retracted && s.current)
+      withRetractions(shifts, (id) => versions.get(id), showRetracted)
+        .filter((s) => s.current)
         .map((s) => ({
           view: s,
           payload: s.current!.payload as ShiftPayload,
+          retractedReason: s.retracted ? s.retractReason : undefined,
         })),
-    [shifts, versions],
+    [shifts, versions, showRetracted],
+  );
+  const liveShifts = useMemo(
+    () => rosterShifts.filter((s) => s.retractedReason === undefined),
+    [rosterShifts],
   );
 
   const shiftInfos = useMemo(
@@ -298,15 +307,16 @@ export default function Shifts({
 
       {/* Roster grid per function */}
       <section className="bg-white border border-slate-200 rounded-lg shadow-sm p-4">
-        <h2 className="text-lg font-semibold text-slate-900 mb-2">
-          {t('shifts.roster')}
-        </h2>
-        {liveShifts.length === 0 ? (
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <h2 className="text-lg font-semibold text-slate-900">{t('shifts.roster')}</h2>
+          <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
+        </div>
+        {rosterShifts.length === 0 ? (
           <div className="text-sm text-slate-500">{t('shifts.empty')}</div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {functions.map((fn) => {
-              const fnShifts = liveShifts
+              const fnShifts = rosterShifts
                 .filter((s) => s.payload.functionId === fn.id)
                 .sort(
                   (a, b) =>
@@ -325,14 +335,15 @@ export default function Shifts({
                     <div className="text-xs text-slate-500">—</div>
                   ) : (
                     <ul className="space-y-2">
-                      {fnShifts.map(({ view, payload }) => (
+                      {fnShifts.map(({ view, payload, retractedReason }) => (
                         <ShiftRow
                           key={view.entityId}
                           view={view}
                           payload={payload}
+                          retractedReason={retractedReason}
                           userName={nameOf(payload.userId)}
                           roleLabel={roleLabel(payload.role)}
-                          canManage={canSchedule}
+                          canManage={canSchedule && retractedReason === undefined}
                           onRetract={retractShift}
                           actions={actionsFor(view.entityId, 'shift')}
                         />
@@ -353,10 +364,8 @@ export default function Shifts({
           { entityType: 'handover_note', functionId: fn.id, payload: {}, kind: 'put' },
           incidentStatus,
         );
-        const fnNotes = withConflictedRetractions(notes, (id) => versions.get(id))
-          .filter(
-            (n) => !n.retracted && n.current && n.functionId === fn.id,
-          )
+        const fnNotes = withRetractions(notes, (id) => versions.get(id), showRetracted)
+          .filter((n) => n.current && n.functionId === fn.id)
           .sort(
             (a, b) =>
               (b.current?.createdAtClient ?? '').localeCompare(
@@ -392,7 +401,8 @@ export default function Shifts({
                         : id
                     }
                     nameOf={nameOf}
-                    canRetract={canRetractEntity(
+                    retractedReason={n.retracted ? n.retractReason : undefined}
+                    canRetract={!n.retracted && canRetractEntity(
                       actor,
                       'handover_note',
                       versions.get(n.entityId) ?? entityOf(n),
@@ -627,6 +637,8 @@ function ScheduleShiftForm({
 interface ShiftRowProps {
   view: ShiftView;
   payload: ShiftPayload;
+  /** Set (string or null) when the shift is shown as retracted (D5). */
+  retractedReason?: string | null;
   userName: string;
   roleLabel: string;
   canManage: boolean;
@@ -637,6 +649,7 @@ interface ShiftRowProps {
 function ShiftRow({
   view,
   payload,
+  retractedReason,
   userName,
   roleLabel,
   canManage,
@@ -655,16 +668,19 @@ function ShiftRow({
   return (
     <li
       data-testid={`shift-row-${view.entityId}`}
-      className="text-sm border-b border-slate-100 pb-1"
+      className={`text-sm border-b border-slate-100 pb-1 ${
+        retractedReason !== undefined ? 'opacity-70' : ''
+      }`}
     >
+      {retractedReason !== undefined && <RetractedNote reason={retractedReason} />}
       <div className="font-medium text-slate-800 flex items-center justify-between gap-2">
-        <span>
+        <span className={retractedReason !== undefined ? RETRACTED_TEXT : ''}>
           {userName}{' '}
           <span className="text-slate-500 font-normal">({roleLabel})</span>
         </span>
         {actions}
       </div>
-      <div className="text-slate-700">
+      <div className={`text-slate-700 ${retractedReason !== undefined ? RETRACTED_TEXT : ''}`}>
         {formatWhen(payload.start)} – {formatWhen(payload.end)}{' '}
         <span className="text-slate-500">
           ({formatDuration(Date.parse(payload.end) - Date.parse(payload.start))})
@@ -725,6 +741,8 @@ interface NoteRowProps {
   payload: HandoverNotePayload;
   shiftLabel: (id: string) => string;
   nameOf: (id: string) => string;
+  /** Set (string or null) when the note is shown as retracted (D5). */
+  retractedReason?: string | null;
   canRetract: boolean;
   onRetract: (entityId: string, reason: string) => Promise<void>;
   actions: ReactNode;
@@ -735,6 +753,7 @@ function NoteRow({
   payload,
   shiftLabel,
   nameOf,
+  retractedReason,
   canRetract,
   onRetract,
   actions,
@@ -751,8 +770,11 @@ function NoteRow({
   return (
     <li
       data-testid={`note-${view.entityId}`}
-      className="border border-slate-200 rounded p-2 text-sm bg-slate-50"
+      className={`border border-slate-200 rounded p-2 text-sm bg-slate-50 ${
+        retractedReason !== undefined ? 'opacity-70' : ''
+      }`}
     >
+      {retractedReason !== undefined && <RetractedNote reason={retractedReason} />}
       <div className="text-slate-800">
         <span className="font-medium">{nameOf(payload.fromUserId)}</span>
         {' → '}
@@ -762,7 +784,13 @@ function NoteRow({
           {payload.shiftId ? shiftLabel(payload.shiftId) : t('shifts.note.standalone')}
         </span>
       </div>
-      <div className="text-slate-800 whitespace-pre-wrap">{payload.text}</div>
+      <div
+        className={`text-slate-800 whitespace-pre-wrap ${
+          retractedReason !== undefined ? RETRACTED_TEXT : ''
+        }`}
+      >
+        {payload.text}
+      </div>
       <div className="text-xs text-slate-500 flex items-center justify-between gap-2">
         <span>{formatWhen(view.current!.createdAtClient)}</span>
         {actions}

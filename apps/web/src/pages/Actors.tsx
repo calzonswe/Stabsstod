@@ -33,7 +33,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 const ACTOR_TYPES = ['actor'] as const;
 
@@ -114,23 +115,28 @@ export default function Actors({
   // the server runs on push.
   const target = useWriteTarget(actor, 'actor', incidentStatus);
 
-  const live = useMemo(
+  // D5 (§5.2): retracted actors are listed struck through with the reason
+  // unless toggled off; a retraction in conflict stays visible (B9). The
+  // graph and relation targets use live actors only.
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const shown = useMemo(
     () =>
-      // B9: a retraction in conflict stays visible (badge reachable).
-      withConflictedRetractions(actors, (id) => versions.get(id))
-        .filter((a) => !a.retracted && a.current)
+      withRetractions(actors, (id) => versions.get(id), showRetracted)
+        .filter((a) => a.current)
         .map((a) => ({
           view: a,
           payload: a.current!.payload as ActorPayload,
+          retractedReason: a.retracted ? a.retractReason : undefined,
         })),
-    [actors, versions],
+    [actors, versions, showRetracted],
   );
+  const live = useMemo(() => shown.filter((a) => a.retractedReason === undefined), [shown]);
 
   const nameOf = (entityId: string): string =>
     live.find((a) => a.view.entityId === entityId)?.payload.name ??
     t('actors.unknown');
 
-  const filtered = live.filter(({ payload }) => {
+  const filtered = shown.filter(({ payload }) => {
     const q = search.trim().toLowerCase();
     const matchesSearch =
       q === '' ||
@@ -191,6 +197,7 @@ export default function Actors({
             </option>
           ))}
         </select>
+        <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
       </div>
 
       {/* List */}
@@ -198,19 +205,20 @@ export default function Actors({
         <div className="text-sm text-slate-500">{t('actors.empty')}</div>
       ) : (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map(({ view, payload }) => (
+          {filtered.map(({ view, payload, retractedReason }) => (
             <ActorCard
               key={view.entityId}
               view={view}
               payload={payload}
-              canMaintain={canEditEntity(
+              retractedReason={retractedReason}
+              canMaintain={retractedReason === undefined && canEditEntity(
                 actor,
                 'actor',
                 versions.get(view.entityId) ?? entityOf(view),
                 undefined,
                 incidentStatus,
               )}
-              canRetract={canRetractEntity(
+              canRetract={retractedReason === undefined && canRetractEntity(
                 actor,
                 'actor',
                 versions.get(view.entityId) ?? entityOf(view),
@@ -383,6 +391,8 @@ function CreateActorForm({ onCreated }: CreateActorFormProps) {
 interface ActorCardProps {
   view: ActorView;
   payload: ActorPayload;
+  /** Set (string or null) when the actor is shown as retracted (D5). */
+  retractedReason?: string | null;
   canMaintain: boolean;
   canRetract: boolean;
   others: LiveActor[];
@@ -398,6 +408,7 @@ interface ActorCardProps {
 function ActorCard({
   view,
   payload,
+  retractedReason,
   canMaintain,
   canRetract,
   others,
@@ -431,10 +442,13 @@ function ActorCard({
   return (
     <li
       data-testid={`actor-card-${view.entityId}`}
-      className="bg-white border border-slate-200 rounded-lg shadow-sm p-4 space-y-2"
+      className={`bg-white border border-slate-200 rounded-lg shadow-sm p-4 space-y-2 ${
+        retractedReason !== undefined ? 'opacity-70' : ''
+      }`}
     >
+      {retractedReason !== undefined && <RetractedNote reason={retractedReason} />}
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className={retractedReason !== undefined ? RETRACTED_TEXT : ''}>
           <div className="font-semibold text-slate-900 flex items-center gap-2">
             <span
               className="inline-block w-3 h-3 rounded-full"

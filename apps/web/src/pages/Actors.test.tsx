@@ -20,6 +20,7 @@ import {
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import { seedConcurrentVersions } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 import i18n from '../i18n.ts';
 import Actors from './Actors.tsx';
 import { LocalStore } from '../localStore.js';
@@ -235,7 +236,7 @@ describe('Actors (M26)', () => {
     expect(screen.getByTestId('actor-edge-actor-a:actor-b')).toBeInTheDocument();
   });
 
-  it('retract with reason = retract record with parentIds; row gone', async () => {
+  it('retract with reason = retract record with parentIds; card struck through with the reason (D5)', async () => {
     const store = new LocalStore({ userId: 'user-m26-6' });
     const put = await seedActor(store, 'actor-a', 'Polisen', ActorStatus.involved, 'fn-1', { authorId: 'user-1' });
     component(actorFor('user-chief', 'chief_of_staff', []), store);
@@ -247,7 +248,11 @@ describe('Actors (M26)', () => {
     const confirms = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ta bort' });
     fireEvent.click(confirms[confirms.length - 1]);
 
-    await waitFor(() => expect(screen.queryByTestId('actor-card-actor-a')).toBeNull());
+    await screen.findByText('Anledning: Felaktig post');
+    expect(within(screen.getByTestId('actor-card-actor-a')).queryByRole('button', { name: 'Ta bort' })).toBeNull();
+    // Retracted actors are not drawn in the graph.
+    expect(screen.getByText('Inga aktörer att visa.')).toBeInTheDocument();
+    await expectRetractedShownThenHidden('Polisen', 'Felaktig post');
 
     const records = (await store.getRecordsByEntity('actor-a')).filter((r) => r.entityType === 'actor');
     expect(records.length).toBe(2);

@@ -12,7 +12,7 @@
 // belongs to / is requested for. Members of that function edit,
 // chief/deputy any, observers see only; retract = author or chief/deputy.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -33,9 +33,11 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 const RESOURCE_TYPES = ['resource'] as const;
+const SHIFT_TYPES = ['shift'] as const;
 
 export interface ResourcesProps {
   store: LocalStore | null;
@@ -100,14 +102,16 @@ export default function Resources({
   // the server runs on push.
   const target = useWriteTarget(actor, 'resource', incidentStatus);
 
-  const live = useMemo(
+  // D5 (§5.2): retracted resources are listed struck through with the
+  // reason unless toggled off; a retraction in conflict stays visible (B9).
+  // Summaries count live resources only.
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const shown = useMemo(
     () =>
-      // B9: a retraction in conflict stays visible (badge reachable).
-      withConflictedRetractions(resources, (id) => versions.get(id)).filter(
-        (r) => !r.retracted && r.current,
-      ),
-    [resources, versions],
+      withRetractions(resources, (id) => versions.get(id), showRetracted).filter((r) => r.current),
+    [resources, versions, showRetracted],
   );
+  const live = useMemo(() => shown.filter((r) => !r.retracted), [shown]);
 
   const entityFor = (view: { entityId: string; current: RecordEnvelope | null }) =>
     versions.get(view.entityId) ?? entityOf(view);
@@ -116,30 +120,19 @@ export default function Resources({
   // Staffing overview: functions vs members on duty
   // ------------------------------------------------------------------
 
-  const [shiftRecords, setShiftRecords] = useState<Array<{
-    entityId: string;
-    functionId: string | null;
-    payload: { userId: string; start: string; end: string };
-  }>>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!store) return;
-      const records = await store.getRecordsByIncident(incidentId);
-      const shifts = records
-        .filter((r) => r.entityType === 'shift' && r.kind === 'put')
-        .map((r) => ({
-          entityId: r.entityId,
-          functionId: r.functionId,
-          payload: r.payload as { userId: string; start: string; end: string },
-        }));
-      if (!cancelled) setShiftRecords(shifts);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [store, incidentId]);
+  // Current, non-retracted shifts; live (re-read on every store change, D5).
+  const shiftVersions = useEntityVersions(store, incidentId, SHIFT_TYPES);
+  const shiftRecords = useMemo(
+    () =>
+      Array.from(shiftVersions.values())
+        .filter((v) => !v.retracted && v.current?.kind === 'put')
+        .map((v) => ({
+          entityId: v.entityId,
+          functionId: v.current!.functionId,
+          payload: v.current!.payload as { userId: string; start: string; end: string },
+        })),
+    [shiftVersions],
+  );
 
   const now = Date.now();
   const onDutyUserIds = new Set(
@@ -186,10 +179,11 @@ export default function Resources({
 
       {/* Resource table */}
       <section className="bg-white border border-slate-200 rounded-lg shadow-sm p-4">
-        <h2 className="text-lg font-semibold text-slate-900 mb-2">
-          {t('resources.table')}
-        </h2>
-        {live.length === 0 ? (
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <h2 className="text-lg font-semibold text-slate-900">{t('resources.table')}</h2>
+          <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
+        </div>
+        {shown.length === 0 ? (
           <div className="text-sm text-slate-500">{t('resources.empty')}</div>
         ) : (
           <table className="w-full text-sm border-collapse">
@@ -201,15 +195,17 @@ export default function Resources({
                 <th scope="col" className="text-left pb-2">{t('resources.col.unit')}</th>
                 <th scope="col" className="text-left pb-2">{t('resources.col.location')}</th>
                 <th scope="col" className="text-left pb-2">{t('resources.col.status')}</th>
+                <th scope="col" className="text-left pb-2">{t('resources.form.notes')}</th>
                 <th scope="col" className="text-left pb-2">{t('resources.col.actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {live.map((resource) => (
+              {shown.map((resource) => (
                 <ResourceRow
                   key={resource.entityId}
                   resource={resource}
-                  canMaintain={canEditEntity(
+                  retractedReason={resource.retracted ? resource.retractReason : undefined}
+                  canMaintain={!resource.retracted && canEditEntity(
                     actor,
                     'resource',
                     entityFor(resource),
@@ -327,6 +323,8 @@ export default function Resources({
 
 interface ResourceRowProps {
   resource: ResourceView;
+  /** Set (string or null) when the resource is shown as retracted (D5). */
+  retractedReason?: string | null;
   canMaintain: boolean;
   canRetract: boolean;
   onRetract: (entityId: string, reason: string) => Promise<void>;
@@ -337,6 +335,7 @@ interface ResourceRowProps {
 
 function ResourceRow({
   resource,
+  retractedReason,
   canMaintain,
   canRetract,
   onRetract,
@@ -357,10 +356,17 @@ function ResourceRow({
     <tr
       key={resource.entityId}
       data-testid={`resource-row-${resource.entityId}`}
-      className="border-b border-slate-100"
+      className={`border-b border-slate-100 ${
+        retractedReason !== undefined ? `opacity-70 ${RETRACTED_TEXT}` : ''
+      }`}
     >
       <td className="py-2 text-slate-800">
         {payload.name}
+        {retractedReason !== undefined && (
+          <div>
+            <RetractedNote reason={retractedReason} />
+          </div>
+        )}
         <div>{actions}</div>
       </td>
       <td className="py-2 text-slate-700">

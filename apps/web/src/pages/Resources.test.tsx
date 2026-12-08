@@ -13,6 +13,8 @@ import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-li
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import { seedConcurrentVersions } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
+import { seedRetracted } from '../testConflict.js';
 import i18n from '../i18n.ts';
 import Resources from './Resources.tsx';
 import { LocalStore } from '../localStore.js';
@@ -224,7 +226,7 @@ describe('Resources (M27)', () => {
     });
   });
 
-  it('retract with reason = retract record with parentIds; row gone', async () => {
+  it('retract with reason = retract record with parentIds; row struck through with the reason (D5)', async () => {
     const store = new LocalStore({ userId: 'user-m27-2' });
     const put = await seedResource(
       store,
@@ -249,9 +251,9 @@ describe('Resources (M27)', () => {
       screen.getByTestId('resource-retract-confirm-res-2'),
     );
 
-    await waitFor(() =>
-      expect(screen.queryByTestId('resource-row-res-2')).toBeNull(),
-    );
+    await screen.findByText('Anledning: Avvecklad');
+    expect(screen.queryByTestId('resource-retract-toggle-res-2')).toBeNull();
+    await expectRetractedShownThenHidden('Brandbil', 'Avvecklad');
 
     const records = (await store.getRecordsByEntity('res-2')).filter(
       (r) => r.entityType === 'resource',
@@ -363,6 +365,28 @@ describe('Resources (M27)', () => {
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
     // fn-2: 1 member, 0 on duty → "0 / 1"
     expect(screen.getByText('0 / 1')).toBeInTheDocument();
+
+    // D5: a shift ingested after the page opened updates the overview, and
+    // a retracted shift no longer counts.
+    await seed(
+      store,
+      'sh-3',
+      'shift',
+      { functionId: 'fn-2', userId: 'user-3', start: iso(now - H), end: iso(now + H), role: 'staff_member' },
+      'fn-2',
+      { authorId: 'user-1' },
+    );
+    expect(await screen.findByText('1 / 1')).toBeInTheDocument();
+    await seedRetracted(store, {
+      entityId: 'sh-4',
+      entityType: 'shift',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payload: { functionId: 'fn-1', userId: 'user-2', start: iso(now - H), end: iso(now + H), role: 'staff_member' },
+      reason: 'Inställt',
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
   });
 
   it('observer sees table and summary but no write UI', async () => {

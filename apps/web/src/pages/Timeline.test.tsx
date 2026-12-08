@@ -9,7 +9,8 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
-import { seedConcurrentVersions } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 import i18n from '../i18n.ts';
 import Timeline from './Timeline.tsx';
 import { LocalStore } from '../localStore.js';
@@ -106,6 +107,20 @@ async function seedMany(
 describe('Timeline (M23)', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('a retracted event is listed struck through with its reason under the timeline (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m23-d5' });
+    await seedRetracted(store, {
+      entityId: 'te-d5',
+      entityType: 'timeline_event',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payload: { title: 'Inställd presskonferens', time: '2026-11-12T09:00:00Z', type: 'meeting', scope: 'external' },
+      reason: 'Flyttad',
+    });
+    component(actorFor('chief_of_staff'), store);
+    await expectRetractedShownThenHidden('Inställd presskonferens', 'Flyttad');
   });
 
   it('observer sees the items but no create button and no remove buttons', async () => {

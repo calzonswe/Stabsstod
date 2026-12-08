@@ -27,7 +27,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 const ATTACHMENT_TYPES = ['attachment'] as const;
 
@@ -113,13 +114,15 @@ export default function Attachments({
   const myFunctionId = target.functionId;
   const canUpload = target.canWrite;
 
+  // D5 (§5.2): retracted attachments are listed struck through with the
+  // reason unless toggled off; a retraction in conflict stays visible (B9).
+  const [showRetracted, setShowRetracted] = useShowRetracted();
   const live = useMemo(
     () =>
-      // B9: a retraction in conflict stays visible (badge reachable).
-      withConflictedRetractions(attachments, (id) => versions.get(id)).filter(
-        (a) => !a.retracted,
+      withRetractions(attachments, (id) => versions.get(id), showRetracted).filter(
+        (a) => a.current,
       ),
-    [attachments, versions],
+    [attachments, versions, showRetracted],
   );
 
   const canRetract = (view: AttachmentView): boolean =>
@@ -337,6 +340,7 @@ export default function Attachments({
           {downloadErr}
         </div>
       )}
+      <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
       {live.length === 0 ? (
         <div className="text-sm text-slate-500">{t('attachments.empty')}</div>
       ) : (
@@ -356,7 +360,7 @@ export default function Attachments({
               const hash = payload.hash;
               const upload = uploads.get(hash);
               const uploadStatus = upload?.status ?? 'uploaded';
-              const retractable = canRetract(view);
+              const retractable = !view.retracted && canRetract(view);
 
               return (
                 <tr
@@ -364,7 +368,12 @@ export default function Attachments({
                   className="border-b border-slate-100"
                 >
                   <td className="py-2 text-slate-800">
-                    {payload.filename}
+                    <span className={view.retracted ? RETRACTED_TEXT : ''}>{payload.filename}</span>
+                    {view.retracted && (
+                      <div>
+                        <RetractedNote reason={view.retractReason} />
+                      </div>
+                    )}
                     {(() => {
                       const v = versions.get(view.entityId);
                       return v ? (

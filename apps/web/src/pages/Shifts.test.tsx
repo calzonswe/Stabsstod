@@ -17,7 +17,8 @@ import {
 } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
-import { seedConcurrentVersions } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 import i18n from '../i18n.ts';
 import Shifts, { type MemberRef } from './Shifts.tsx';
 import { LocalStore } from '../localStore.js';
@@ -344,7 +345,7 @@ describe('Shifts (M25)', () => {
     });
   });
 
-  it('chief retracts a shift with a reason (append-only)', async () => {
+  it('chief retracts a shift with a reason (append-only); it stays struck through (D5)', async () => {
     const store = new LocalStore({ userId: 'user-m25-6' });
     const put = await seedShift(
       store,
@@ -365,9 +366,13 @@ describe('Shifts (M25)', () => {
     const confirmButtons = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ta bort' });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
-    await waitFor(() => {
-      expect(screen.queryByTestId('shift-row-sh-7')).toBeNull();
-    });
+    await screen.findByText('Anledning: Fel planering');
+    const retractedRow = screen.getByTestId('shift-row-sh-7');
+    expect(retractedRow.querySelector('.line-through')).not.toBeNull();
+    expect(within(retractedRow).queryByRole('button', { name: 'Ta bort' })).toBeNull();
+    fireEvent.click(screen.getAllByTestId('show-retracted')[0]);
+    await waitFor(() => expect(screen.queryByTestId('shift-row-sh-7')).toBeNull());
+    fireEvent.click(screen.getAllByTestId('show-retracted')[0]);
 
     const records = (await store.getRecordsByIncident(INCIDENT)).filter(
       (r) => r.entityId === 'sh-7',
@@ -452,6 +457,20 @@ describe('Shifts (M25)', () => {
 
 describe('Shifts write path (B11)', () => {
   afterEach(cleanup);
+
+  it('a retracted handover note is shown struck through with its reason (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-d5-note' });
+    await seedRetracted(store, {
+      entityId: 'note-d5',
+      entityType: 'handover_note',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      payload: { fromUserId: 'user-x', text: 'Felaktig notering' },
+      reason: 'Fel person',
+    });
+    component(actorFor('user-chief', 'chief_of_staff'), store);
+    await expectRetractedShownThenHidden('Felaktig notering', 'Fel person');
+  });
 
   it("staff may not retract another author's handover note in their function", async () => {
     const store = new LocalStore({ userId: 'user-b11-sh1' });

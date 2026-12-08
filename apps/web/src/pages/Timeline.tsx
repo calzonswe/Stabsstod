@@ -27,6 +27,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
+import { withRetractions } from '../conflictVisibility.js';
 
 export interface TimelineProps {
   store: LocalStore | null;
@@ -64,14 +66,16 @@ export default function Timeline({
 
   // B9: versions of the manual events (the markers are too small to carry
   // the conflict/history controls, so they get a compact list below).
+  // D5 (§5.2): the time axis shows live events only; the compact list
+  // below also lists retracted events, struck through with the reason,
+  // unless toggled off (a conflicted retraction always stays, B9).
   const eventVersions = useEntityVersions(store, incidentId, TIMELINE_TYPES);
+  const [showRetracted, setShowRetracted] = useShowRetracted();
   const versionedEvents = useMemo(
     () =>
-      Array.from(eventVersions.values())
-        // Hide retracted events — unless the retraction is itself in conflict.
-        .filter((v) => !v.retracted || v.conflict)
+      withRetractions(Array.from(eventVersions.values()), (id) => eventVersions.get(id), showRetracted)
         .sort((a, b) => eventTime(a).localeCompare(eventTime(b))),
-    [eventVersions],
+    [eventVersions, showRetracted],
   );
   const hasConflict = versionedEvents.some((v) => v.conflict);
   const fieldLabels = useMemo(
@@ -149,6 +153,7 @@ export default function Timeline({
         }}
       />
 
+      <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
       {versionedEvents.length > 0 && (
         <details open={hasConflict} className="border border-slate-200 rounded p-2 text-sm">
           <summary className="cursor-pointer text-slate-700">
@@ -162,8 +167,11 @@ export default function Timeline({
               return (
                 <li key={v.entityId} className="flex items-center justify-between gap-2">
                   <span className="truncate">
-                    {p?.title ?? v.entityId}
-                    {p?.time ? ` · ${formatDateTime(p.time)}` : ''}
+                    <span className={v.retracted ? RETRACTED_TEXT : ''}>
+                      {p?.title ?? v.entityId}
+                      {p?.time ? ` · ${formatDateTime(p.time)}` : ''}
+                    </span>{' '}
+                    {v.retracted && <RetractedNote reason={v.retractReason} />}
                   </span>
                   <EntityActions
                     entity={v}

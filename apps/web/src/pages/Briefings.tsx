@@ -43,7 +43,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canCreate, writeBlockReason } from '../writeContext.js';
 import { WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withConflictedRetractions, withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 const REPORT_TYPES = ['briefing_report'] as const;
 
@@ -195,16 +196,24 @@ export default function Briefings({
     return () => clearInterval(timer);
   }, []);
 
-  const liveBriefings = useMemo(
+  // D5 (§5.2): retracted briefings are listed struck through with the
+  // reason unless toggled off; a retraction in conflict stays visible (B9).
+  // The countdown uses live briefings only.
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const shownBriefings = useMemo(
     () =>
-      // B9: a retraction in conflict stays visible (badge reachable).
-      withConflictedRetractions(briefings, (id) => briefings.find((x) => x.entityId === id))
-        .filter((b) => !b.retracted && b.current)
+      withRetractions(briefings, (id) => briefings.find((x) => x.entityId === id), showRetracted)
+        .filter((b) => b.current)
         .map((b) => ({
           view: b,
           payload: b.current!.payload as BriefingPayload,
+          retractedReason: b.retracted ? b.retractReason : undefined,
         })),
-    [briefings],
+    [briefings, showRetracted],
+  );
+  const liveBriefings = useMemo(
+    () => shownBriefings.filter((b) => b.retractedReason === undefined),
+    [shownBriefings],
   );
 
   const next = useMemo(
@@ -255,17 +264,35 @@ export default function Briefings({
         />
       )}
 
-      {liveBriefings.length === 0 && (
+      <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
+      {shownBriefings.length === 0 && (
         <div className="text-slate-500">{t('briefings.empty')}</div>
       )}
 
-      {[...liveBriefings]
+      {[...shownBriefings]
         .sort(
           (a, b) =>
             new Date(a.payload.scheduledAt).getTime() -
             new Date(b.payload.scheduledAt).getTime(),
         )
-        .map(({ view, payload }) => (
+        .map(({ view, payload, retractedReason }) =>
+          retractedReason !== undefined ? (
+            <section
+              key={view.entityId}
+              className="bg-white border border-slate-200 rounded-lg shadow-sm p-4 space-y-1 opacity-70"
+            >
+              <header className="flex flex-wrap items-center gap-2">
+                <h3 className={`text-lg font-semibold text-slate-900 ${RETRACTED_TEXT}`}>
+                  {payload.title}
+                </h3>
+                <span className={`text-sm text-slate-600 ${RETRACTED_TEXT}`}>
+                  {formatWhen(payload.scheduledAt)}
+                </span>
+                {renderActions(view, 'briefing')}
+              </header>
+              <RetractedNote reason={retractedReason} />
+            </section>
+          ) : (
           <BriefingCard
             key={view.entityId}
             view={view}
@@ -284,7 +311,8 @@ export default function Briefings({
               return v ? renderActions(v, 'report') : null;
             }}
           />
-        ))}
+          ),
+        )}
     </div>
   );
 }
