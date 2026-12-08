@@ -44,11 +44,19 @@ describe('server-side must-change-password enforcement', () => {
     }
     const post = await app.inject({
       method: 'POST',
-      url: '/api/sync',
+      url: '/api/sync/push',
       headers: { cookie, 'content-type': 'application/json' },
       body: '{}',
     });
     expect(post.statusCode).toBe(403);
+  });
+
+  it('cannot be bypassed with a percent-encoded path (final review I1)', async () => {
+    const cookie = await login();
+    for (const url of ['/%61pi/incidents', '/api/incident%73', '/api/%61uth/sessions']) {
+      const res = await app.inject({ method: 'GET', url, headers: { cookie } });
+      expect(res.statusCode, url).toBe(403);
+    }
   });
 
   it('still allows me, health, change-password and logout', async () => {

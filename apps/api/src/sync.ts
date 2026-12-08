@@ -33,17 +33,18 @@ import { sessionId as sessionIdFromAuth } from './auth.js';
 type SSEClient = {
   res: ServerResponse;
   incidentId: string;
+  userId: string;
 };
 
 const clientsByIncident = new Map<string, Set<SSEClient>>();
 
-function sseSubscribe(incidentId: string, res: ServerResponse): SSEClient {
+function sseSubscribe(incidentId: string, userId: string, res: ServerResponse): SSEClient {
   let clients = clientsByIncident.get(incidentId);
   if (!clients) {
     clients = new Set();
     clientsByIncident.set(incidentId, clients);
   }
-  const client: SSEClient = { res, incidentId };
+  const client: SSEClient = { res, incidentId, userId };
   clients.add(client);
   return client;
 }
@@ -175,6 +176,19 @@ type PushResult =
 export function closeAllSseStreams(): void {
   for (const clients of clientsByIncident.values()) {
     for (const client of [...clients]) client.res.end();
+  }
+}
+
+/**
+ * End every open SSE stream of one user (final review I1/M11): called when an
+ * admin disables the user or resets their password, so a revoked session
+ * stops receiving live updates at once instead of at its next reconnect.
+ */
+export function closeSseStreamsForUser(userId: string): void {
+  for (const clients of clientsByIncident.values()) {
+    for (const client of [...clients]) {
+      if (client.userId === userId) client.res.end();
+    }
   }
 }
 
@@ -502,7 +516,7 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
     reply.raw.write(': connected\n\n');
 
-    const client = sseSubscribe(incidentId, reply.raw);
+    const client = sseSubscribe(incidentId, sessionUser.user_id, reply.raw);
     const interval = sseHeartbeat(reply.raw);
 
     reply.raw.on('close', () => {

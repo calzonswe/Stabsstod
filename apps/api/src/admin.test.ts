@@ -174,6 +174,8 @@ describe('admin users and settings', () => {
       const reenablePool = new Pool({ connectionString: TEST_DATABASE_URL });
       await reenablePool.query('UPDATE users SET disabled = false WHERE id = $1', [regularUserId]);
       await reenablePool.end();
+      // Disabling ended the user's sessions (final review I1): log in again.
+      userToken = await loginAs(app, 'regularuser', 'user123');
     });
 
     it('returns 403 for non-admin', async () => {
@@ -207,6 +209,23 @@ describe('admin users and settings', () => {
         ...jsonBody({ username: 'regularuser', password: body.tempPassword }),
       });
       expect(login.statusCode).toBe(200);
+
+      // The reset ended the user's old sessions (final review I1).
+      const old = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { cookie: `session=${userToken}` },
+      });
+      expect(old.statusCode).toBe(401);
+
+      // Restore the original password and log in again for later tests.
+      const restorePool = new Pool({ connectionString: TEST_DATABASE_URL });
+      await restorePool.query(
+        'UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2',
+        [await hash('user123'), regularUserId],
+      );
+      await restorePool.end();
+      userToken = await loginAs(app, 'regularuser', 'user123');
     });
 
     it('returns 403 for non-admin', async () => {

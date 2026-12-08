@@ -93,9 +93,13 @@ export function registerAuth(app: FastifyInstance, config: { NODE_ENV: string },
     'GET /api/health',
   ]);
   app.addHook('onRequest', async (req, reply) => {
-    const path = req.url.split('?')[0];
-    if (!path.startsWith('/api/')) return;
-    if (MUST_CHANGE_ALLOWED.has(`${req.method} ${path}`)) return;
+    // Decide from the route Fastify matched, never from the raw URL: the
+    // router decodes the path first, so /%61pi/incidents reaches the
+    // /api/incidents handler (final review I1). No matched route (404) or a
+    // non-API route (static files, maps) is not gated.
+    const route = req.routeOptions.url;
+    if (!route || !route.startsWith('/api/')) return;
+    if (MUST_CHANGE_ALLOWED.has(`${req.method} ${route}`)) return;
     const token = req.cookies?.[SESSION_COOKIE];
     if (!token) return; // not logged in: the route's own 401 handling applies
     const { rows } = await pool.query(
@@ -197,7 +201,7 @@ export function registerAuth(app: FastifyInstance, config: { NODE_ENV: string },
       `SELECT u.id AS user_id, u.username, u.role, u.must_change_password
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.id = $1 AND s.expires_at > now()`,
+       WHERE s.id = $1 AND s.expires_at > now() AND u.disabled = false`,
       [sid],
     );
     const row = rows[0];
@@ -303,7 +307,7 @@ export function registerAuth(app: FastifyInstance, config: { NODE_ENV: string },
       `SELECT u.id AS user_id, u.password_hash
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.id = $1 AND s.expires_at > now()`,
+       WHERE s.id = $1 AND s.expires_at > now() AND u.disabled = false`,
       [sid],
     );
     const row = rows[0];

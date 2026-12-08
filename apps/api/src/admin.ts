@@ -4,6 +4,17 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { hash } from '@node-rs/argon2';
 import { generateTempPassword, passwordPolicyViolations, sessionId } from './auth.js';
+import { closeSseStreamsForUser } from './sync.js';
+
+/**
+ * End every session and live-update stream of a user (final review I1): used
+ * on disable and on admin password reset, so a stolen or forgotten device is
+ * logged out at once.
+ */
+async function revokeUserSessions(pool: Pool, userId: string): Promise<void> {
+  await pool.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+  closeSseStreamsForUser(userId);
+}
 
 type AuthedUser = {
   id: string;
@@ -132,6 +143,9 @@ export function registerAdmin(
     }
     const { id } = req.params as { id: string };
     await pool.query('UPDATE users SET disabled = $1 WHERE id = $2', [parsed.data.disabled, id]);
+    if (parsed.data.disabled) {
+      await revokeUserSessions(pool, id);
+    }
     return reply.send({ ok: true });
   });
 
@@ -148,6 +162,7 @@ export function registerAdmin(
       'UPDATE users SET password_hash = $1, must_change_password = true WHERE id = $2',
       [passwordHash, id],
     );
+    await revokeUserSessions(pool, id);
     return reply.send({ ok: true, tempPassword });
   });
 
