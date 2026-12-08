@@ -129,6 +129,10 @@ export class LocalStore {
     if (!this.db) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const Dexie = (await loadDexie()) as any;
+      // Two first calls can race across the await above: the one resuming
+      // second must reuse the first one's handle, or writes made through the
+      // first handle become invisible behind a second database object.
+      if (this.db) return this.db;
       const opts: Record<string, unknown> = {};
       const idb = (globalThis as { indexedDB?: unknown }).indexedDB;
       if (idb) opts.indexedDB = idb;

@@ -342,3 +342,14 @@ describe('LocalStore.shutdown (B6)', () => {
     await expect(store.delete()).resolves.toBeUndefined();
   });
 });
+
+describe('LocalStore — first-open race (B11 fix round 1)', () => {
+  it('a write and a read started together on a fresh store use the same database', async () => {
+    const store = new LocalStore({ userId: 'user-race-1' });
+    const record = makeRecord({ id: 'race-1', entityId: 'race-entity' });
+    // Both calls open the store concurrently (no earlier call opened it).
+    const [, pendingDuring] = await Promise.all([store.addLocalRecord(record), store.getPendingOutbox()]);
+    expect(pendingDuring.length).toBeLessThanOrEqual(1);
+    expect(await store.getPendingOutbox()).toHaveLength(1);
+  });
+});

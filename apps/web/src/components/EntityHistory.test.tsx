@@ -93,10 +93,8 @@ describe('EntityHistory', () => {
       </I18nextProvider>,
     );
 
-    // The dialog is portalled to <body>; earlier tests' dialogs are still
-    // mounted (no auto-cleanup), so take the newest one.
-    const closeBtns = document.body.querySelectorAll('button[aria-label="Stäng"]');
-    const closeBtn = closeBtns[closeBtns.length - 1];
+    // The dialog is portalled to <body> (cleanup runs after each test).
+    const closeBtn = document.body.querySelector('button[aria-label="Stäng"]');
     expect(closeBtn).not.toBeNull();
     fireEvent.click(closeBtn!);
     expect(onClose).toHaveBeenCalledTimes(1);

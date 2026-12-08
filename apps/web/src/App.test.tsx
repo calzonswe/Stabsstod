@@ -51,11 +51,13 @@ describe('language switch', () => {
       </I18nextProvider>,
     );
 
-    const switchButtons = screen.getAllByText(/Svenska →/);
+    // Wait for the auth fetch (this test used to rely on the previous test's
+    // DOM still being mounted; cleanup now runs after each test).
+    const switchButtons = await screen.findAllByText(/Svenska →/);
     expect(switchButtons.length).toBeGreaterThan(0);
-    await switchButtons[0].click();
+    switchButtons[0].click();
 
-    const welcomes = screen.getAllByText('Welcome');
+    const welcomes = await screen.findAllByText('Welcome');
     expect(welcomes.length).toBeGreaterThan(0);
     expect(welcomes[0]).toBeInTheDocument();
   });
