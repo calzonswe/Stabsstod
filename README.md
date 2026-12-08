@@ -32,9 +32,10 @@ without them, on purpose):
   first login.
 
 Optional: `TRUST_PROXY=1` only if one reverse proxy in front of the app sets the
-client address (see below) and only while port 3000 is reachable by the proxy alone; `BIND_ADDRESS` chooses which address the app listens on
-(default `127.0.0.1`, meaning only this computer; use `0.0.0.0` or the server's LAN
-address to let other computers connect).
+client address (see below), and only if nothing except the proxy can reach port 3000;
+`BIND_ADDRESS` chooses which address the app listens on (default `127.0.0.1`, meaning
+only this computer; use `0.0.0.0` or the server's LAN address to let other computers
+connect).
 
 ### 2. Start, stop, update
 

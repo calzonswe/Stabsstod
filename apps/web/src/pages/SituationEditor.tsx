@@ -23,6 +23,7 @@ import {
   useSituationSnapshots,
   type SituationSnapshotPayloadShape,
 } from '../hooks/useSituationSnapshots.js';
+import { useEditBase } from '../hooks/useEditBase.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
@@ -108,12 +109,9 @@ export default function SituationEditor({
   // F1 (D5 fix round 1): the heads when the user started editing. Saved as
   // the new version's parents, so a version that arrived meanwhile becomes
   // a conflict (resolved with the conflict UI) instead of being replaced.
-  const baseRef = useRef<string[] | null>(null);
-  const headsKey = (snapshot?.heads ?? []).map((h) => h.id).sort().join(',');
+  const editBase = useEditBase(store, incidentId, 'situation_snapshot');
   function markEdit() {
-    if (baseRef.current === null) {
-      baseRef.current = (snapshot?.heads ?? []).map((h) => h.id);
-    }
+    void editBase.begin().catch(() => undefined);
     dirtyRef.current = true;
     editSeq.current += 1;
   }
@@ -138,6 +136,7 @@ export default function SituationEditor({
     setSaving(true);
     const seqAtSave = editSeq.current;
     try {
+      const base = await editBase.ensure();
       const savedId = await saveVersion({
         whatHappened: whatHappened.trim() || undefined,
         current: current.trim() || undefined,
@@ -148,14 +147,14 @@ export default function SituationEditor({
           slutsats: slutsats.trim() || undefined,
         },
         protectedValues,
-      }, target.functionId, baseRef.current ?? undefined);
+      }, target.functionId, base);
       if (savedId) {
         if (editSeq.current === seqAtSave) {
           dirtyRef.current = false;
-          baseRef.current = null;
+          editBase.reset();
         } else {
           // Kept typing during the save: continue from the version just saved.
-          baseRef.current = [savedId];
+          editBase.adopt([savedId]);
         }
       }
     } finally {
@@ -313,7 +312,7 @@ export default function SituationEditor({
         <h3 className="text-sm font-semibold text-slate-700">
           {t('situation.editorTitle')}
         </h3>
-        {baseRef.current !== null && baseRef.current.slice().sort().join(',') !== headsKey && (
+        {editBase.stale && (
           <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
             {t('editor.newerVersion')}
           </p>

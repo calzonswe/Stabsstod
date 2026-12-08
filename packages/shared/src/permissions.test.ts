@@ -578,6 +578,9 @@ describe('jsonEqual (D5.a)', () => {
     expect(jsonEqual(a, b)).toBe(false);
     expect(jsonEqual(a, JSON.parse('{"__proto__": {"x": 1}}'))).toBe(true);
     expect(jsonEqual(a, JSON.parse('{"__proto__": {"x": 2}}'))).toBe(false);
+    // Same key count; "__proto__" is own on the left, only inherited on the right
+    // (`in` would say true: the right object's prototype chain has __proto__).
+    expect(jsonEqual(JSON.parse('{"__proto__": {}}'), { x: {} })).toBe(false);
   });
 
   it('treats undefined-valued keys as absent and compares nested values', () => {

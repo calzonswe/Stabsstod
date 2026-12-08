@@ -23,6 +23,7 @@ import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canCreate, canEditEntity, canRetractEntity } from '../writeContext.js';
 import { RetractDialog, RetractedNote, RETRACTED_TEXT } from '../components/Retracted.js';
+import { useEditBase } from '../hooks/useEditBase.js';
 import { retractReasonOf } from '../conflictVisibility.js';
 import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
@@ -128,14 +129,13 @@ function MissionSection({
   const [retractOpen, setRetractOpen] = useState(false);
   // F1 (D5 fix round 1): the heads when editing started become the saved
   // version's parents, so a version that arrives meanwhile is a conflict.
-  const [base, setBase] = useState<string[] | null>(null);
-  const headsKey = (mission?.heads ?? []).map((h) => h.id).sort().join(',');
+  const editBase = useEditBase(store, incidentId, 'mission');
   function toggleEditor() {
     if (editing) {
       setEditing(false);
-      setBase(null);
+      editBase.reset();
     } else {
-      setBase((mission?.heads ?? []).map((h) => h.id));
+      void editBase.begin().catch(() => undefined);
       setEditing(true);
     }
   }
@@ -184,9 +184,9 @@ function MissionSection({
         staffShouldNotDo: shouldNotDo.trim() || undefined,
         deadline: deadline ? fromDateTimeLocal(deadline, tz) : undefined,
         issuedBy: authorId,
-      }, base ?? undefined);
+      }, await editBase.ensure());
       setEditing(false);
-      setBase(null);
+      editBase.reset();
     } finally {
       setSaving(false);
     }
@@ -298,7 +298,7 @@ function MissionSection({
         <div className="text-slate-500 text-sm">{t('mission.noMission')}</div>
       )}
 
-      {editing && base !== null && [...base].sort().join(',') !== headsKey && (
+      {editing && editBase.stale && (
         <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
           {t('editor.newerVersion')}
         </p>
@@ -403,14 +403,13 @@ function DirectionSection({
   const [divergenceNote, setDivergenceNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [retractOpen, setRetractOpen] = useState(false);
-  const [base, setBase] = useState<string[] | null>(null); // F1, see mission
-  const headsKey = (direction?.heads ?? []).map((h) => h.id).sort().join(',');
+  const editBase = useEditBase(store, incidentId, 'direction');
   function toggleEditor() {
     if (editing) {
       setEditing(false);
-      setBase(null);
+      editBase.reset();
     } else {
-      setBase((direction?.heads ?? []).map((h) => h.id));
+      void editBase.begin().catch(() => undefined);
       setEditing(true);
     }
   }
@@ -441,9 +440,9 @@ function DirectionSection({
         actual: actual.trim() || undefined,
         divergenceNote: divergenceNote.trim() || undefined,
         validFrom: new Date().toISOString(),
-      }, base ?? undefined);
+      }, await editBase.ensure());
       setEditing(false);
-      setBase(null);
+      editBase.reset();
     } finally {
       setSaving(false);
     }
@@ -529,7 +528,7 @@ function DirectionSection({
         </div>
       )}
 
-      {editing && base !== null && [...base].sort().join(',') !== headsKey && (
+      {editing && editBase.stale && (
         <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
           {t('editor.newerVersion')}
         </p>

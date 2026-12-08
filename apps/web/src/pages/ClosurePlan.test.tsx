@@ -2,7 +2,7 @@
 // version names the current heads as parents (no accidental conflicts).
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
@@ -75,6 +75,8 @@ describe('ClosurePlan (B9)', () => {
     });
     component(store);
     fireEvent.click(await screen.findByRole('button', { name: 'Redigera' }));
+    // The base is read from the store; wait for that read (store ops are FIFO).
+    await act(async () => { await store.getRecordsByIncident(INCIDENT); });
     expect(screen.queryByText(/En nyare version har kommit in medan du redigerade/)).toBeNull();
     // A colleague's newer version (child of v1) arrives while editing.
     const { record, state } = newRecord({
@@ -101,6 +103,24 @@ describe('ClosurePlan (B9)', () => {
       const mine = recs.find((r) => r.authorId === 'user-1');
       expect(mine?.parentIds).toEqual([v1!.id]);
       expect(materializeOne(recs, entityId)?.conflict).toBe(true);
+    });
+  });
+
+  it('D7: the first version (nothing saved yet) is one record without parents, no conflict', async () => {
+    const store = new LocalStore({ userId: 'user-closure_plan-d7-first' });
+    const entityId = `closure-plan-${INCIDENT}`;
+    component(store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Redigera' }));
+    await act(async () => { await store.getRecordsByIncident(INCIDENT); });
+    fireEvent.change(screen.getByPlaceholderText('Vad ska göras'), { target: { value: 'Loggbok' } });
+    fireEvent.change(screen.getByPlaceholderText('Ägare'), { target: { value: 'Stabschef' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lägg till' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity(entityId);
+      expect(recs).toHaveLength(1);
+      expect(recs[0]!.parentIds).toEqual([]);
+      expect(materializeOne(recs, entityId)?.conflict).toBe(false);
     });
   });
 });

@@ -9,16 +9,17 @@
 
 import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import type { Actor } from '@stabsstod/shared';
-import { fixedEntityId, materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { fixedEntityId, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
+import { useEditBase } from '../hooks/useEditBase.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { IncidentStatusControl } from '../components/IncidentStatusControl.js';
 import { resolvePermissions } from '../entityPermissions.js';
@@ -114,17 +115,15 @@ export function ClosurePlan({
   const versions = useEntityVersions(store, incidentId, CLOSURE_TYPES);
   const planEntityId = fixedEntityId('closure_plan', incidentId);
   const planEntity = versions.get(planEntityId);
-  // D7: the heads when the user opened the editor. Saved as the new version's
-  // parents, so a version that arrived meanwhile becomes a conflict instead of
-  // being silently replaced.
-  const baseRef = useRef<string[] | null>(null);
-  const headsKey = (planEntity?.heads ?? []).map((h) => h.id).sort().join(',');
+  // D7: the heads when the user opened the editor, read from the store (not
+  // from the async-loaded versions above), become the new version's parents.
+  const editBase = useEditBase(store, incidentId, 'closure_plan');
   function startEditing() {
-    baseRef.current = (planEntity?.heads ?? []).map((h) => h.id);
+    void editBase.begin().catch(() => undefined);
     setEditing(true);
   }
   function cancelEditing() {
-    baseRef.current = null;
+    editBase.reset();
     setEditing(false);
   }
   const fieldLabels = useMemo(
@@ -197,13 +196,7 @@ export function ClosurePlan({
       // A new version of the single plan entity: the current heads are its
       // parents (parentIds [] made every save a new concurrent head, i.e. a
       // permanent conflict once two versions existed).
-      // D7: parents = the heads from when editing started. Fallback (should
-      // not happen): the heads now.
-      let parentIds = baseRef.current;
-      if (parentIds === null) {
-        const existing = await store.getRecordsByEntity(planEntityId);
-        parentIds = (materializeOne(existing, planEntityId)?.heads ?? []).map((h) => h.id);
-      }
+      const parentIds = await editBase.ensure();
       const state = loadHlcState();
       const { record, state: nextState } = newRecord({
         entityId: planEntityId,
@@ -221,14 +214,14 @@ export function ClosurePlan({
       });
       saveHlcState(nextState, getDeviceId());
       await store.addLocalRecord(record);
-      baseRef.current = null;
+      editBase.reset();
       setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to save closure plan');
     } finally {
       setSaving(false);
     }
-  }, [store, incidentId, planEntityId, authorId, items, status, announcedAt, canWrite, saving]);
+  }, [store, incidentId, planEntityId, authorId, items, status, announcedAt, canWrite, saving, editBase]);
 
   if (loading) {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
@@ -343,7 +336,7 @@ export function ClosurePlan({
 
       {editing && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
-          {baseRef.current !== null && baseRef.current.slice().sort().join(',') !== headsKey && (
+          {editBase.stale && (
             <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
               {t('editor.newerVersion')}
             </p>
