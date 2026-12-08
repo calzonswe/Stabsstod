@@ -185,3 +185,69 @@ describe('Incident workspace role-specific landing (M33)', () => {
     expect(screen.getByRole('button', { name: 'Ny loggpost' })).toBeDisabled();
   });
 });
+
+describe('Incident workspace offline fallback (E1)', () => {
+  type Mode = 'ok' | 'network' | 'status';
+  let mode: Mode = 'ok';
+  let failStatus = 403;
+
+  beforeEach(() => {
+    mode = 'ok';
+    incidentRole = 'staff_member';
+    incidentStatus = 'active';
+    sessionStorage.clear();
+    localStorage.clear();
+    sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL | Request) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') {
+          return jsonResponse({
+            user: { id: 'user-staff', username: 'staffan', role: 'user', mustChangePassword: false },
+          });
+        }
+        if (url.startsWith(`/api/incidents/${INCIDENT_ID}`)) {
+          if (mode === 'network') throw new TypeError('Failed to fetch');
+          if (mode === 'status') {
+            return { ok: false, status: failStatus, json: async () => ({}) } as unknown as Response;
+          }
+          return jsonResponse(incidentResponse());
+        }
+        return jsonResponse({ error: `unexpected ${url}` });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  async function primeCacheThenReload(next: Mode) {
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    cleanup();
+    mode = next;
+    renderWorkspace();
+  }
+
+  it('opens the workspace from the cached copy when the network fails', async () => {
+    await primeCacheThenReload('network');
+    expect(await screen.findByText('Incident M33')).toBeInTheDocument();
+  });
+
+  it.each([502, 503, 504])('treats a proxy %i like a network failure', async (status) => {
+    failStatus = status;
+    await primeCacheThenReload('status');
+    expect(await screen.findByText('Incident M33')).toBeInTheDocument();
+  });
+
+  it('shows the error and not the cached copy on 403', async () => {
+    failStatus = 403;
+    await primeCacheThenReload('status');
+    expect(await screen.findByText(/failed: 403/)).toBeInTheDocument();
+    expect(screen.queryByText('Incident M33')).toBeNull();
+  });
+});

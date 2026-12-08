@@ -146,10 +146,7 @@ export function serviceHealth(service: string): string {
   }
 }
 
-/**
- * SIGKILL a service (like a power cut). `restart: unless-stopped` brings it
- * back by itself; if it has not come back after `graceMs`, start it.
- */
+/** SIGKILL a service (like a power cut); `restart: unless-stopped` revives it. */
 export function killService(service: string): void {
   compose('kill', service);
 }
@@ -164,7 +161,7 @@ export async function waitHealthy(service: string, timeoutMs: number): Promise<v
   let last = '';
   while (Date.now() < deadline) {
     last = serviceHealth(service);
-    if (last === 'healthy' || (service === 'db' && last === 'healthy')) return;
+    if (last === 'healthy') return;
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`${service} not healthy within ${timeoutMs} ms (last state: ${last})`);

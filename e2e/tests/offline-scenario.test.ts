@@ -476,7 +476,6 @@ test('E1: workspace survives a reload offline; 3 offline entries sync and a seco
 
   // 5. Network back: "Synkad" within 10 s, outbox drained.
   await ctxA.setOffline(false);
-  await pageA.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(pageA.getByText('Synkad', { exact: true })).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => outboxCount(pageA, userA), { timeout: 10_000 }).toBe(0);
 

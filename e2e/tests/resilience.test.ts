@@ -47,18 +47,33 @@ async function runScenario(
   let outage: Promise<void> | null = null;
   const startedBefore = startedAt(service);
 
-  for (let i = 1; i <= TOTAL; i++) {
-    await writeLogEntry(pageA, `${prefix}${String(i).padStart(2, '0')}`);
-    await pageA.waitForTimeout(400);
-    if (i === KILL_AFTER) {
-      outage = (async () => {
-        killService(service);
-        await new Promise((r) => setTimeout(r, 5_000));
-        ensureStarted(service);
-      })();
+  let sawOutage = false;
+  try {
+    for (let i = 1; i <= TOTAL; i++) {
+      await writeLogEntry(pageA, `${prefix}${String(i).padStart(2, '0')}`);
+      await pageA.waitForTimeout(400);
+      if (i === KILL_AFTER) {
+        outage = (async () => {
+          killService(service);
+          await new Promise((r) => setTimeout(r, 5_000));
+          ensureStarted(service);
+        })();
+      }
+      // Prove the outage was real: entries piled up unsynced while it lasted.
+      if (i > KILL_AFTER && !sawOutage && (await outboxCount(pageA, userA)) > 0) {
+        sawOutage = true;
+      }
+    }
+  } finally {
+    // Always bring the killed service back, even if the loop threw.
+    if (outage) await outage.catch((err: unknown) => console.error('outage task failed:', err));
+    try {
+      ensureStarted(service);
+    } catch (err) {
+      console.error(`could not start ${service}:`, err);
     }
   }
-  await outage;
+  expect(sawOutage, 'the outbox held unsynced entries during the outage').toBe(true);
 
   // The service must be back on its own (restart policy) within 60 s.
   await waitHealthy(service, 60_000);
@@ -66,18 +81,9 @@ async function runScenario(
   expect(startedAt(service)).not.toBe(startedBefore);
   if (service === 'db') await waitHealthy('api', 60_000);
 
-  // Settle: nudge the sync triggers, then wait for the outbox to drain.
-  await pageA.evaluate(() => window.dispatchEvent(new Event('online')));
-  await pageA.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-  await expect
-    .poll(
-      async () => {
-        await pageA.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-        return outboxCount(pageA, userA);
-      },
-      { timeout: 90_000, intervals: [2_000] },
-    )
-    .toBe(0);
+  // No manual nudges: the engine must drain the outbox by itself (its own
+  // retry/backoff and 20 s periodic tick).
+  await expect.poll(() => outboxCount(pageA, userA), { timeout: 120_000, intervals: [2_000] }).toBe(0);
 
   const mine = (await pullAll(page, incidentId)).filter(
     (r) => r.entityType === 'log_entry' && String(r.payload.text).startsWith(prefix),

@@ -38,8 +38,14 @@ import { useIncidentMeta } from '../contexts/IncidentMetaContext.js';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 
+/** The server could not be reached (e.g. a reverse proxy answering 502/503/504). */
+class ServerUnreachableError extends Error {}
+
 async function api(path: string, init?: RequestInit) {
   const res = await fetch(path, { credentials: 'include', ...init });
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    throw new ServerUnreachableError(`API ${path} failed: ${res.status}`);
+  }
   if (!res.ok) {
     throw new Error(`API ${path} failed: ${res.status}`);
   }
@@ -140,10 +146,14 @@ export default function IncidentWorkspace() {
       // Keep the shared names (IncidentMetaContext) in step after edits.
       void meta?.reload();
     } catch (err) {
-      // Offline or server down (fetch itself failed): fall back to the copy
+      // Offline or server down (fetch itself failed, or a proxy answered 502/503/504): fall back to the copy
       // the shared incident context cached for this user, so a reload with no
       // network still opens the workspace (E1). HTTP errors are not masked.
-      if (err instanceof TypeError && meta?.hasData && meta.incident) {
+      if (
+        (err instanceof TypeError || err instanceof ServerUnreachableError) &&
+        meta?.hasData &&
+        meta.incident
+      ) {
         console.warn('Could not load the incident; using the cached copy:', err);
         setIncident(meta.incident as unknown as IncidentDetail);
         setFunctions(meta.functions);
