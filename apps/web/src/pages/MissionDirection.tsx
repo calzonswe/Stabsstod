@@ -126,6 +126,19 @@ function MissionSection({
   const [deadline, setDeadline] = useState('');
   const [saving, setSaving] = useState(false);
   const [retractOpen, setRetractOpen] = useState(false);
+  // F1 (D5 fix round 1): the heads when editing started become the saved
+  // version's parents, so a version that arrives meanwhile is a conflict.
+  const [base, setBase] = useState<string[] | null>(null);
+  const headsKey = (mission?.heads ?? []).map((h) => h.id).sort().join(',');
+  function toggleEditor() {
+    if (editing) {
+      setEditing(false);
+      setBase(null);
+    } else {
+      setBase((mission?.heads ?? []).map((h) => h.id));
+      setEditing(true);
+    }
+  }
 
   // A retracted mission is displayed with its last put (§5.2, D5).
   const payload = (mission?.retracted ? mission.lastPut : mission?.current)?.payload as
@@ -171,8 +184,9 @@ function MissionSection({
         staffShouldNotDo: shouldNotDo.trim() || undefined,
         deadline: deadline ? fromDateTimeLocal(deadline, tz) : undefined,
         issuedBy: authorId,
-      });
+      }, base ?? undefined);
       setEditing(false);
+      setBase(null);
     } finally {
       setSaving(false);
     }
@@ -199,7 +213,7 @@ function MissionSection({
           )}
           {canEdit && (
             <button
-              onClick={() => setEditing((v) => !v)}
+              onClick={toggleEditor}
               className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
             >
               {editing ? t('mission.closeEditor') : t('mission.edit')}
@@ -284,6 +298,11 @@ function MissionSection({
         <div className="text-slate-500 text-sm">{t('mission.noMission')}</div>
       )}
 
+      {editing && base !== null && [...base].sort().join(',') !== headsKey && (
+        <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
+          {t('editor.newerVersion')}
+        </p>
+      )}
       {editing && (
         <div className="space-y-3">
           <textarea
@@ -384,6 +403,17 @@ function DirectionSection({
   const [divergenceNote, setDivergenceNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [retractOpen, setRetractOpen] = useState(false);
+  const [base, setBase] = useState<string[] | null>(null); // F1, see mission
+  const headsKey = (direction?.heads ?? []).map((h) => h.id).sort().join(',');
+  function toggleEditor() {
+    if (editing) {
+      setEditing(false);
+      setBase(null);
+    } else {
+      setBase((direction?.heads ?? []).map((h) => h.id));
+      setEditing(true);
+    }
+  }
   const canRetract =
     !!direction &&
     !direction.retracted &&
@@ -411,8 +441,9 @@ function DirectionSection({
         actual: actual.trim() || undefined,
         divergenceNote: divergenceNote.trim() || undefined,
         validFrom: new Date().toISOString(),
-      });
+      }, base ?? undefined);
       setEditing(false);
+      setBase(null);
     } finally {
       setSaving(false);
     }
@@ -439,7 +470,7 @@ function DirectionSection({
           )}
           {canWrite && (
             <button
-              onClick={() => setEditing((v) => !v)}
+              onClick={toggleEditor}
               className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
             >
               {editing ? t('direction.closeEditor') : t('direction.edit')}
@@ -498,6 +529,11 @@ function DirectionSection({
         </div>
       )}
 
+      {editing && base !== null && [...base].sort().join(',') !== headsKey && (
+        <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
+          {t('editor.newerVersion')}
+        </p>
+      )}
       {editing && (
         <div className="space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

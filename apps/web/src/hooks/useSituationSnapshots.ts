@@ -39,7 +39,12 @@ export interface UseSituationSnapshotsResult {
   snapshot: SituationVersionView | null;
   loading: boolean;
   error: string;
-  saveVersion: (payload: SituationSnapshotPayloadShape, functionId: string | null) => Promise<void>;
+  /** baseParentIds: heads when editing started (default: heads now). */
+  saveVersion: (
+    payload: SituationSnapshotPayloadShape,
+    functionId: string | null,
+    baseParentIds?: string[],
+  ) => Promise<string | null>;
   retractSnapshot: (reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -105,8 +110,12 @@ export function useSituationSnapshots(
   }, [refresh, store]);
 
   const saveVersion = useCallback(
-    async (payload: SituationSnapshotPayloadShape, functionId: string | null): Promise<void> => {
-      if (!store) return;
+    async (
+      payload: SituationSnapshotPayloadShape,
+      functionId: string | null,
+      baseParentIds?: string[],
+    ): Promise<string | null> => {
+      if (!store) return null;
       try {
         const records = await store.getRecordsByIncident(incidentId);
         const existing = records.filter((r) => r.entityType === 'situation_snapshot');
@@ -120,7 +129,9 @@ export function useSituationSnapshots(
           entityId,
           entityType: 'situation_snapshot',
           incidentId,
-          parentIds: heads.map((h) => h.id),
+          // D5 fix round 1: the version the user started from, so a version
+          // that arrived meanwhile becomes a conflict, not a silent overwrite.
+          parentIds: baseParentIds ?? heads.map((h) => h.id),
           // B11: the writer's function (chief/deputy: null) — the server
           // rejects null from anyone but chief/deputy.
           functionId,
@@ -135,8 +146,10 @@ export function useSituationSnapshots(
         saveHlcState(nextState, deviceId);
         await store.addLocalRecord(record);
         await refresh();
+        return record.id;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'failed to save situation picture');
+        return null;
       }
     },
     [store, incidentId, authorId, deviceId, refresh],

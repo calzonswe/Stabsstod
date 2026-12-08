@@ -62,6 +62,7 @@ function useVersionedEntity(
   error: string;
   saveVersion: (
     build: (entityId: string, parentIds: string[], functionId: string | null) => Record<string, unknown>,
+    baseParentIds?: string[],
   ) => Promise<void>;
   retract: (reason: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -124,6 +125,12 @@ function useVersionedEntity(
         parentIds: string[],
         functionId: string | null,
       ) => Record<string, unknown>,
+      /**
+       * Heads when the user started editing (D5 fix round 1): the new
+       * version's parents, so a version that arrived meanwhile becomes a
+       * conflict instead of being silently replaced. Default: heads now.
+       */
+      baseParentIds?: string[],
     ): Promise<void> => {
       if (!store) return;
       try {
@@ -134,16 +141,17 @@ function useVersionedEntity(
           ? (materializeOne(existing, entityId)?.heads ?? [])
           : [];
         const state = loadHlcState();
+        const parentIds = baseParentIds ?? heads.map((h) => h.id);
         const payload = build(
           entityId,
-          heads.map((h) => h.id),
+          parentIds,
           existing[0]?.functionId ?? null,
         );
         const { record, state: nextState } = newRecord({
           entityId,
           entityType,
           incidentId,
-          parentIds: heads.map((h) => h.id),
+          parentIds,
           functionId: existing[0]?.functionId ?? null,
           authorId,
           deviceId,
@@ -206,7 +214,7 @@ export function useMission(
   mission: VersionedEntityView | null;
   loading: boolean;
   error: string;
-  saveMission: (payload: MissionPayloadShape) => Promise<void>;
+  saveMission: (payload: MissionPayloadShape, baseParentIds?: string[]) => Promise<void>;
   acknowledge: () => Promise<void>;
   retractMission: (reason: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -220,8 +228,8 @@ export function useMission(
   );
 
   const saveMission = useCallback(
-    async (payload: MissionPayloadShape): Promise<void> => {
-      await saveVersion(() => ({ ...payload }));
+    async (payload: MissionPayloadShape, baseParentIds?: string[]): Promise<void> => {
+      await saveVersion(() => ({ ...payload }), baseParentIds);
     },
     [saveVersion],
   );
@@ -262,7 +270,7 @@ export function useDirection(
   direction: VersionedEntityView | null;
   loading: boolean;
   error: string;
-  saveDirection: (payload: DirectionPayloadShape) => Promise<void>;
+  saveDirection: (payload: DirectionPayloadShape, baseParentIds?: string[]) => Promise<void>;
   retractDirection: (reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 } {
@@ -275,8 +283,8 @@ export function useDirection(
   );
 
   const saveDirection = useCallback(
-    async (payload: DirectionPayloadShape): Promise<void> => {
-      await saveVersion(() => ({ ...payload }));
+    async (payload: DirectionPayloadShape, baseParentIds?: string[]): Promise<void> => {
+      await saveVersion(() => ({ ...payload }), baseParentIds);
     },
     [saveVersion],
   );

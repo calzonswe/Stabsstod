@@ -102,6 +102,15 @@ describe('SituationEditor', () => {
     await screen.findByText(/Annans version/);
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.getByRole('textbox', { name: 'Vad har hänt' })).toHaveValue('Osparad text');
+    // F1: the user is told, and saving makes a conflict instead of a silent overwrite.
+    expect(screen.getByText(/En nyare version har kommit in medan du redigerade/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Spara som ny version' }));
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity('snap-d5');
+      expect(recs.some((r) => (r.payload as { whatHappened?: string }).whatHappened === 'Osparad text')).toBe(true);
+    });
+    expect((await store.getEntity('snap-d5'))?.conflict).toBe(true);
+    expect(await screen.findByRole('button', { name: 'Konflikt' })).toBeInTheDocument();
   });
 
   it('saving creates a new version with the previous head as parent', async () => {

@@ -105,6 +105,18 @@ export default function SituationEditor({
   // user has typed again does not mark those newer edits as saved.
   const dirtyRef = useRef(false);
   const editSeq = useRef(0);
+  // F1 (D5 fix round 1): the heads when the user started editing. Saved as
+  // the new version's parents, so a version that arrived meanwhile becomes
+  // a conflict (resolved with the conflict UI) instead of being replaced.
+  const baseRef = useRef<string[] | null>(null);
+  const headsKey = (snapshot?.heads ?? []).map((h) => h.id).sort().join(',');
+  function markEdit() {
+    if (baseRef.current === null) {
+      baseRef.current = (snapshot?.heads ?? []).map((h) => h.id);
+    }
+    dirtyRef.current = true;
+    editSeq.current += 1;
+  }
   const latestPayload = snapshot?.lastPut?.payload as SituationSnapshotPayloadShape | undefined;
   const latestId = snapshot?.lastPut?.id;
   useEffect(() => {
@@ -126,7 +138,7 @@ export default function SituationEditor({
     setSaving(true);
     const seqAtSave = editSeq.current;
     try {
-      await saveVersion({
+      const savedId = await saveVersion({
         whatHappened: whatHappened.trim() || undefined,
         current: current.trim() || undefined,
         consequences: consequences.trim() || undefined,
@@ -136,15 +148,23 @@ export default function SituationEditor({
           slutsats: slutsats.trim() || undefined,
         },
         protectedValues,
-      }, target.functionId);
-      if (editSeq.current === seqAtSave) dirtyRef.current = false;
+      }, target.functionId, baseRef.current ?? undefined);
+      if (savedId) {
+        if (editSeq.current === seqAtSave) {
+          dirtyRef.current = false;
+          baseRef.current = null;
+        } else {
+          // Kept typing during the save: continue from the version just saved.
+          baseRef.current = [savedId];
+        }
+      }
     } finally {
       setSaving(false);
     }
   }
 
   function toggleProtected(value: string) {
-    dirtyRef.current = true; editSeq.current += 1;
+    markEdit();
     setProtectedValues((prev) =>
       prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value],
     );
@@ -293,6 +313,11 @@ export default function SituationEditor({
         <h3 className="text-sm font-semibold text-slate-700">
           {t('situation.editorTitle')}
         </h3>
+        {baseRef.current !== null && baseRef.current.slice().sort().join(',') !== headsKey && (
+          <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
+            {t('editor.newerVersion')}
+          </p>
+        )}
         <FunctionPicker
           options={target.options}
           value={target.functionId}
@@ -305,7 +330,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={whatHappened}
-            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setWhatHappened(e.target.value); }}
+            onChange={(e) => { markEdit(); setWhatHappened(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -316,7 +341,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={current}
-            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setCurrent(e.target.value); }}
+            onChange={(e) => { markEdit(); setCurrent(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -327,7 +352,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={consequences}
-            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setConsequences(e.target.value); }}
+            onChange={(e) => { markEdit(); setConsequences(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -341,7 +366,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={fakta}
-              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setFakta(e.target.value); }}
+              onChange={(e) => { markEdit(); setFakta(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -352,7 +377,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={innebord}
-              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setInnebord(e.target.value); }}
+              onChange={(e) => { markEdit(); setInnebord(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -363,7 +388,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={slutsats}
-              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setSlutsats(e.target.value); }}
+              onChange={(e) => { markEdit(); setSlutsats(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />

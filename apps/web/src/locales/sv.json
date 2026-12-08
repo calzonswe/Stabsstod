@@ -1010,5 +1010,6 @@
   "incidentStatus.closeConfirm": "När insatsen är stängd går den bara att läsa – bara utvärderingen kan fortfarande skrivas. Endast en administratör kan öppna den igen.",
   "incidentStatus.reopen": "Öppna igen",
   "incidentStatus.cancel": "Avbryt",
-  "incidentStatus.failed": "Kunde inte ändra status. Försök igen."
+  "incidentStatus.failed": "Kunde inte ändra status. Försök igen.",
+  "editor.newerVersion": "En nyare version har kommit in medan du redigerade. Sparar du blir det en konflikt som du kan lösa (Konflikt-knappen)."
 }

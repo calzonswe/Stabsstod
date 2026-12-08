@@ -123,6 +123,12 @@ describe('MissionDirection (permissions and versioning)', () => {
     await screen.findByText('Annan skrivning');
     await new Promise((r) => setTimeout(r, 200));
     expect(screen.getByLabelText('Uppdraget')).toHaveValue('Osparat uppdrag');
+    expect(screen.queryByText(/En nyare version har kommit in/)).toBeNull();
+    // F1: a newer mission version arrives → notice; saving gives a conflict.
+    await seedEntity(store, 'mission', { content: 'Annans uppdrag', issuedBy: 'user-dm' });
+    expect(await screen.findByText(/En nyare version har kommit in medan du redigerade/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Spara' })[0]);
+    expect(await screen.findAllByRole('button', { name: 'Konflikt' })).not.toHaveLength(0);
   });
 
   it('observer sees no edit buttons (mission or direction)', async () => {
