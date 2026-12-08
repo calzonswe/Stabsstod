@@ -47,7 +47,22 @@ const factItemSchema = z.object({
 
 // situation_snapshot — M18: the current situation picture. A new save is a
 // new version of the same entity; "current picture" = the latest version.
+// The five protected values (skyddsvärden) of the MSB handbook. The UI offers
+// and writes only these.
 export const PROTECTED_VALUES = [
+  'life_health',
+  'society_functionality',
+  'democracy_rights',
+  'environment_economy',
+  'national_sovereignty',
+] as const;
+
+export type ProtectedValue = (typeof PROTECTED_VALUES)[number];
+
+// Values used before D3. Records are append-only and cannot be migrated, so
+// the schema keeps accepting them (old clients and old records stay valid);
+// they are mapped to the new values for display.
+export const LEGACY_PROTECTED_VALUES = [
   'life',
   'health',
   'property',
@@ -55,7 +70,26 @@ export const PROTECTED_VALUES = [
   'critical_society',
 ] as const;
 
-export type ProtectedValue = (typeof PROTECTED_VALUES)[number];
+export type LegacyProtectedValue = (typeof LEGACY_PROTECTED_VALUES)[number];
+
+const LEGACY_PROTECTED_MAP: Record<LegacyProtectedValue, ProtectedValue> = {
+  life: 'life_health',
+  health: 'life_health',
+  critical_society: 'society_functionality',
+  environment: 'environment_economy',
+  property: 'environment_economy',
+};
+
+/** Map an old or new stored value to the current MSB value. Unknown values pass through. */
+export function normalizeProtectedValue(v: string): ProtectedValue {
+  if ((PROTECTED_VALUES as readonly string[]).includes(v)) return v as ProtectedValue;
+  return LEGACY_PROTECTED_MAP[v as LegacyProtectedValue] ?? (v as ProtectedValue);
+}
+
+/** Normalize a list and remove duplicates, keeping first-seen order. */
+export function normalizeProtectedValues(values: readonly string[]): ProtectedValue[] {
+  return [...new Set(values.map(normalizeProtectedValue))];
+}
 
 const situationSnapshotSchema = z.object({
   whatHappened: z.string().optional(),
@@ -69,9 +103,7 @@ const situationSnapshotSchema = z.object({
       slutsats: z.string().optional(),
     })
     .optional(),
-  protectedValues: z.array(
-    z.enum(['life', 'health', 'property', 'environment', 'critical_society']),
-  ),
+  protectedValues: z.array(z.enum([...PROTECTED_VALUES, ...LEGACY_PROTECTED_VALUES])),
 });
 
 // scenario — M19: contingency scenarios grouped by time horizon and

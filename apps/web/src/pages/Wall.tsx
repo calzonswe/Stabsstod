@@ -21,6 +21,7 @@ import {
   type RecordEnvelope,
   type SitrepSectionData,
 } from '@stabsstod/shared';
+import { normalizeProtectedValues } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
@@ -352,7 +353,7 @@ function SituationView({ data }: { data: SitrepSectionData }) {
                 {t('wall.protectedValues')}
               </span>
               <div className="flex flex-wrap gap-2">
-                {situation.protectedValues.map((v) => (
+                {normalizeProtectedValues(situation.protectedValues).map((v) => (
                   <span
                     key={v}
                     className="px-3 py-1 rounded bg-amber-900/30 border border-amber-700 text-amber-200 text-lg font-medium"

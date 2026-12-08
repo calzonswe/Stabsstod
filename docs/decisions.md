@@ -361,3 +361,10 @@ ownership automatically (the container would run privileged code at every start)
   for a Sweden extract.
 - `markAsAffected` already writes through the outbox (fixed in B11, covered by
   `GeoSearch.test.tsx`), so no change was needed here.
+
+## D3: Protected values follow the MSB handbook (2026-12-08)
+
+- **Chosen:** five values `life_health`, `society_functionality`, `democracy_rights`, `environment_economy`, `national_sovereignty` (plan.md section 3). The editor offers and writes only these.
+- **Backward compatibility:** records are append-only, so old values cannot be migrated. The schema accepts old and new values (old clients and records stay valid). Old values are mapped for display only (`normalizeProtectedValue`, duplicates removed): `life`, `health` -> `life_health`; `critical_society` -> `society_functionality`; `environment`, `property` -> `environment_economy`.
+- **Rejected:** rewriting stored records (breaks append-only and sync); keeping the old list (does not match the handbook).
+- **Approval:** owner said "proceed, don't stop" (controller ruling R6).

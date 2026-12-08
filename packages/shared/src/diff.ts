@@ -3,6 +3,8 @@
 // A small, dependency-free line diff (LCS based) used to show what changed
 // between two versions of a situation snapshot. Pure and deterministic.
 
+import { normalizeProtectedValues, type ProtectedValue } from './entityRegistry.js';
+
 export type DiffLine = {
   kind: 'same' | 'added' | 'removed';
   text: string;
@@ -94,6 +96,8 @@ export function renderSnapshotText(
     protectedValues?: string[];
   },
   labels: SnapshotTextLabels = DEFAULT_SNAPSHOT_LABELS,
+  /** Display name for a (normalized) protected value; defaults to the raw id. */
+  protectedValueLabel: (v: ProtectedValue) => string = (v) => v,
 ): string {
   const parts: string[] = [];
   if (payload.whatHappened) parts.push(`${labels.whatHappened}: ${payload.whatHappened}`);
@@ -105,7 +109,9 @@ export function renderSnapshotText(
     if (payload.fis.slutsats) parts.push(`${labels.slutsats}: ${payload.fis.slutsats}`);
   }
   if (payload.protectedValues && payload.protectedValues.length > 0) {
-    parts.push(`${labels.protectedValues}: ${payload.protectedValues.join(', ')}`);
+    parts.push(`${labels.protectedValues}: ${normalizeProtectedValues(payload.protectedValues)
+      .map(protectedValueLabel)
+      .join(', ')}`);
   }
   return parts.join('\n');
 }

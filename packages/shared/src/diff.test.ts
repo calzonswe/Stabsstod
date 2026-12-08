@@ -62,7 +62,7 @@ describe('renderSnapshotText', () => {
       protectedValues: ['life', 'property'],
     });
     expect(text).toBe(
-      'Vad har hänt: Brand\nNuvarande: Släckt\nKonsekvenser: Rök\nFakta: F\nInnebörd: I\nSlutsats: S\nSkyddsvärden: life, property',
+      'Vad har hänt: Brand\nNuvarande: Släckt\nKonsekvenser: Rök\nFakta: F\nInnebörd: I\nSlutsats: S\nSkyddsvärden: life_health, environment_economy',
     );
   });
 

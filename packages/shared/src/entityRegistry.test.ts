@@ -7,7 +7,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { EntityType } from './record.js';
-import { validateEntityPayload } from './entityRegistry.js';
+import {
+  validateEntityPayload,
+  normalizeProtectedValue,
+  normalizeProtectedValues,
+} from './entityRegistry.js';
 
 const validBase = {
   text: 'Eldslösa i lager 3 under kontroll',
@@ -983,5 +987,46 @@ describe('map_feature payload schema', () => {
         geometry: { type: 'Circle', coordinates: [] },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('situation_snapshot protected values (MSB)', () => {
+  const ok = (protectedValues: string[]) =>
+    validateEntityPayload(EntityType.situationSnapshot, { protectedValues }).success;
+
+  it('still accepts the old stored values', () => {
+    expect(ok(['life', 'health', 'property', 'environment', 'critical_society'])).toBe(true);
+  });
+
+  it('accepts the five new MSB values', () => {
+    expect(
+      ok([
+        'life_health',
+        'society_functionality',
+        'democracy_rights',
+        'environment_economy',
+        'national_sovereignty',
+      ]),
+    ).toBe(true);
+  });
+
+  it('rejects unknown values', () => {
+    expect(ok(['bogus'])).toBe(false);
+  });
+
+  it('maps old values to the new ones', () => {
+    expect(normalizeProtectedValue('life')).toBe('life_health');
+    expect(normalizeProtectedValue('health')).toBe('life_health');
+    expect(normalizeProtectedValue('critical_society')).toBe('society_functionality');
+    expect(normalizeProtectedValue('environment')).toBe('environment_economy');
+    expect(normalizeProtectedValue('property')).toBe('environment_economy');
+    expect(normalizeProtectedValue('democracy_rights')).toBe('democracy_rights');
+  });
+
+  it('deduplicates after mapping', () => {
+    expect(normalizeProtectedValues(['life', 'health', 'life_health', 'property'])).toEqual([
+      'life_health',
+      'environment_economy',
+    ]);
   });
 });

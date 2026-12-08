@@ -8,6 +8,7 @@ import {
   MapFeatureLayer,
   MapFeatureSeverity,
   MapFeatureValidity,
+  PROTECTED_VALUES,
   ResourceStatus,
   ResourceType,
   ScenarioHorizon,
@@ -91,6 +92,7 @@ describe('i18n enum coverage (dynamic keys)', () => {
     'map.validity': MapFeatureValidity,
     'scenarios.horizon': ScenarioHorizon,
     'scenarios.likelihood': ScenarioLikelihood,
+    'situation.protected': [...PROTECTED_VALUES],
     'incidents.preset': ['small', 'medium', 'continental'],
   };
   for (const [prefix, values] of Object.entries(families)) {

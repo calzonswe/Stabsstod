@@ -14,6 +14,7 @@ import {
   diffLines,
   renderSnapshotText,
   PROTECTED_VALUES,
+  normalizeProtectedValues,
   type Actor,
   type SnapshotTextLabels,
 } from '@stabsstod/shared';
@@ -109,7 +110,7 @@ export default function SituationEditor({
       setFakta(latest.fis?.fakta ?? '');
       setInnebord(latest.fis?.innebord ?? '');
       setSlutsats(latest.fis?.slutsats ?? '');
-      setProtectedValues(latest.protectedValues ?? []);
+      setProtectedValues(normalizeProtectedValues(latest.protectedValues ?? []));
     }
   }, [snapshot?.lastPut?.id, snapshot]);
 
@@ -153,6 +154,7 @@ export default function SituationEditor({
     ? (snapshot?.lastPut?.payload as SituationSnapshotPayloadShape | undefined)
     : currentPayload;
 
+  const protectedLabel = (v: string) => t(`situation.protected.${v}`);
   const diffLinesView =
     diffFrom && diffTo
       ? diffLines(
@@ -160,11 +162,13 @@ export default function SituationEditor({
             (versions.find((v) => v.id === diffFrom)?.payload ??
               {}) as Parameters<typeof renderSnapshotText>[0],
             snapshotLabels,
+            protectedLabel,
           ),
           renderSnapshotText(
             (versions.find((v) => v.id === diffTo)?.payload ??
               {}) as Parameters<typeof renderSnapshotText>[0],
             snapshotLabels,
+            protectedLabel,
           ),
         )
       : null;
@@ -260,7 +264,7 @@ export default function SituationEditor({
             {(displayPayload.protectedValues?.length ?? 0) > 0 && (
               <p>
                 <span className="font-medium">{t('situation.protectedValues')}:</span>{' '}
-                {displayPayload.protectedValues
+                {normalizeProtectedValues(displayPayload.protectedValues)
                   .map((v) => t(`situation.protected.${v}`))
                   .join(', ')}
               </p>

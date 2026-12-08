@@ -122,6 +122,28 @@ describe('SituationEditor', () => {
     });
   });
 
+  it('offers exactly the five MSB protected values', async () => {
+    const store = makeStore('user-d3-1');
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Ingen lägesbild sparad än.')).toBeInTheDocument();
+    });
+    for (const name of [
+      'Människors liv och hälsa',
+      'Samhällets funktionalitet',
+      'Demokrati, rättssäkerhet och mänskliga fri- och rättigheter',
+      'Miljö och ekonomiska värden',
+      'Nationell suveränitet',
+    ]) {
+      expect(screen.getByRole('checkbox', { name })).toBeInTheDocument();
+    }
+    expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+  });
+
   it('protected values round-trip through a save', async () => {
     const store = makeStore('user-m18-2');
     render(
@@ -135,8 +157,8 @@ describe('SituationEditor', () => {
     });
 
     // Check "Miljö" and "Liv" checkboxes, fill a field, save.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Miljö' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Liv' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Miljö och ekonomiska värden' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Människors liv och hälsa' }));
     const textareas = screen.getAllByRole('textbox') as HTMLTextAreaElement[];
     fireEvent.change(textareas[0], { target: { value: 'Kemutsläpp' } });
     fireEvent.click(screen.getByRole('button', { name: 'Spara som ny version' }));
@@ -145,8 +167,8 @@ describe('SituationEditor', () => {
       const records = await store.getRecordsByEntity('snapshot-incident-m18');
       expect(records.length).toBe(1);
       const payload = records[0].payload as { protectedValues: string[] };
-      expect(payload.protectedValues).toContain('environment');
-      expect(payload.protectedValues).toContain('life');
+      expect(payload.protectedValues).toContain('environment_economy');
+      expect(payload.protectedValues).toContain('life_health');
     });
   });
 

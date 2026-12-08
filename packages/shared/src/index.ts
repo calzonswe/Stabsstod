@@ -8,7 +8,13 @@ export { materialize, materializeOne } from './materialize.js';
 export type { FunctionPreset, TemplateText } from './presets.js';
 export { FUNCTION_PRESETS, TEMPLATE_TEXTS, getPreset, getTemplate } from './presets.js';
 export type { EntitySchema, LogEntryPayload, FactItemPayload } from './entityRegistry.js';
-export { FactItemStatus, PROTECTED_VALUES } from './entityRegistry.js';
+export {
+  FactItemStatus,
+  PROTECTED_VALUES,
+  LEGACY_PROTECTED_VALUES,
+  normalizeProtectedValue,
+  normalizeProtectedValues,
+} from './entityRegistry.js';
 export type { SituationSnapshotPayload } from './entityRegistry.js';
 export type { ScenarioPayload } from './entityRegistry.js';
 export type { MissionPayload, DirectionPayload } from './entityRegistry.js';
