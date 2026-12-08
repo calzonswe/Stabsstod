@@ -35,7 +35,8 @@ Optional: `TRUST_PROXY=1` only if one reverse proxy in front of the app sets the
 client address (see below), and only if nothing except the proxy can reach port 3000;
 `BIND_ADDRESS` chooses which address the app listens on (default `127.0.0.1`, meaning
 only this computer; use `0.0.0.0` or the server's LAN address to let other computers
-connect).
+connect). `API_PORT` chooses the port (default `3000`; change it if something else on
+the server already uses 3000, then use that port instead of 3000 below).
 
 ### 2. Start, stop, update
 
