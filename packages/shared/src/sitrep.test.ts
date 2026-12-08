@@ -233,3 +233,26 @@ describe('selectSitrepSections (M35)', () => {
     expect(data2.situation?.current).toBe('Under kontroll');
   });
 });
+
+describe('selectSitrepSections — derived decision status (B11)', () => {
+  it('a request referenced by a decision is not listed as waiting', () => {
+    const records = [
+      makeRecord({
+        entityType: EntityType.decisionRequest,
+        entityId: 'dr-dm',
+        payload: { question: 'Beslutad av BF', options: [], status: 'open' },
+      }),
+      makeRecord({
+        entityType: EntityType.decisionRequest,
+        payload: { question: 'Öppen', options: [], status: 'open' },
+      }),
+      makeRecord({
+        entityType: EntityType.decision,
+        payload: { requestId: 'dr-dm', text: 'Ja', decidedByUserId: 'dm', decidedAt: new Date().toISOString(), mandate: 'decision_maker' },
+      }),
+    ];
+    const data = selectSitrepSections(records);
+    expect(data.decisions.requests.map((r) => r.question)).toEqual(['Öppen']);
+    expect(data.decisions.decisions).toHaveLength(1);
+  });
+});

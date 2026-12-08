@@ -7,6 +7,7 @@
 // internally. All times are compared against an injected `now` (epoch ms)
 // so tests are deterministic.
 
+import { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';
 import type {
   BriefingPayload,
   DecisionRequestPayload,
@@ -275,8 +276,10 @@ export function selectNeedsAttention(
     }
   }
 
+  // Status is derived: a request a decision references is decided (B11).
+  const decided = decidedRequestIds(records);
   for (const dr of currentRecords<DecisionRequestPayload>(records, EntityType.decisionRequest)) {
-    if (dr.payload.status !== 'open') continue;
+    if (effectiveDecisionRequestStatus({ entityId: dr.entityId, status: dr.payload.status }, decided) !== 'open') continue;
     const neededBy = dr.payload.neededBy ?? null;
     if (neededBy !== null && id.functionIds.includes(neededBy)) {
       items.push({ kind: 'decision_needed', id: dr.entityId, question: dr.payload.question, neededBy });

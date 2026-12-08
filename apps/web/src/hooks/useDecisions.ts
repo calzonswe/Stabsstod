@@ -14,6 +14,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  decidedRequestIds,
+  effectiveDecisionRequestStatus,
   materializeOne,
   newRecord,
   type RecordEnvelope,
@@ -60,6 +62,8 @@ export interface VersionedListEntry {
 export interface UseDecisionsResult {
   requests: VersionedListEntry[];
   decisions: VersionedListEntry[];
+  /** Request ids a current decision references (status is derived — B11). */
+  decided: ReadonlySet<string>;
   loading: boolean;
   error: string;
   createRequest: (draft: DecisionRequestDraft, functionId: string | null) => Promise<void>;
@@ -81,25 +85,22 @@ export interface UseDecisionsResult {
 }
 
 /**
- * A request's status as shown: 'decided' once a (non-retracted) decision
- * points to it, even when the request itself has no 'decided' version (a
- * decision maker may not write the request — B11).
+ * A request's status as shown — shared rule (decidedRequestIds /
+ * effectiveDecisionRequestStatus in @stabsstod/shared): 'decided' once a
+ * current decision references it, even when the request itself has no
+ * 'decided' version (a decision maker may not write the request — B11).
  */
-export function effectiveRequestStatus(
+export function requestStatus(
   request: VersionedListEntry,
-  decisions: VersionedListEntry[],
+  decided: ReadonlySet<string>,
 ): DecisionRequestStatus {
   const payload = (request.current?.payload ?? request.lastPut?.payload) as
     | DecisionRequestDraft
     | undefined;
-  const own = payload?.status ?? 'open';
-  if (own !== 'open') return own;
-  const decided = decisions.some(
-    (d) =>
-      !d.retracted &&
-      (d.current?.payload as DecisionDraft | undefined)?.requestId === request.entityId,
+  return effectiveDecisionRequestStatus(
+    { entityId: request.entityId, status: payload?.status },
+    decided,
   );
-  return decided ? 'decided' : 'open';
 }
 
 function groupViews(
@@ -141,6 +142,7 @@ export function useDecisions(
 ): UseDecisionsResult {
   const [requests, setRequests] = useState<VersionedListEntry[]>([]);
   const [decisions, setDecisions] = useState<VersionedListEntry[]>([]);
+  const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -152,6 +154,7 @@ export function useDecisions(
       const records = await store.getRecordsByIncident(incidentId);
       setRequests(groupViews(records, 'decision_request'));
       setDecisions(groupViews(records, 'decision'));
+      setDecided(decidedRequestIds(records));
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to load decisions');
@@ -336,6 +339,7 @@ export function useDecisions(
   return {
     requests,
     decisions,
+    decided,
     loading,
     error,
     createRequest,

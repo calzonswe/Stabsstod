@@ -17,7 +17,7 @@ import type { Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
   useDecisions,
-  effectiveRequestStatus,
+  requestStatus,
   type DecisionDraft,
   type DecisionRequestDraft,
   type DecisionRequestStatus,
@@ -63,6 +63,7 @@ export default function Decisions({
   const {
     requests,
     decisions,
+    decided,
     loading,
     error,
     createRequest,
@@ -121,7 +122,7 @@ export default function Decisions({
     requests.find((x) => x.entityId === id),
   ).filter((r) => {
     if (r.retracted) return false;
-    return filter === 'all' || effectiveRequestStatus(r, decisions) === filter;
+    return filter === 'all' || requestStatus(r, decided) === filter;
   });
 
   return (
@@ -218,7 +219,7 @@ export default function Decisions({
                     (d.current?.payload as DecisionDraft | undefined)
                       ?.requestId === view.entityId,
                 )}
-                status={effectiveRequestStatus(view, decisions)}
+                status={requestStatus(view, decided)}
                 canWithdraw={canWithdraw}
                 canDecide={canDecide}
                 mandate={mandate}

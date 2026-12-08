@@ -455,6 +455,14 @@ describe('dashboard selectors (M32)', () => {
       expect(ds[0].question).toBe('Tidig');
       expect(ds[1].question).toBe('Sen');
     });
+
+    it('a request referenced by a decision is not waiting (decision maker wrote only the decision)', () => {
+      const req = makeRecord({ entityType: EntityType.decisionRequest, entityId: 'dr-dm', payload: { question: 'Beslutad av BF', status: 'open', options: [] } });
+      const open = makeRecord({ entityType: EntityType.decisionRequest, payload: { question: 'Öppen', status: 'open', options: [] } });
+      const decision = makeRecord({ entityType: EntityType.decision, payload: { requestId: 'dr-dm', text: 'Ja', decidedByUserId: 'dm', decidedAt: new Date(NOW).toISOString(), mandate: 'decision_maker' } });
+      const ds = selectDecisionsWaiting([req, open, decision]);
+      expect(ds.map((d) => d.question)).toEqual(['Öppen']);
+    });
   });
 
   describe('selectOverdueTasks', () => {

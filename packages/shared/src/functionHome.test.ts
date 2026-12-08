@@ -390,6 +390,32 @@ describe('function home selectors (M33)', () => {
       expect(selectNeedsAttention(records, ME, NOW)).toEqual([]);
     });
 
+    it('omits an open request that a decision references (decision maker wrote only the decision)', () => {
+      const records = [
+        makeRecord({
+          entityType: EntityType.decisionRequest,
+          entityId: 'dr-dm',
+          payload: {
+            question: 'Beslutad av BF?',
+            options: [{ title: 'A', pros: ['p'], cons: ['c'] }],
+            neededBy: 'fn-1',
+            status: 'open',
+          },
+        }),
+        makeRecord({
+          entityType: EntityType.decision,
+          payload: {
+            requestId: 'dr-dm',
+            text: 'Ja',
+            decidedByUserId: 'dm',
+            decidedAt: new Date(NOW).toISOString(),
+            mandate: 'decision_maker',
+          },
+        }),
+      ];
+      expect(selectNeedsAttention(records, ME, NOW).filter((i) => i.kind === 'decision_needed')).toEqual([]);
+    });
+
     it('omits the briefing item when my report exists', () => {
       const records = [
         makeRecord({

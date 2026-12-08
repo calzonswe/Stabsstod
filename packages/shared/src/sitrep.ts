@@ -6,6 +6,8 @@
 // the sitrep record's `snapshot` so it can be re-printed later exactly as
 // it was at save time).
 
+import { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';
+import { materialize } from './materialize.js';
 import {
   EntityType,
   type RecordEnvelope,
@@ -83,10 +85,17 @@ export function selectSitrepSections(records: RecordEnvelope[]): SitrepSectionDa
     },
   );
 
-  const decisionRequests = currentPayloads<DecisionRequestPayload>(
-    records,
-    EntityType.decisionRequest,
-  ).filter((dr) => dr.status === 'open');
+  // Status is derived: a request a decision references is decided (B11).
+  const decided = decidedRequestIds(records);
+  const decisionRequests: DecisionRequestPayload[] = [];
+  for (const [, mat] of materialize(records)) {
+    const cur = mat.current;
+    if (!cur || mat.retracted || cur.entityType !== EntityType.decisionRequest) continue;
+    const payload = cur.payload as DecisionRequestPayload;
+    if (effectiveDecisionRequestStatus({ entityId: cur.entityId, status: payload.status }, decided) === 'open') {
+      decisionRequests.push(payload);
+    }
+  }
   decisionRequests.sort((a, b) => {
     const ta = new Date(a.neededBy ?? '').getTime();
     const tb = new Date(b.neededBy ?? '').getTime();

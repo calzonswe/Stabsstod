@@ -146,3 +146,5 @@ export {
   selectSitrepSections,
   type SitrepSectionData,
 } from './sitrep.js';
+export type { DecisionRequestStatus } from './decisionStatus.js';
+export { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';

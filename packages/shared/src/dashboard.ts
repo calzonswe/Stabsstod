@@ -5,6 +5,7 @@
 // to unit test from fixtures. All times compared against an injected `now`
 // (epoch ms) so tests are deterministic.
 
+import { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';
 import {
   type BriefingPayload,
   type DecisionRequestPayload,
@@ -351,7 +352,17 @@ export function selectFactCounts(records: RecordEnvelope[]): FactCounts {
 // ---------------------------------------------------------------------------
 
 export function selectDecisionsWaiting(records: RecordEnvelope[]): DecisionRequestPayload[] {
-  const decisions = currentPayloads<DecisionRequestPayload>(records, EntityType.decisionRequest).filter((dr) => dr.status === 'open');
+  // Status is derived: a request a decision references is decided (B11).
+  const decided = decidedRequestIds(records);
+  const decisions: DecisionRequestPayload[] = [];
+  for (const [, mat] of materialize(records)) {
+    const cur = mat.current;
+    if (!cur || mat.retracted || cur.entityType !== EntityType.decisionRequest) continue;
+    const payload = cur.payload as DecisionRequestPayload;
+    if (effectiveDecisionRequestStatus({ entityId: cur.entityId, status: payload.status }, decided) === 'open') {
+      decisions.push(payload);
+    }
+  }
   decisions.sort((a, b) => {
     const ta = new Date(a.neededBy ?? '').getTime();
     const tb = new Date(b.neededBy ?? '').getTime();
