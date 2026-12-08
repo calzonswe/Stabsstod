@@ -287,6 +287,8 @@ export default function MapDraw(props: MapDrawProps) {
   const [retractFor, setRetractFor] = useState<string | null>(null);
   // "Discard unsaved shape?" — the action to run once the user confirms.
   const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
+  // True when the unsaved work is a new drawing (vs. an edit of a saved shape).
+  const [discardIsNew, setDiscardIsNew] = useState(false);
 
   /** Remove a feature from terra-draw if it is there (never throws). */
   const dropFromDraw = useCallback((id: string) => {
@@ -476,7 +478,10 @@ export default function MapDraw(props: MapDrawProps) {
 
   /** Run `action` now, or after the user confirms discarding unsaved work. */
   const confirmDiscard = useCallback((action: () => void) => {
-    if (pendingRef.current || editingRef.current?.shape) setDiscardAction(() => action);
+    if (pendingRef.current || editingRef.current?.shape) {
+      setDiscardIsNew(!!pendingRef.current);
+      setDiscardAction(() => action);
+    }
     else action();
   }, []);
 
@@ -931,7 +936,7 @@ export default function MapDraw(props: MapDrawProps) {
                   }}
                   className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
                 >
-                  {t('map.discard.confirm')}
+                  {t(discardIsNew ? 'map.discard.confirmNew' : 'map.discard.confirm')}
                 </button>
               </div>
             </div>

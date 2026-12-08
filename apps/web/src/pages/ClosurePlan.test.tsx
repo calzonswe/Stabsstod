@@ -6,8 +6,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
-import { materializeOne, type Actor } from '@stabsstod/shared';
+import { materializeOne, newRecord, type Actor } from '@stabsstod/shared';
 import { LocalStore } from '../localStore.js';
+import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 import { ClosurePlan } from './ClosurePlan.tsx';
 
@@ -60,6 +61,46 @@ describe('ClosurePlan (B9)', () => {
       const records = await store.getRecordsByEntity(entityId);
       expect(records).toHaveLength(2);
       expect(materializeOne(records, entityId)?.conflict).toBe(false);
+    });
+  });
+
+  it('D7: saves against the version the editor was opened from; a newer incoming version becomes a conflict', async () => {
+    const store = new LocalStore({ userId: 'user-closure-d7' });
+    const entityId = `closure-plan-${INCIDENT}`;
+    const [v1] = await seedConcurrentVersions(store, {
+      entityId,
+      entityType: 'closure_plan',
+      incidentId: INCIDENT,
+      payloads: [{ items: [{ what: 'Loggbok', action: 'archive', owner: 'Stabschef' }], status: 'draft' }],
+    });
+    component(store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Redigera' }));
+    expect(screen.queryByText(/En nyare version har kommit in medan du redigerade/)).toBeNull();
+    // A colleague's newer version (child of v1) arrives while editing.
+    const { record, state } = newRecord({
+      entityId,
+      entityType: 'closure_plan',
+      incidentId: INCIDENT,
+      parentIds: [v1!.id],
+      functionId: null,
+      authorId: 'user-2',
+      deviceId: 'device-other',
+      schemaVersion: 1,
+      payload: { items: [{ what: 'Loggbok', action: 'archive', owner: 'Stabschef' }], status: 'active' },
+      createdAtClient: new Date().toISOString(),
+      kind: 'put',
+      state: loadHlcState(),
+    });
+    saveHlcState(state, getDeviceId());
+    await store.ingestRemoteRecords([record]);
+    expect(await screen.findByText(/En nyare version har kommit in medan du redigerade/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity(entityId);
+      expect(recs).toHaveLength(3);
+      const mine = recs.find((r) => r.authorId === 'user-1');
+      expect(mine?.parentIds).toEqual([v1!.id]);
+      expect(materializeOne(recs, entityId)?.conflict).toBe(true);
     });
   });
 });

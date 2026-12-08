@@ -76,6 +76,8 @@ Open `.env` in the project folder and set:
 ```
 # How many reverse proxies stand in front of the app. 1 = one proxy (the normal case).
 # The app then trusts only the address that proxy saw, so nobody can fake their address.
+# Only safe while port 3000 is reachable by the proxy alone (see BIND_ADDRESS below);
+# if others can reach port 3000 directly, they can fake their address.
 TRUST_PROXY=1
 
 # Which network address the app listens on:

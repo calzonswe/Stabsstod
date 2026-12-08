@@ -572,6 +572,14 @@ describe('jsonEqual (D5.a)', () => {
     expect(jsonEqual({ toString: 'x' }, { other: 'x' })).toBe(false);
   });
 
+  it('compares an own __proto__ key (from JSON.parse) as ordinary data', () => {
+    const a = JSON.parse('{"__proto__": {"x": 1}}') as unknown;
+    const b = JSON.parse('{"other": {"x": 1}}') as unknown;
+    expect(jsonEqual(a, b)).toBe(false);
+    expect(jsonEqual(a, JSON.parse('{"__proto__": {"x": 1}}'))).toBe(true);
+    expect(jsonEqual(a, JSON.parse('{"__proto__": {"x": 2}}'))).toBe(false);
+  });
+
   it('treats undefined-valued keys as absent and compares nested values', () => {
     expect(jsonEqual({ a: 1, b: undefined }, { a: 1 })).toBe(true);
     expect(jsonEqual({ a: [1, { c: 2 }] }, { a: [1, { c: 2 }] })).toBe(true);

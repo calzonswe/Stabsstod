@@ -454,7 +454,7 @@ describe('MapDraw unsaved work (D6 fix round 1)', () => {
     expect(td.modes.at(-1)).not.toBe('linestring');
 
     fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.line') }));
-    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirm') }));
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirmNew') }));
     expect(td.features.has('td-b')).toBe(false);
     expect(screen.queryByTestId('map-feature-panel')).toBeNull();
     expect(td.modes.at(-1)).toBe('linestring');
@@ -469,7 +469,7 @@ describe('MapDraw unsaved work (D6 fix round 1)', () => {
     finishDrawing('td-c', 'polygon', { type: 'Polygon', coordinates: SQUARE });
     await screen.findByTestId('map-feature-panel');
     fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
-    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirm') }));
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirmNew') }));
     expect(td.features.has('td-c')).toBe(false);
     expect(await screen.findByText(i18n.t('map.editFeature'))).toBeInTheDocument();
     expect(td.features.has('feat-s')).toBe(true);
@@ -491,6 +491,9 @@ describe('MapDraw unsaved work (D6 fix round 1)', () => {
     await screen.findByText(i18n.t('map.shapeChanged'));
     fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.point') }));
     expect(await screen.findByText(i18n.t('map.discard.body'))).toBeInTheDocument();
+    // An edit of a saved shape keeps the "change" wording (a new drawing says "drawing").
+    expect(screen.getByRole('button', { name: i18n.t('map.discard.confirm') })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: i18n.t('map.discard.confirmNew') })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: i18n.t('map.discard.keep') }));
     expect(screen.getByText(i18n.t('map.shapeChanged'))).toBeInTheDocument();
   });

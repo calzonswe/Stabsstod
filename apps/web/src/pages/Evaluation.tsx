@@ -15,7 +15,7 @@
 // export is the page wrapper that loads the incident context from the API.
 
 import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import type { Actor } from '@stabsstod/shared';
@@ -113,6 +113,19 @@ export function Evaluation({
   const versions = useEntityVersions(store, incidentId, EVALUATION_TYPES);
   const evalEntityId = fixedEntityId('evaluation', incidentId);
   const evalEntity = versions.get(evalEntityId);
+  // D7: the heads when the user opened the editor. Saved as the new version's
+  // parents, so a version that arrived meanwhile becomes a conflict instead of
+  // being silently replaced.
+  const baseRef = useRef<string[] | null>(null);
+  const headsKey = (evalEntity?.heads ?? []).map((h) => h.id).sort().join(',');
+  function startEditing() {
+    baseRef.current = (evalEntity?.heads ?? []).map((h) => h.id);
+    setEditing(true);
+  }
+  function cancelEditing() {
+    baseRef.current = null;
+    setEditing(false);
+  }
   const fieldLabels = useMemo(
     () => ({
       why: t('evaluation.qWhy'),
@@ -182,14 +195,19 @@ export function Evaluation({
       };
       // New version of the single evaluation entity: current heads as
       // parents (parentIds [] made every save a new concurrent head).
-      const existing = await store.getRecordsByEntity(evalEntityId);
-      const heads = materializeOne(existing, evalEntityId)?.heads ?? [];
+      // D7: parents = the heads from when editing started. Fallback (should
+      // not happen): the heads now.
+      let parentIds = baseRef.current;
+      if (parentIds === null) {
+        const existing = await store.getRecordsByEntity(evalEntityId);
+        parentIds = (materializeOne(existing, evalEntityId)?.heads ?? []).map((h) => h.id);
+      }
       const state = loadHlcState();
       const { record, state: nextState } = newRecord({
         entityId: evalEntityId,
         entityType: 'evaluation',
         incidentId,
-        parentIds: heads.map((h) => h.id),
+        parentIds,
         functionId: target.functionId,
         authorId,
         deviceId: getDeviceId(),
@@ -201,6 +219,7 @@ export function Evaluation({
       });
       saveHlcState(nextState, getDeviceId());
       await store.addLocalRecord(record);
+      baseRef.current = null;
       setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to save evaluation');
@@ -243,7 +262,7 @@ export function Evaluation({
           {!editing && canWrite && (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={startEditing}
               className="text-xs font-medium border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50"
             >
               {t('evaluation.edit')}
@@ -311,6 +330,11 @@ export function Evaluation({
 
       {editing && (
         <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4">
+          {baseRef.current !== null && baseRef.current.slice().sort().join(',') !== headsKey && (
+            <p className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800" role="status">
+              {t('editor.newerVersion')}
+            </p>
+          )}
           <FunctionPicker
             options={target.options}
             value={target.functionId}
@@ -417,7 +441,7 @@ export function Evaluation({
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => setEditing(false)}
+              onClick={cancelEditing}
               className="px-4 py-2 text-slate-600 border border-slate-300 rounded hover:bg-slate-50 text-sm"
             >
               {t('closurePlan.cancel')}
