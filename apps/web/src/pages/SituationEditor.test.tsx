@@ -69,6 +69,41 @@ describe('SituationEditor', () => {
     });
   });
 
+  it('unsaved typing survives store changes and incoming versions (D5)', async () => {
+    const store = makeStore('user-m18-d5');
+    await seedSnapshot(store, 'snap-d5', { whatHappened: 'Första' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    const box = await screen.findByRole('textbox', { name: 'Vad har hänt' });
+    await waitFor(() => expect(box).toHaveValue('Första'));
+    fireEvent.change(box, { target: { value: 'Osparad text' } });
+    // Another user's unrelated write, then a new version of the picture.
+    const state = loadHlcState();
+    const { record, state: next } = newRecord({
+      entityId: 'log-d5-other',
+      entityType: 'log_entry',
+      incidentId: INCIDENT,
+      parentIds: [],
+      functionId: null,
+      authorId: 'user-2',
+      deviceId: getDeviceId(),
+      schemaVersion: 1,
+      payload: { text: 'x', category: 'info', eventTime: new Date().toISOString(), visibility: 'incident' },
+      createdAtClient: new Date().toISOString(),
+      kind: 'put',
+      state,
+    });
+    saveHlcState(next, getDeviceId());
+    await store.ingestRemoteRecords([record]);
+    await seedSnapshot(store, 'snap-d5', { whatHappened: 'Annans version' });
+    await screen.findByText(/Annans version/);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.getByRole('textbox', { name: 'Vad har hänt' })).toHaveValue('Osparad text');
+  });
+
   it('saving creates a new version with the previous head as parent', async () => {
     const store = makeStore('user-m18-1');
     const first = await seedSnapshot(store, 'snapshot-m18-1', {

@@ -146,7 +146,10 @@ function MissionSection({
     : canWrite;
   const acknowledged = mission?.retracted ? undefined : payload?.acknowledgedByChief;
 
+  // Fill the editor from the latest version — never while the user is
+  // editing (D5: every store change used to reset unsaved typing).
   useEffect(() => {
+    if (editing) return;
     const p = mission?.lastPut?.payload as MissionPayloadShape | undefined;
     if (p) {
       setContent(p.content ?? '');
@@ -156,7 +159,7 @@ function MissionSection({
         p.deadline ? toDateTimeLocal(p.deadline, tz) : '',
       );
     }
-  }, [mission?.lastPut?.id, mission, tz]);
+  }, [mission?.lastPut?.id, mission, tz, editing]);
 
   async function handleSave() {
     if (saving || !content.trim()) return;
@@ -391,12 +394,13 @@ function DirectionSection({
     | undefined;
 
   useEffect(() => {
+    if (editing) return; // never overwrite unsaved typing (D5)
     if (payload) {
       setDesired(payload.desired ?? '');
       setActual(payload.actual ?? '');
       setDivergenceNote(payload.divergenceNote ?? '');
     }
-  }, [direction?.lastPut?.id, direction]);
+  }, [direction?.lastPut?.id, direction, editing]);
 
   async function handleSave() {
     if (saving || !desired.trim()) return;

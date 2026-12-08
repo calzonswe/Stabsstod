@@ -111,6 +111,20 @@ describe('MissionDirection (permissions and versioning)', () => {
     expect(await screen.findByRole('button', { name: 'Återkalla inriktning' })).toBeInTheDocument();
   });
 
+  it('mission editor keeps unsaved typing when the store changes (D5)', async () => {
+    const store = makeStore('user-m20-d5-typing');
+    await seedEntity(store, 'mission', { content: 'Ursprungligt', issuedBy: 'user-dm' });
+    component(actorFor('decision_maker'), store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Redigera uppdrag' }));
+    const box = screen.getByLabelText('Uppdraget');
+    await waitFor(() => expect(box).toHaveValue('Ursprungligt'));
+    fireEvent.change(box, { target: { value: 'Osparat uppdrag' } });
+    await seedEntity(store, 'direction', { desired: 'Annan skrivning', validFrom: new Date().toISOString() });
+    await screen.findByText('Annan skrivning');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.getByLabelText('Uppdraget')).toHaveValue('Osparat uppdrag');
+  });
+
   it('observer sees no edit buttons (mission or direction)', async () => {
     const store = makeStore('user-m20-0');
     component(actorFor('observer'), store);

@@ -7,7 +7,7 @@
 // versions; picking two shows a simple line diff.
 
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import {
@@ -98,12 +98,15 @@ export default function SituationEditor({
   const [retracting, setRetracting] = useState(false);
   const [retractReason, setRetractReason] = useState('');
 
-  // Pre-fill the editor with the latest version.
+  // Pre-fill the editor with the latest version — only when a new version
+  // arrives and never over unsaved typing (D5: any store change used to
+  // reset the form, wiping what the user was writing).
+  const dirtyRef = useRef(false);
+  const latestPayload = snapshot?.lastPut?.payload as SituationSnapshotPayloadShape | undefined;
+  const latestId = snapshot?.lastPut?.id;
   useEffect(() => {
-    const latest = snapshot?.lastPut?.payload as
-      | SituationSnapshotPayloadShape
-      | undefined;
-    if (latest) {
+    const latest = latestPayload;
+    if (latest && !dirtyRef.current) {
       setWhatHappened(latest.whatHappened ?? '');
       setCurrent(latest.current ?? '');
       setConsequences(latest.consequences ?? '');
@@ -112,7 +115,8 @@ export default function SituationEditor({
       setSlutsats(latest.fis?.slutsats ?? '');
       setProtectedValues(normalizeProtectedValues(latest.protectedValues ?? []));
     }
-  }, [snapshot?.lastPut?.id, snapshot]);
+    // Deps: re-fill per version (latestId), not per render.
+  }, [latestId]);
 
   async function handleSave() {
     if (saving) return;
@@ -129,12 +133,14 @@ export default function SituationEditor({
         },
         protectedValues,
       }, target.functionId);
+      dirtyRef.current = false;
     } finally {
       setSaving(false);
     }
   }
 
   function toggleProtected(value: string) {
+    dirtyRef.current = true;
     setProtectedValues((prev) =>
       prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value],
     );
@@ -295,7 +301,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={whatHappened}
-            onChange={(e) => setWhatHappened(e.target.value)}
+            onChange={(e) => { dirtyRef.current = true; setWhatHappened(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -306,7 +312,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={current}
-            onChange={(e) => setCurrent(e.target.value)}
+            onChange={(e) => { dirtyRef.current = true; setCurrent(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -317,7 +323,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={consequences}
-            onChange={(e) => setConsequences(e.target.value)}
+            onChange={(e) => { dirtyRef.current = true; setConsequences(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -331,7 +337,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={fakta}
-              onChange={(e) => setFakta(e.target.value)}
+              onChange={(e) => { dirtyRef.current = true; setFakta(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -342,7 +348,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={innebord}
-              onChange={(e) => setInnebord(e.target.value)}
+              onChange={(e) => { dirtyRef.current = true; setInnebord(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -353,7 +359,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={slutsats}
-              onChange={(e) => setSlutsats(e.target.value)}
+              onChange={(e) => { dirtyRef.current = true; setSlutsats(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
