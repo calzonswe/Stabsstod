@@ -147,8 +147,8 @@ describe('existingOf / task versions (B11 fix round 3)', () => {
   it('picks the highest serverSeq put, else the newest by HLC', () => {
     const a = task(null, 'fn-1', { hlc: '000000000000001-00000-d', serverSeq: 5 });
     const b = task(null, 'fn-2', { hlc: '000000000000009-00000-d' }); // local, newer HLC
-    expect(existingOf({ current: b, history: [a, b] })).toEqual({ functionId: null, assigneeFunctionId: 'fn-1' });
-    expect(existingOf({ current: b, history: [b] })).toEqual({ functionId: null, assigneeFunctionId: 'fn-2' });
+    expect(existingOf({ current: b, history: [a, b] })).toMatchObject({ functionId: null, assigneeFunctionId: 'fn-1' });
+    expect(existingOf({ current: b, history: [b] })).toMatchObject({ functionId: null, assigneeFunctionId: 'fn-2' });
     expect(existingOf({ current: null, history: [] })).toBeNull();
   });
 

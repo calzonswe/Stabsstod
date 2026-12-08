@@ -368,3 +368,10 @@ ownership automatically (the container would run privileged code at every start)
 - **Backward compatibility:** records are append-only, so old values cannot be migrated. The schema accepts old and new values (old clients and records stay valid). Old values are mapped for display only (`normalizeProtectedValue`, duplicates removed): `life`, `health` -> `life_health`; `critical_society` -> `society_functionality`; `environment`, `property` -> `environment_economy`.
 - **Rejected:** rewriting stored records (breaks append-only and sync); keeping the old list (does not match the handbook).
 - **Approval:** adopted under controller ruling R6, following the owner's instruction to proceed without stopping. The owner has not reviewed this specific list and may revisit it.
+
+## D4: Mission permissions follow plan section 7 literally (2026-12-08)
+
+- **Chosen:** `chief_of_staff` may write a mission version only if a mission already exists, the new payload equals the current one except `acknowledgedByChief`, and `acknowledgedByChief.userId` is the actor. `decision_maker` and `deputy_chief` may write the whole mission. Enforced in `can()` (shared), so server push and client UI agree; `ExistingVersion` and `RecordLike` now carry the payload.
+- **Rejected:** leaving the chief with full mission write (contradicted "chief may only set acknowledgedByChief").
+- **Open point for the owner:** if "chief" was meant to include the deputy, restrict `deputy_chief` too: a one-line change in the mission case of `packages/shared/src/permissions.ts`.
+- **Side effect:** the chief can no longer create or retract a mission.

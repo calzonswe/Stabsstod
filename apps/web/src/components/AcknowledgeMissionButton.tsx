@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import type { Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useMission, type MissionPayloadShape } from '../hooks/useMissionDirection.js';
-import { canCreate } from '../writeContext.js';
+import { canEditEntity } from '../writeContext.js';
 
 export interface AcknowledgeMissionButtonProps {
   store: LocalStore | null;
@@ -29,39 +29,50 @@ export function AcknowledgeMissionButton({
   const { t } = useTranslation();
   const { mission, acknowledge } = useMission(store, incidentId, actor?.userId ?? '');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // Only the chief of staff acknowledges; the write itself must also be
   // accepted by the shared permission check (same as the server's push).
-  const allowed =
-    actor?.role === 'chief_of_staff' &&
-    canCreate(
-      actor,
-      { entityType: 'mission', functionId: null, payload: {}, kind: 'put' },
-      incidentStatus,
-    );
   const payload = mission?.current?.payload as MissionPayloadShape | undefined;
-  if (!allowed || !mission || mission.retracted || !payload || payload.acknowledgedByChief) {
-    return null;
-  }
+  if (!actor || actor.role !== 'chief_of_staff') return null;
+  if (!mission || mission.retracted || !payload || payload.acknowledgedByChief) return null;
+  // Check the exact record the click would write (plan §7: the chief may only
+  // set acknowledgedByChief) with the same rule the server applies on push.
+  const wouldWrite = {
+    ...payload,
+    acknowledgedByChief: { userId: actor.userId, at: new Date().toISOString() },
+  };
+  if (!canEditEntity(actor, 'mission', mission, wouldWrite, incidentStatus)) return null;
 
   async function onClick() {
     if (busy) return;
     setBusy(true);
+    setFailed(false);
     try {
       await acknowledge();
+    } catch (err) {
+      console.error('acknowledge mission failed', { incidentId, err });
+      setFailed(true);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => void onClick()}
-      disabled={busy}
-      className="px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
-    >
-      {t('mission.acknowledge')}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => void onClick()}
+        disabled={busy}
+        className="px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+      >
+        {t('mission.acknowledge')}
+      </button>
+      {failed && (
+        <span role="alert" className="text-xs text-red-700">
+          {t('mission.acknowledgeFailed')}
+        </span>
+      )}
+    </>
   );
 }

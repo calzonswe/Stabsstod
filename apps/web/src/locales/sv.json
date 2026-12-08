@@ -287,6 +287,7 @@
   "mission.edit": "Redigera uppdrag",
   "mission.closeEditor": "Stäng",
   "mission.acknowledge": "Bekräfta uppdraget",
+  "mission.acknowledgeFailed": "Kunde inte bekräfta uppdraget. Försök igen.",
   "mission.acknowledgedNotice": "Uppdraget är bekräftat av stabschefen — samma uppfattning.",
   "mission.retractedNotice": "Uppdraget är återkallat.",
   "mission.noMission": "Inget uppdrag satt än.",

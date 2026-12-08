@@ -43,6 +43,7 @@ export interface RecordLike {
   status?: string; // task status (proposed, todo, doing, …)
   assigneeFunctionId?: string; // task assignee function (payload)
   mandate?: 'decision_maker' | 'delegated_chief'; // decision mandate
+  payload?: unknown; // the record's payload (mission: ack-only rule)
 }
 
 // Context passed to `can()`; carried so the caller can supply incident-level
@@ -63,6 +64,8 @@ export interface CanContext {
 
 export interface ExistingVersion {
   functionId: string | null;
+  /** The stored payload of the current version (mission: ack-only rule). */
+  payload?: unknown;
   assigneeFunctionId?: string;
 }
 
@@ -90,6 +93,44 @@ const FUNCTION_INDEPENDENT: Set<EntityType> = new Set([
   ...CHIEF_DEPUTY_WRITE,
 ]);
 
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Key-order independent deep equality for JSON values. */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((x, i) => jsonEqual(x, b[i]))
+    );
+  }
+  if (isObject(a) && isObject(b)) {
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+    const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => k in b && jsonEqual(a[k], b[k]));
+  }
+  return a === b;
+}
+
+/**
+ * Mission acknowledge rule: an existing mission, the incoming payload equals
+ * it except for acknowledgedByChief, and the incoming acknowledgedByChief
+ * names the actor.
+ */
+function isAcknowledgeOnly(actor: Actor, incoming: unknown, existing: unknown): boolean {
+  if (!isObject(incoming) || !isObject(existing)) return false;
+  const ack = incoming.acknowledgedByChief;
+  if (!isObject(ack) || ack.userId !== actor.userId) return false;
+  const { acknowledgedByChief: _a, ...inRest } = incoming;
+  const { acknowledgedByChief: _b, ...exRest } = existing;
+  void _a;
+  void _b;
+  return jsonEqual(inRest, exRest);
+}
+
 function canWrite(actor: Actor, r: RecordLike, context: CanContext = {}): boolean {
   // Observers may write nothing.
   if (actor.role === 'observer') {
@@ -113,7 +154,13 @@ function canWrite(actor: Actor, r: RecordLike, context: CanContext = {}): boolea
 
   switch (r.entityType) {
     case EntityType.mission:
-      return ['decision_maker', 'chief_of_staff', 'deputy_chief'].includes(actor.role);
+      // plan.md §7: the chief of staff may only set acknowledgedByChief.
+      // decision_maker and deputy_chief may write the whole mission (literal
+      // wording; to restrict the deputy too, add it to the branch below).
+      if (actor.role === 'chief_of_staff') {
+        return isAcknowledgeOnly(actor, r.payload, context.existing?.payload);
+      }
+      return ['decision_maker', 'deputy_chief'].includes(actor.role);
 
     case EntityType.decision:
       if (actor.role === 'decision_maker') {
@@ -255,6 +302,7 @@ export function recordLikeFromEnvelope(r: Omit<PushableRecord, 'kind'>): RecordL
     authorId: r.authorId,
     status: payload?.status,
     mandate: payload?.mandate,
+    payload: r.payload,
     assigneeFunctionId:
       typeof payload?.assigneeFunctionId === 'string' ? payload.assigneeFunctionId : undefined,
   };
@@ -295,6 +343,7 @@ export function existingVersionOf(r: { functionId: string | null; payload: unkno
   const assignee = (r.payload as { assigneeFunctionId?: unknown } | null)?.assigneeFunctionId;
   return {
     functionId: r.functionId,
+    payload: r.payload,
     assigneeFunctionId: typeof assignee === 'string' ? assignee : undefined,
   };
 }

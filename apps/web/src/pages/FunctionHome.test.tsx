@@ -6,7 +6,7 @@
 // functionHome.test.ts) + the home renders from fixtures.
 
 import { describe, expect, it, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import '../testMockDexie.js';
@@ -67,7 +67,7 @@ async function seed(
   return record;
 }
 
-function renderHome(store: LocalStore) {
+function renderHome(store: LocalStore, role?: 'chief_of_staff' | 'staff_member') {
   return render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter>
@@ -78,6 +78,7 @@ function renderHome(store: LocalStore) {
           members={MEMBERS}
           incident={{ id: INCIDENT, name: 'Brand i industriområde', startedAt: inMin(-120), status: 'active' }}
           me={ME}
+          role={role}
         />
       </MemoryRouter>
     </I18nextProvider>,
@@ -271,5 +272,21 @@ describe('FunctionHome (M33)', () => {
     expect(screen.getByText('Inga loggposter')).toBeInTheDocument();
     expect(screen.getByText('Inga avläsningar')).toBeInTheDocument();
     expect(screen.getByText('Ingenting kräver din uppmärksamhet')).toBeInTheDocument();
+  });
+
+  it('chief sees the acknowledge button, others do not (D4)', async () => {
+    const store = makeStore('user-d4-home');
+    const first = await seed(store, 'mission-' + INCIDENT, 'mission', { content: 'Uppdrag', issuedBy: 'user-x' });
+    const view = renderHome(store, 'staff_member');
+    await screen.findByText('Brand i industriområde');
+    expect(screen.queryByRole('button', { name: 'Bekräfta uppdraget' })).toBeNull();
+    view.unmount();
+    renderHome(store, 'chief_of_staff');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekräfta uppdraget' }));
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity('mission-' + INCIDENT);
+      expect(recs.length).toBe(2);
+      expect(recs.find((r) => r.id !== first.id)!.parentIds).toContain(first.id);
+    });
   });
 });

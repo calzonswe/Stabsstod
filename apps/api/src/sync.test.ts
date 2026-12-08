@@ -443,7 +443,9 @@ describe('sync endpoints — plan.md §5.3', () => {
       });
 
       it('accepts every legit one-per-incident id with its own type', async () => {
-        for (const type of Object.keys(prefixes)) {
+        // mission is pushed by the chief here, who may only acknowledge an
+        // existing mission (plan §7) — covered in the "mission:" test below.
+        for (const type of Object.keys(prefixes).filter((k) => k !== 'mission')) {
           const [r] = await push([rec(type, `${prefixes[type]}${incidentId}`, payloads[type])]);
           expect({ type, ...r }).toEqual({
             type,
@@ -808,6 +810,39 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushAs(userToken, userId, fact('own-f3', fnA, 'verified'))).toBe('rejected');
         await setRole('staff_member', [fnB]);
         expect(await pushAs(userToken, userId, fact('own-f3', fnB, 'verified'))).toBe('accepted');
+      });
+
+      it('mission: chief may only acknowledge; deputy and decision maker may edit (plan §7)', async () => {
+        const mid = `mission-${incidentId}`;
+        const base = { content: 'M1', issuedBy: userId };
+        const m = (payload: Record<string, unknown>, authorId: string) =>
+          makeRecord(incidentId, {
+            entityType: 'mission',
+            entityId: mid,
+            functionId: null,
+            authorId,
+            hlc: `000000000000${seq++}-00001-device-1`,
+            payload,
+          });
+        const ack = (id: string) => ({ userId: id, at: new Date().toISOString() });
+        // The chief (admin) may not create a mission.
+        expect(await pushAs(adminToken, adminId, m(base, adminId))).toBe('rejected');
+        await setRole('decision_maker', [fnB]);
+        expect(await pushAs(userToken, userId, m(base, userId))).toBe('accepted');
+        // Chief full edit rejected; ack-only accepted; ack naming someone else rejected.
+        expect(
+          await pushAs(adminToken, adminId, m({ ...base, content: 'M2', acknowledgedByChief: ack(adminId) }, adminId)),
+        ).toBe('rejected');
+        expect(
+          await pushAs(adminToken, adminId, m({ ...base, acknowledgedByChief: ack(userId) }, adminId)),
+        ).toBe('rejected');
+        expect(
+          await pushAs(adminToken, adminId, m({ ...base, acknowledgedByChief: ack(adminId) }, adminId)),
+        ).toBe('accepted');
+        // Decision maker edits the whole mission again.
+        expect(await pushAs(userToken, userId, m({ ...base, content: 'M3' }, userId))).toBe('accepted');
+        await setRole('deputy_chief', [fnB]);
+        expect(await pushAs(userToken, userId, m({ ...base, content: 'M4' }, userId))).toBe('accepted');
       });
 
       it("function lead of B may not version A's timeline event", async () => {

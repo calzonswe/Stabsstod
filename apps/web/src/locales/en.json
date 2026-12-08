@@ -287,6 +287,7 @@
   "mission.edit": "Edit mission",
   "mission.closeEditor": "Close",
   "mission.acknowledge": "Acknowledge mission",
+  "mission.acknowledgeFailed": "Could not acknowledge the mission. Try again.",
   "mission.acknowledgedNotice": "The mission has been acknowledged by the chief of staff — same understanding.",
   "mission.retractedNotice": "The mission has been retracted.",
   "mission.noMission": "No mission set yet.",

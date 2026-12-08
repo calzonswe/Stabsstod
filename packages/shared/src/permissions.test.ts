@@ -84,7 +84,7 @@ describe('can() permission matrix (plan.md §7)', () => {
     it.each([
       // mission: decision_maker, chief_of_staff, deputy_chief
       [EntityType.mission, 'decision_maker', OWN_FN, true],
-      [EntityType.mission, 'chief_of_staff', FOREIGN_FN, true],
+      [EntityType.mission, 'chief_of_staff', FOREIGN_FN, false], // ack-only, see below
       [EntityType.mission, 'deputy_chief', null, true],
       [EntityType.mission, 'function_lead', OWN_FN, false],
       [EntityType.mission, 'staff_member', OWN_FN, false],
@@ -434,8 +434,8 @@ describe('can() permission matrix (plan.md §7)', () => {
   });
 
   describe('write — mission and direction (M20)', () => {
-    it('mission: decision_maker, chief_of_staff and deputy_chief may write', () => {
-      for (const role of ['decision_maker', 'chief_of_staff', 'deputy_chief'] as const) {
+    it('mission: decision_maker and deputy_chief may write (chief: ack-only, see below)', () => {
+      for (const role of ['decision_maker', 'deputy_chief'] as const) {
         expect(
           can(actor(role), 'write', record({ entityType: EntityType.mission, functionId: null }), {}),
         ).toBe(true);
@@ -530,5 +530,35 @@ describe('canPushRecord (shared server/client push decision)', () => {
         incidentStatus: 'closed',
       }),
     ).toBe(true);
+  });
+});
+
+describe('mission: chief of staff may only set acknowledgedByChief (plan.md §7)', () => {
+  const base = { content: 'A', issuedBy: 'dm', deadline: '2026-01-01T10:00:00.000Z' };
+  const ack = { userId: 'user-1', at: '2026-01-01T11:00:00.000Z' };
+  const chief = actor('chief_of_staff');
+  const ctx = (payload: unknown) => ({ existing: { functionId: null, payload } });
+  const mission = (payload: unknown) =>
+    record({ entityType: EntityType.mission, functionId: null, payload });
+
+  it('rejects creating a mission (no existing)', () => {
+    expect(can(chief, 'write', mission({ ...base, acknowledgedByChief: ack }), {})).toBe(false);
+  });
+  it('accepts ack-only change, key order independent', () => {
+    const incoming = { deadline: base.deadline, issuedBy: 'dm', acknowledgedByChief: ack, content: 'A' };
+    expect(can(chief, 'write', mission(incoming), ctx(base))).toBe(true);
+  });
+  it('rejects changed content, changed deadline, missing ack, foreign ack', () => {
+    expect(can(chief, 'write', mission({ ...base, content: 'B', acknowledgedByChief: ack }), ctx(base))).toBe(false);
+    expect(can(chief, 'write', mission({ ...base, deadline: undefined, acknowledgedByChief: ack }), ctx(base))).toBe(false);
+    expect(can(chief, 'write', mission(base), ctx(base))).toBe(false);
+    expect(
+      can(chief, 'write', mission({ ...base, acknowledgedByChief: { ...ack, userId: 'other' } }), ctx(base)),
+    ).toBe(false);
+  });
+  it('deputy_chief and decision_maker may write the whole mission', () => {
+    for (const role of ['deputy_chief', 'decision_maker'] as const) {
+      expect(can(actor(role), 'write', mission({ ...base, content: 'B' }), ctx(base))).toBe(true);
+    }
   });
 });

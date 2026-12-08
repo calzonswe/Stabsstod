@@ -76,10 +76,16 @@ test('two users see each other\'s writes live, and the wall shows a new task', a
   try {
     // Add e2e-staff2 to "Genomförande" through the member editor (B5).
     await openWorkspace(chief, incidentId);
+    // The members block lives on the Stab tab only (D4).
+    await chief.getByRole('button', { name: 'Stab', exact: true }).click();
     await chief.getByRole('button', { name: 'Lägg till medlem' }).click();
     await chief.locator('#member-user').selectOption({ label: 'e2e-staff2' });
     await chief.getByRole('checkbox', { name: 'Genomförande' }).check();
-    await chief.getByRole('button', { name: 'Spara', exact: true }).click();
+    await chief
+      .locator('form')
+      .filter({ has: chief.locator('#member-user') })
+      .getByRole('button', { name: 'Spara', exact: true })
+      .click();
     await expect(chief.getByRole('cell', { name: 'e2e-staff2' })).toBeVisible({ timeout: 10_000 });
 
     // --- Staff in a separate browser context -------------------------------

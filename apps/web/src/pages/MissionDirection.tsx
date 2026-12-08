@@ -21,7 +21,7 @@ import {
 } from '../hooks/useMissionDirection.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
-import { canCreate } from '../writeContext.js';
+import { canCreate, canEditEntity } from '../writeContext.js';
 import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
@@ -125,6 +125,17 @@ function MissionSection({
   const [saving, setSaving] = useState(false);
 
   const payload = mission?.current?.payload as MissionPayloadShape | undefined;
+  // The edit button shows only if saving a full edit would be accepted: the
+  // chief of staff may only acknowledge (plan §7), so no editor for the chief.
+  const canEdit = mission
+    ? canEditEntity(
+        actor,
+        'mission',
+        mission,
+        { ...(payload ?? {}), acknowledgedByChief: undefined, issuedBy: authorId },
+        context.incidentStatus,
+      )
+    : canWrite;
   const acknowledged = payload?.acknowledgedByChief;
 
   useEffect(() => {
@@ -175,7 +186,7 @@ function MissionSection({
               actorUserId={authorId}
             />
           )}
-          {canWrite && (
+          {canEdit && (
             <button
               onClick={() => setEditing((v) => !v)}
               className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
@@ -206,7 +217,7 @@ function MissionSection({
         </div>
       )}
 
-      {!editing && (payload || !canWrite) && (
+      {!editing && (payload || !canEdit) && (
         <div className={`space-y-2 text-sm ${mission?.retracted ? 'opacity-60' : ''}`}>
           {payload ? (
             <>
@@ -241,7 +252,7 @@ function MissionSection({
         </div>
       )}
 
-      {!editing && !payload && canWrite && (
+      {!editing && !payload && canEdit && (
         <div className="text-slate-500 text-sm">{t('mission.noMission')}</div>
       )}
 

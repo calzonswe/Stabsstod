@@ -133,6 +133,9 @@ export default function Attachments({
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const f = e.target.files?.[0] ?? null;
+      // Clear both inputs so picking the same file/photo again fires onChange;
+      // the chosen file lives in state (shown below the file input).
+      e.target.value = '';
       setFile(f);
       setErr('');
       if (f) {
