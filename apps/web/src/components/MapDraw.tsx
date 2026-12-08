@@ -25,9 +25,14 @@ import { MapLibreAdapter, SEVERITY_PAINT, type GeoJSONFeature, type GeoJSONGeome
 import type { MapMouseEvent } from 'maplibre-gl';
 import { useMapFeatures } from '../hooks/useMapFeatures.js';
 import type { LocalStore } from '../localStore.js';
-import type { MapFeaturePayload } from '@stabsstod/shared';
+import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
+import { canWriteEntity } from '../entityPermissions.js';
 import { Dialog } from './Dialog.js';
+import { EntityActions } from './EntityActions.js';
 import { ErrorNotice } from './ErrorNotice.js';
+
+const MAP_FEATURE_TYPES = ['map_feature'] as const;
 
 type MapInstance = ConstructorParameters<typeof MapLibreAdapter>[0]['map'];
 
@@ -37,6 +42,8 @@ interface MapDrawProps {
   incidentId: string;
   authorId: string;
   functionId: string | null;
+  /** Incident membership of the signed-in user; gates conflict resolution. */
+  actor?: Actor | null;
 }
 
 // Display labels come from i18n (map.mode.*, map.layer.*, map.severity.*,
@@ -97,7 +104,7 @@ interface MapFeatureForm {
 
 export default function MapDraw(props: MapDrawProps) {
   const { t } = useTranslation();
-  const { map, store, incidentId, authorId, functionId } = props;
+  const { map, store, incidentId, authorId, functionId, actor = null } = props;
   const {
     features,
     loading,
@@ -107,6 +114,22 @@ export default function MapDraw(props: MapDrawProps) {
     retractFeature,
     refresh,
   } = useMapFeatures(store, incidentId, authorId);
+  // B9: heads/history for the feature popup's conflict badge + versions.
+  // Resolving keeps one whole version (geometry included) — no field merge.
+  const versions = useEntityVersions(store, incidentId, MAP_FEATURE_TYPES);
+  const fieldLabels = useMemo(
+    () => ({
+      label: t('map.label'),
+      layer: t('map.layer'),
+      severity: t('map.severity'),
+      validity: t('map.validity'),
+      description: t('map.description'),
+      'geometry.type': t('map.field.geometryType'),
+      'geometry.coordinates': t('map.field.coordinates'),
+      situationSnapshotId: t('map.field.situationSnapshot'),
+    }),
+    [t],
+  );
 
   const tdRef = useRef<TerraDraw | null>(null);
   const adapterRef = useRef<MapLibreAdapter | null>(null);
@@ -301,6 +324,8 @@ export default function MapDraw(props: MapDrawProps) {
   // Render
   // ------------------------------------------------------------------
 
+  const editingEntity = editingEntityId ? versions.get(editingEntityId) : undefined;
+
   if (!map) return null;
 
   return (
@@ -335,7 +360,19 @@ export default function MapDraw(props: MapDrawProps) {
       {(newFeatureGeometry || editingEntityId) && (
         <div className="absolute bottom-3 left-3 z-20 w-80 bg-white rounded-lg shadow-xl border border-slate-200 p-4 flex flex-col gap-3">
           {editingEntityId ? (
-            <h3 className="text-sm font-semibold">{t('map.editFeature', { defaultValue: 'Redigera objekt' })}</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">{t('map.editFeature', { defaultValue: 'Redigera objekt' })}</h3>
+              {editingEntity && (
+                <EntityActions
+                  entity={editingEntity}
+                  fieldLabels={fieldLabels}
+                  canWrite={canWriteEntity(actor, editingEntity)}
+                  store={store}
+                  actorUserId={authorId}
+                  onResolved={() => setEditingEntityId(null)}
+                />
+              )}
+            </div>
           ) : (
             <h3 className="text-sm font-semibold">{t('map.newFeature', { defaultValue: 'Nytt kartobjekt' })}</h3>
           )}
@@ -478,6 +515,17 @@ export default function MapDraw(props: MapDrawProps) {
                   <span className="truncate w-full" title={payload?.label || ''}>
                     {payload?.label || t('map.unnamed')}
                   </span>
+                  {fv.conflict && (
+                    // Compact marker; the badge, versions and resolve are in
+                    // the feature's edit panel (✎).
+                    <span
+                      data-testid={`map-conflict-${fv.entityId}`}
+                      className="shrink-0 px-1 rounded bg-amber-100 text-amber-700"
+                      title={t('conflict.title')}
+                    >
+                      {t('conflict.title')}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleFeatureClick(fv.entityId, payload!)}

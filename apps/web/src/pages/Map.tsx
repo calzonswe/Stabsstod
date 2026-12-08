@@ -30,7 +30,7 @@ import MapDraw from '../components/MapDraw.js';
 import GeoSearch from '../components/GeoSearch.js';
 import { SEVERITY_PAINT } from '../map/MapLibreAdapter.js';
 import type { GeoJSONFeatureCollection } from '../map/MapLibreAdapter.js';
-import type { MapFeaturePayload } from '@stabsstod/shared';
+import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 
 const PMTILES_PATH = '/tiles/sweden.pmtiles';
@@ -98,6 +98,8 @@ interface MapProps {
   incidentId?: string;
   authorId?: string;
   functionId?: string | null;
+  /** Incident membership of the signed-in user (conflict resolution, B9). */
+  actor?: Actor | null;
   /**
    * Wall display mode (plan.md §10 / M37): render the incident's features
    * read-only. No drawing tools, no search box, no layer toggle.
@@ -114,6 +116,7 @@ export default function Map({
   incidentId,
   authorId,
   functionId,
+  actor = null,
   readonlyFeatures,
 }: MapProps = {}) {
   const { t } = useTranslation();
@@ -325,6 +328,7 @@ export default function Map({
           incidentId={incidentId!}
           authorId={authorId!}
           functionId={functionId ?? null}
+          actor={actor}
         />
       )}
       {status === 'ready' && mapLoaded && readonlyFeatures === undefined && (

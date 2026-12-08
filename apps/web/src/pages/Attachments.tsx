@@ -13,9 +13,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { can, type Actor, type AttachmentPayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { useAttachments, type AttachmentView } from '../hooks/useAttachments.js';
 import { Dialog } from '../components/Dialog.js';
+import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { canWriteEntity } from '../entityPermissions.js';
+
+const ATTACHMENT_TYPES = ['attachment'] as const;
 
 export interface AttachmentsProps {
   store: LocalStore | null;
@@ -54,6 +59,19 @@ export default function Attachments({
     retractAttachment,
     refresh,
   } = useAttachments(store, incidentId, authorId);
+  // B9: heads/history for conflict badge + version history. An attachment's
+  // file bytes are immutable (content hash); versions differ in metadata.
+  const versions = useEntityVersions(store, incidentId, ATTACHMENT_TYPES);
+  const fieldLabels = useMemo(
+    () => ({
+      filename: t('attachments.col.name'),
+      mime: t('attachments.col.mime'),
+      size: t('attachments.col.size'),
+      hash: t('attachments.field.hash'),
+      linkedEntityIds: t('attachments.field.linked'),
+    }),
+    [t],
+  );
 
   const [file, setFile] = useState<File | null>(null);
   const [retractFor, setRetractFor] = useState<string | null>(null);
@@ -268,7 +286,23 @@ export default function Attachments({
                   key={view.entityId}
                   className="border-b border-slate-100"
                 >
-                  <td className="py-2 text-slate-800">{payload.filename}</td>
+                  <td className="py-2 text-slate-800">
+                    {payload.filename}
+                    {(() => {
+                      const v = versions.get(view.entityId);
+                      return v ? (
+                        <div>
+                          <EntityActions
+                            entity={v}
+                            fieldLabels={fieldLabels}
+                            canWrite={canWriteEntity(actor, v)}
+                            store={store}
+                            actorUserId={authorId}
+                          />
+                        </div>
+                      ) : null;
+                    })()}
+                  </td>
                   <td className="py-2 text-slate-700">{payload.mime}</td>
                   <td className="py-2 text-slate-700">
                     {formatSize(payload.size)}

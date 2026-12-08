@@ -933,5 +933,11 @@
   "briefings.field.briefing": "Briefing",
   "shifts.field.shift": "Vakt",
   "shifts.field.from": "Lämnas av",
-  "shifts.field.to": "Övertas av"
+  "shifts.field.to": "Övertas av",
+  "attachments.field.hash": "Kontrollsumma",
+  "attachments.field.linked": "Kopplad till",
+  "map.field.geometryType": "Geometrityp",
+  "map.field.coordinates": "Koordinater",
+  "map.field.situationSnapshot": "Lägesbild",
+  "closurePlan.field.announcedAt": "Kungjord"
 }

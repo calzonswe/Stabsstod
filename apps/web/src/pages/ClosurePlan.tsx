@@ -12,11 +12,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { can, type Actor } from '@stabsstod/shared';
-import { newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
+import { EntityActions } from '../components/EntityActions.js';
+
+const CLOSURE_TYPES = ['closure_plan'] as const;
 
 export interface ClosurePlanProps {
   store: LocalStore | null;
@@ -92,15 +96,36 @@ export function ClosurePlan({
     };
   }, [store, incidentId]);
 
+  // B9: materialized versions (heads/history) — live, so a resolve or a
+  // synced version shows without reload.
+  const versions = useEntityVersions(store, incidentId, CLOSURE_TYPES);
+  const planEntityId = `closure-plan-${incidentId}`;
+  const planEntity = versions.get(planEntityId);
+  const fieldLabels = useMemo(
+    () => ({
+      items: t('closurePlan.items'),
+      status: t('closurePlan.status'),
+      announcedAt: t('closurePlan.field.announcedAt'),
+    }),
+    [t],
+  );
+
   const plan = useMemo(() => {
+    // Prefer the materialized current version (one entity per incident).
+    if (planEntity?.current?.kind === 'put') {
+      return planEntity.current.payload as ClosurePlanPayload;
+    }
     if (records.length === 0) return null;
     // Latest version by hlc.
     const sorted = [...records].sort((a, b) => a.hlc.localeCompare(b.hlc));
     const latest = sorted[sorted.length - 1];
     return latest?.payload as ClosurePlanPayload | undefined;
-  }, [records]);
+  }, [records, planEntity]);
 
   useEffect(() => {
+    // Do not overwrite the form while the user is editing (a synced version
+    // would otherwise wipe unsaved input).
+    if (editing) return;
     if (plan) {
       setStatus(plan.status ?? 'draft');
       setAnnouncedAt(plan.announcedAt ?? '');
@@ -110,7 +135,7 @@ export function ClosurePlan({
       setAnnouncedAt('');
       setItems([]);
     }
-  }, [plan]);
+  }, [plan, editing]);
 
   const addItem = useCallback(() => {
     if (!newWhat.trim() || !newOwner.trim()) return;
@@ -143,12 +168,17 @@ export function ClosurePlan({
         status,
         ...(announcedAt ? { announcedAt } : {}),
       };
+      // A new version of the single plan entity: the current heads are its
+      // parents (parentIds [] made every save a new concurrent head, i.e. a
+      // permanent conflict once two versions existed).
+      const existing = await store.getRecordsByEntity(planEntityId);
+      const heads = materializeOne(existing, planEntityId)?.heads ?? [];
       const state = loadHlcState();
       const { record, state: nextState } = newRecord({
-        entityId: `closure-plan-${incidentId}`,
+        entityId: planEntityId,
         entityType: 'closure_plan',
         incidentId,
-        parentIds: [],
+        parentIds: heads.map((h) => h.id),
         functionId: null,
         authorId,
         deviceId: getDeviceId(),
@@ -166,7 +196,7 @@ export function ClosurePlan({
     } finally {
       setSaving(false);
     }
-  }, [store, incidentId, authorId, items, status, announcedAt, canWrite, saving]);
+  }, [store, incidentId, planEntityId, authorId, items, status, announcedAt, canWrite, saving]);
 
   if (loading) {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
@@ -189,15 +219,26 @@ export function ClosurePlan({
           <h1 className="text-xl font-bold text-slate-900">{t('closurePlan.title')}</h1>
           <p className="text-sm text-slate-500">{t('closurePlan.subtitle')}</p>
         </div>
-        {!editing && canWrite && (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="text-xs font-medium border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50"
-          >
-            {t('closurePlan.edit')}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {planEntity && (
+            <EntityActions
+              entity={planEntity}
+              fieldLabels={fieldLabels}
+              canWrite={canWrite}
+              store={store}
+              actorUserId={authorId}
+            />
+          )}
+          {!editing && canWrite && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="text-xs font-medium border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50"
+            >
+              {t('closurePlan.edit')}
+            </button>
+          )}
+        </div>
       </div>
 
       {plan && !editing && (

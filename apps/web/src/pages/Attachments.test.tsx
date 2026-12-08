@@ -3,7 +3,11 @@
 // Accept: add attachment offline, reconnect, bytes uploaded exactly once.
 
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import i18n from '../i18n.ts';
+import Attachments from './Attachments.tsx';
+import { seedConcurrentVersions } from '../testConflict.js';
 import '../testMockDexie.js';
 import { useAttachments } from '../hooks/useAttachments.js';
 import { LocalStore } from '../localStore.js';
@@ -214,5 +218,38 @@ describe('Attachments client (M28)', () => {
     const bytes = await result.current.getAttachmentBytes(hash);
     expect(bytes).toBeDefined();
     expect(new TextDecoder().decode(bytes!)).toBe(content);
+  });
+});
+
+describe('Attachments page — conflict and history (B9)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('shows the conflict badge and version history on an attachment', async () => {
+    const store = new LocalStore({ userId: 'user-m28-b9' });
+    const meta = { filename: 'karta.pdf', mime: 'application/pdf', size: 10, hash: 'abc', linkedEntityIds: [] };
+    await seedConcurrentVersions(store, {
+      entityId: 'att-b9',
+      entityType: 'attachment',
+      incidentId: 'incident-m28-b9',
+      functionId: 'fn-1',
+      payloads: [meta, { ...meta, filename: 'karta-v2.pdf' }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Attachments
+          store={store}
+          incidentId="incident-m28-b9"
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId: 'incident-m28-b9', role: 'staff_member', functionIds: ['fn-1'] }}
+        />
+      </I18nextProvider>,
+    );
+    const badge = await screen.findByRole('button', { name: 'Konflikt' });
+    expect(screen.getByRole('button', { name: 'Versioner' })).toBeInTheDocument();
+    fireEvent.click(badge);
+    expect(screen.getByTestId('entity-history')).toBeInTheDocument();
+    expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });

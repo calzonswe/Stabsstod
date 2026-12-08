@@ -422,6 +422,7 @@ export default function IncidentWorkspace() {
                 incidentId={id!}
                 authorId={user?.id ?? ''}
                 functionId={myMember?.functionIds[0] ?? null}
+                actor={actor}
               />
             </div>
           </div>

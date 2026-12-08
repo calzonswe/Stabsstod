@@ -18,11 +18,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { can, type Actor } from '@stabsstod/shared';
-import { newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { useEntityVersions } from '../hooks/useEntityVersions.js';
+import { EntityActions } from '../components/EntityActions.js';
+
+const EVALUATION_TYPES = ['evaluation'] as const;
 
 export interface EvaluationProps {
   store: LocalStore | null;
@@ -90,14 +94,35 @@ export function Evaluation({
     };
   }, [store, incidentId]);
 
+  // B9: materialized versions (heads/history), live.
+  const versions = useEntityVersions(store, incidentId, EVALUATION_TYPES);
+  const evalEntityId = `evaluation-${incidentId}`;
+  const evalEntity = versions.get(evalEntityId);
+  const fieldLabels = useMemo(
+    () => ({
+      why: t('evaluation.qWhy'),
+      what: t('evaluation.qWhat'),
+      whoAffected: t('evaluation.qWhoAffected'),
+      how: t('evaluation.qHow'),
+      useOfResult: t('evaluation.qUseOfResult'),
+      learnings: t('evaluation.learnings'),
+    }),
+    [t],
+  );
+
   const evaluation = useMemo(() => {
+    if (evalEntity?.current?.kind === 'put') {
+      return evalEntity.current.payload as EvaluationPayload;
+    }
     if (records.length === 0) return null;
     const sorted = [...records].sort((a, b) => a.hlc.localeCompare(b.hlc));
     const latest = sorted[sorted.length - 1];
     return latest?.payload as EvaluationPayload | undefined;
-  }, [records]);
+  }, [records, evalEntity]);
 
   useEffect(() => {
+    // Do not overwrite unsaved input while editing.
+    if (editing) return;
     if (evaluation) {
       setWhy(evaluation.why);
       setWhat(evaluation.what);
@@ -113,7 +138,7 @@ export function Evaluation({
       setUseOfResult('');
       setLearnings([]);
     }
-  }, [evaluation]);
+  }, [evaluation, editing]);
 
   const addLearning = useCallback(() => {
     if (!newLearning.trim()) return;
@@ -140,12 +165,16 @@ export function Evaluation({
         useOfResult: useOfResult.trim(),
         learnings: learnings,
       };
+      // New version of the single evaluation entity: current heads as
+      // parents (parentIds [] made every save a new concurrent head).
+      const existing = await store.getRecordsByEntity(evalEntityId);
+      const heads = materializeOne(existing, evalEntityId)?.heads ?? [];
       const state = loadHlcState();
       const { record, state: nextState } = newRecord({
-        entityId: `evaluation-${incidentId}`,
+        entityId: evalEntityId,
         entityType: 'evaluation',
         incidentId,
-        parentIds: [],
+        parentIds: heads.map((h) => h.id),
         functionId: null,
         authorId,
         deviceId: getDeviceId(),
@@ -163,7 +192,7 @@ export function Evaluation({
     } finally {
       setSaving(false);
     }
-  }, [store, incidentId, authorId, canWrite, saving, why, what, whoAffected, how, useOfResult, learnings]);
+  }, [store, incidentId, evalEntityId, authorId, canWrite, saving, why, what, whoAffected, how, useOfResult, learnings]);
 
   if (loading) {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
@@ -186,15 +215,26 @@ export function Evaluation({
           <h1 className="text-xl font-bold text-slate-900">{t('evaluation.title')}</h1>
           <p className="text-sm text-slate-500">{t('evaluation.subtitle')}</p>
         </div>
-        {!editing && canWrite && (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="text-xs font-medium border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50"
-          >
-            {t('evaluation.edit')}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {evalEntity && (
+            <EntityActions
+              entity={evalEntity}
+              fieldLabels={fieldLabels}
+              canWrite={canWrite}
+              store={store}
+              actorUserId={authorId}
+            />
+          )}
+          {!editing && canWrite && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="text-xs font-medium border border-slate-300 rounded px-3 py-1.5 hover:bg-slate-50"
+            >
+              {t('evaluation.edit')}
+            </button>
+          )}
+        </div>
       </div>
 
       {evaluation && !editing && (

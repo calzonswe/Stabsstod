@@ -933,5 +933,11 @@
   "briefings.field.briefing": "Briefing",
   "shifts.field.shift": "Shift",
   "shifts.field.from": "Handed over by",
-  "shifts.field.to": "Taken over by"
+  "shifts.field.to": "Taken over by",
+  "attachments.field.hash": "Checksum",
+  "attachments.field.linked": "Linked to",
+  "map.field.geometryType": "Geometry type",
+  "map.field.coordinates": "Coordinates",
+  "map.field.situationSnapshot": "Situation picture",
+  "closurePlan.field.announcedAt": "Announced"
 }
