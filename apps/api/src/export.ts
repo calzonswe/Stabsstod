@@ -292,6 +292,9 @@ export function registerExport(app: FastifyInstance, pool: Pool) {
     const attachments: AttachmentFile[] = [];
     for (const row of attachmentRows) {
       const hash: string = row.hash;
+      // Only a real sha256 name may become a path (B12): older rows were not
+      // schema-checked, so never trust them to stay inside ATTACHMENTS_DIR.
+      if (!/^[0-9a-f]{64}$/.test(hash)) continue;
       const filePath = join(ATTACHMENTS_DIR, hash);
       let exists = false;
       try {

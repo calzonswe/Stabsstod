@@ -38,10 +38,15 @@ describe('Attachments client (M28)', () => {
       const url = String(input);
       if (url.includes('/api/attachments') && init && init.method === 'POST') {
         uploadCalls += 1;
-        const formData = init.body as FormData;
-        expect(formData.get('hash')).toBe(hash);
+        // B12: raw bytes, incidentId + hash in the query string.
+        const u = new URL(url, 'http://localhost');
+        expect(u.searchParams.get('hash')).toBe(hash);
+        expect(u.searchParams.get('incidentId')).toBe('incident-m28-client');
+        expect(new Headers(init.headers).get('content-type')).toBe('application/octet-stream');
+        const sent = new Uint8Array(init.body as ArrayBuffer);
+        expect(new TextDecoder().decode(sent)).toBe(content);
         return new Response(JSON.stringify({ hash, size: content.length }), {
-          status: 200,
+          status: 201,
           headers: { 'content-type': 'application/json' },
         });
       }

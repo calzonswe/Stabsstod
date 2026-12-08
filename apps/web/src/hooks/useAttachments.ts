@@ -3,7 +3,7 @@
 // Attachments: files attached to any entity. The client computes sha256
 // (crypto.subtle), queues the bytes in Dexie `blobs`, and creates a normal
 // synced `attachment` record. Bytes are uploaded to POST /api/attachments
-// when the connection is available; the UI shows "waiting to upload" until
+// (raw bytes, ?incidentId=&hash=) when the connection is available; the UI shows "waiting to upload" until
 // the upload succeeds.
 //
 // Writes go to local Dexie first, then sync (append-only record model).
@@ -141,17 +141,15 @@ export function useAttachments(
         });
 
         try {
-          const formData = new FormData();
-          const blob = new Blob([data], {
-            type: 'application/octet-stream',
-          });
-          formData.append('file', blob, 'attachment');
-          formData.append('hash', hash);
-
-          const res = await globalThis.fetch('/api/attachments', {
+          // B12: the raw bytes as the body; which incident and the sha256
+          // go in the query string. The server checks membership + write
+          // permission, streams to disk and verifies the hash.
+          const qs = new URLSearchParams({ incidentId, hash });
+          const res = await globalThis.fetch(`/api/attachments?${qs.toString()}`, {
             method: 'POST',
             credentials: 'include',
-            body: formData,
+            headers: { 'content-type': 'application/octet-stream' },
+            body: data, // ArrayBuffer from the Dexie blob queue, sent as-is
           });
 
           if (!res.ok) {
@@ -179,7 +177,7 @@ export function useAttachments(
     } catch (err) {
       setError(err instanceof Error ? err.message : 'upload failed');
     }
-  }, [store, uploads]);
+  }, [store, uploads, incidentId]);
 
   // ---------------------------------------------------------------------------
   // Add attachment: compute hash, queue bytes, create record

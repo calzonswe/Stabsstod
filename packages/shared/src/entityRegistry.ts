@@ -514,7 +514,9 @@ const attachmentSchema = z.object({
   filename: z.string().min(1),
   mime: z.string().min(1),
   size: z.number().int().min(0),
-  hash: z.string().min(1),
+  // sha256 of the bytes, lowercase hex. Also the file name on the server
+  // (ATTACHMENTS_DIR/<hash>), so nothing else may ever get through (B12).
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
   linkedEntityIds: z.array(z.string().min(1)),
 });
 

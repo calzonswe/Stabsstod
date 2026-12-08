@@ -1,33 +1,50 @@
-// Attachment endpoints — plan.md §5.6 / M28
+// Attachment endpoints — plan.md §5.6 / M28, security fixes B12.
 //
-// POST /api/attachments   — multipart upload; fields: `file` (the file bytes),
-//                           `hash` (client-computed sha256 hex). Server verifies
-//                           the hash matches the file content and stores at
-//                           ATTACHMENTS_DIR/<hash>. Default max 25 MB.
-// GET  /api/attachments/:hash — download; requires session + membership of an
-//                               incident that references the hash.
+// POST /api/attachments?incidentId=<id>&hash=<sha256 hex>
+//      Body: the raw file bytes (Content-Type: application/octet-stream).
+//      The bytes are streamed to a temp file inside ATTACHMENTS_DIR while the
+//      sha256 is computed; only if the hash matches is the temp file renamed
+//      (atomically) to ATTACHMENTS_DIR/<hash>. Max MAX_UPLOAD_MB (default 25).
+//      Who may upload: a member of the incident who could push an attachment
+//      record there (shared canPushRecord: own function, or chief/deputy;
+//      never observers; not into a closed incident).
+// GET  /api/attachments/:hash
+//      Download; requires session + membership of an incident that has an
+//      attachment record with this hash. Not-a-member and not-found give the
+//      same 404, so the endpoint reveals nothing about which files exist.
+//
+// Every path is built from a hash that matched /^[0-9a-f]{64}$/ and is then
+// checked to stay inside ATTACHMENTS_DIR (defence in depth).
 
 import type { FastifyInstance } from 'fastify';
 import { Pool } from 'pg';
-import { createHash } from 'node:crypto';
-import { promises as fsPromises, createReadStream } from 'node:fs';
-import { join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { promises as fsPromises, createReadStream, createWriteStream } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { type Actor } from '@stabsstod/shared';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { canPushRecord, type Actor } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
 
-const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR ?? join(tmpdir(), 'stabsstod-attachments');
-
-const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB ?? 25);
-const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+export const ATTACHMENT_HASH_RE = /^[0-9a-f]{64}$/;
 
 // EntityType is only exported as a type from @stabsstod/shared; use string
 // literals for entity_type comparisons in SQL.
 const ENTITY_TYPE_ATTACHMENT = 'attachment';
 
-async function ensureAttachmentsDir(): Promise<void> {
-  await fsPromises.mkdir(ATTACHMENTS_DIR, { recursive: true });
+// A mime type we are willing to echo back as Content-Type. Anything else
+// (parameters, CR/LF, garbage) becomes application/octet-stream.
+const SAFE_MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+
+export interface AttachmentOptions {
+  /** Directory holding ATTACHMENTS_DIR/<sha256>. */
+  attachmentsDir?: string;
+  /** Upload size limit in MiB. */
+  maxUploadMb: number;
 }
+
+class UploadTooLargeError extends Error {}
 
 async function getSessionUser(
   cookies: Record<string, string | undefined>,
@@ -77,204 +94,252 @@ async function getIncidentActor(
   };
 }
 
-// Check whether the user is a member of any incident that has an attachment
-// record with the given hash.
-async function userCanAccessAttachment(
-  pool: Pool,
-  userId: string,
-  hash: string,
-): Promise<boolean> {
-  const { rows } = await pool.query(
-    `SELECT DISTINCT incident_id
-     FROM records
-     WHERE entity_type = $1 AND (payload->>'hash') = $2`,
-    [ENTITY_TYPE_ATTACHMENT, hash],
+/**
+ * Upload rule: the user could push an attachment `put` into this incident —
+ * for one of their own functions, or with no function (chief/deputy). Same
+ * shared decision the sync push and the web client use, so observers,
+ * function-less staff and closed incidents are all refused.
+ */
+function mayUploadAttachment(actor: Actor, incidentStatus: string | undefined): boolean {
+  const candidates: (string | null)[] = [null, ...actor.functionIds];
+  return candidates.some((functionId) =>
+    canPushRecord(
+      actor,
+      {
+        entityType: ENTITY_TYPE_ATTACHMENT,
+        incidentId: actor.incidentId,
+        functionId,
+        authorId: actor.userId,
+        kind: 'put',
+        payload: {},
+      },
+      null,
+      { incidentStatus },
+    ),
   );
-  for (const row of rows) {
-    const actor = await getIncidentActor(pool, userId, row.incident_id);
-    if (actor) return true;
-  }
-  return false;
 }
 
-// Parse a multipart/form-data body into fields and files. Returns { file, hash }.
-// This is a minimal parser sufficient for the attachment upload (one file +
-// one hash field). Avoids @fastify/multipart to keep the inject test path simple.
-interface MultipartParts {
-  file: { data: Buffer; filename: string; mimetype: string } | null;
-  hash: string;
+/** Resolve <dir>/<name> and refuse anything that would leave <dir>. */
+function pathInside(dir: string, name: string): string {
+  const base = resolve(dir);
+  const full = resolve(base, name);
+  if (!full.startsWith(base + sep)) {
+    throw new Error(`refusing path outside attachments dir: ${name}`);
+  }
+  return full;
 }
 
-function parseMultipart(
-  body: string,
-  contentType: string | undefined,
-): MultipartParts {
-  const boundaryMatch = contentType?.match(/boundary=([^\s;]+)/);
-  if (!boundaryMatch) {
-    return { file: null, hash: '' };
-  }
-  const boundary = boundaryMatch[1];
-  // Strip surrounding quotes if present.
-  const cleanBoundary = boundary.replace(/^"|"$/g, '');
-  const delimiter = `\r\n--${cleanBoundary}`;
-  const parts = body.split(delimiter);
-
-  let file: { data: Buffer; filename: string; mimetype: string } | null = null;
-  let hash = '';
-
-  for (const part of parts) {
-    if (!part.trim() || part === '--\r\n' || part === '--') continue;
-
-    const headerEnd = part.indexOf('\r\n\r\n');
-    if (headerEnd === -1) continue;
-
-    const headers = part.slice(0, headerEnd);
-    const payload = part.slice(headerEnd + 4).replace(/\r\n$/, '');
-
-    const dispositionMatch = headers.match(
-      /Content-Disposition:\s*form-data;\s*name="([^"]+)"(?:;\s*filename="([^"]+)")?/i,
-    );
-    if (!dispositionMatch) continue;
-
-    const fieldName = dispositionMatch[1];
-    const fileName = dispositionMatch[2];
-
-    const mimeMatch = headers.match(/Content-Type:\s*([^\r\n]+)/i);
-    const mimetype = mimeMatch ? mimeMatch[1].trim() : 'application/octet-stream';
-
-    if (fieldName === 'file' && fileName) {
-      file = {
-        data: Buffer.from(payload, 'utf8'),
-        filename: fileName,
-        mimetype,
-      };
-    } else if (fieldName === 'hash') {
-      hash = payload.trim();
-    }
-  }
-
-  return { file, hash };
+/** Content-Disposition with an ASCII fallback and an RFC 5987 UTF-8 name. */
+export function contentDisposition(filename: string): string {
+  // eslint-disable-next-line no-control-regex
+  const clean = filename.replace(/[\u0000-\u001f\u007f]/g, '').trim() || 'attachment';
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encoded = encodeURIComponent(clean).replace(
+    /['()*!]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-export function registerAttachments(app: FastifyInstance, pool: Pool) {
-  // Fastify only parses application/json by default. Add a content-type
-  // parser for multipart/form-data that returns the raw body buffer so we
-  // can parse it manually in the handler.
-  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, (_req, body, done) => {
-    done(null, body);
-  });
+function logError(app: FastifyInstance, err: unknown, what: string): void {
+  app.log.error({ err }, what);
+  // Also to stderr: the app logger is off (Fastify({ logger: false })), and
+  // a failure must always leave a log line (CLAUDE.md). Details go here
+  // only, never into the HTTP response.
+  console.error(`[attachments] ${what}:`, err);
+}
 
-  // ---------------------------------------------------------------------------
-  // POST /api/attachments
-  // ---------------------------------------------------------------------------
+export function registerAttachments(
+  app: FastifyInstance,
+  pool: Pool,
+  opts: AttachmentOptions,
+) {
+  const attachmentsDir = resolve(
+    opts.attachmentsDir ?? process.env.ATTACHMENTS_DIR ?? join(tmpdir(), 'stabsstod-attachments'),
+  );
+  const maxUploadMb = opts.maxUploadMb;
+  const maxUploadBytes = maxUploadMb * 1024 * 1024;
+  const tooLarge = { error: `file too large: max ${maxUploadMb} MB` };
 
-  app.post('/api/attachments', async (req, reply) => {
-    const cookies = req.cookies ?? {};
-    const sessionUser = await getSessionUser(cookies, pool);
-    if (!sessionUser) {
-      return reply.status(401).send({ error: 'not authenticated' });
-    }
+  // Encapsulated scope: the octet-stream parser only applies to these routes.
+  app.register(async (scope) => {
+    // Hand the request stream to the handler untouched (no buffering, no
+    // string conversion). The handler checks auth before reading a byte and
+    // enforces the size limit while streaming.
+    scope.addContentTypeParser('application/octet-stream', (_req, payload, done) => {
+      done(null, payload);
+    });
 
-    await ensureAttachmentsDir();
-
-    try {
-      const contentType = req.headers['content-type'];
-      const rawBody = req.body as Buffer | string | undefined;
-      const bodyStr =
-        typeof rawBody === 'string' ? rawBody : rawBody ? rawBody.toString() : '';
-
-      const { file, hash } = parseMultipart(bodyStr, contentType);
-
-      if (!file) {
-        return reply.status(400).send({ error: 'no file part' });
-      }
-      if (!hash) {
-        return reply.status(400).send({ error: 'hash field required' });
+    // -------------------------------------------------------------------------
+    // POST /api/attachments
+    // -------------------------------------------------------------------------
+    scope.post('/api/attachments', async (req, reply) => {
+      const sessionUser = await getSessionUser(req.cookies ?? {}, pool);
+      if (!sessionUser) {
+        return reply.status(401).send({ error: 'not authenticated' });
       }
 
-      const fileData = file.data;
-      const size = fileData.byteLength;
+      const q = req.query as { incidentId?: unknown; hash?: unknown };
+      const incidentId = typeof q.incidentId === 'string' ? q.incidentId : '';
+      const hash = typeof q.hash === 'string' ? q.hash : '';
+      if (!incidentId) {
+        return reply.status(400).send({ error: 'incidentId required' });
+      }
+      if (!ATTACHMENT_HASH_RE.test(hash)) {
+        return reply.status(400).send({ error: 'hash must be a lowercase sha256 hex string' });
+      }
 
-      // Enforce max upload size.
-      if (size > MAX_UPLOAD_BYTES) {
-        return reply.status(413).send({
-          error: `file too large: max ${MAX_UPLOAD_MB} MB`,
+      const body = req.body as Readable | undefined;
+      if (!body || typeof (body as Readable).pipe !== 'function') {
+        return reply
+          .status(400)
+          .send({ error: 'body must be the file bytes (Content-Type: application/octet-stream)' });
+      }
+
+      // Work out the answer first, clean up, and only then reply: the temp
+      // file is gone before the client sees the response.
+      let tmpPath: string | null = null;
+      let answer: { status: number; body: unknown };
+      try {
+        answer = await (async () => {
+          const actor = await getIncidentActor(pool, sessionUser.user_id, incidentId);
+          if (!actor) {
+            return { status: 403, body: { error: 'forbidden: not a member of this incident' } };
+          }
+          const { rows } = await pool.query('SELECT status FROM incidents WHERE id = $1', [
+            incidentId,
+          ]);
+          if (!mayUploadAttachment(actor, rows[0]?.status)) {
+            return { status: 403, body: { error: 'forbidden: may not add attachments' } };
+          }
+
+          const declared = Number(req.headers['content-length']);
+          if (Number.isFinite(declared) && declared > maxUploadBytes) {
+            return { status: 413, body: tooLarge };
+          }
+
+          await fsPromises.mkdir(attachmentsDir, { recursive: true });
+          // Temp name starts with '.', which the hash regex never matches, so
+          // a half-written file can never be served.
+          const tmp = pathInside(attachmentsDir, `.upload-${randomBytes(12).toString('hex')}`);
+          tmpPath = tmp;
+
+          const hasher = createHash('sha256');
+          let size = 0;
+          const meter = new Transform({
+            transform(chunk: Buffer, _enc, cb) {
+              size += chunk.length;
+              if (size > maxUploadBytes) {
+                cb(new UploadTooLargeError());
+                return;
+              }
+              hasher.update(chunk);
+              cb(null, chunk);
+            },
+          });
+          // The request stream is piped by hand (not part of the pipeline) so
+          // that an error — e.g. too large — does not destroy the request
+          // socket before the 413 answer is sent.
+          const written = pipeline(meter, createWriteStream(tmp, { flags: 'wx' }));
+          const abort = (e?: Error) => {
+            if (!body.readableEnded) meter.destroy(e ?? new Error('upload aborted by client'));
+          };
+          body.once('error', abort);
+          body.once('close', abort);
+          body.pipe(meter);
+          try {
+            await written;
+          } finally {
+            body.unpipe(meter);
+            body.off('error', abort);
+            body.off('close', abort);
+          }
+
+          const actualHash = hasher.digest('hex');
+          if (actualHash !== hash) {
+            return { status: 400, body: { error: 'hash mismatch' } };
+          }
+
+          // Atomic: the final name either does not exist or holds all bytes.
+          await fsPromises.rename(tmp, pathInside(attachmentsDir, actualHash));
+          tmpPath = null;
+          return { status: 201, body: { hash: actualHash, size } };
+        })();
+      } catch (err) {
+        if (err instanceof UploadTooLargeError) {
+          answer = { status: 413, body: tooLarge };
+        } else {
+          logError(app, err, 'upload failed');
+          answer = { status: 500, body: { error: 'internal error' } };
+        }
+      }
+
+      if (tmpPath) {
+        const leftover: string = tmpPath;
+        await fsPromises.rm(leftover, { force: true }).catch((e: unknown) => {
+          logError(app, e, `could not remove temp file ${leftover}`);
         });
       }
-
-      // Verify client-computed sha256 against actual file content.
-      const actualHash = createHash('sha256').update(fileData).digest('hex');
-      if (actualHash !== hash) {
-        return reply.status(400).send({ error: 'hash mismatch' });
-      }
-
-      // Store the file at ATTACHMENTS_DIR/<hash>.
-      const filePath = join(ATTACHMENTS_DIR, actualHash);
-      await fsPromises.writeFile(filePath, fileData);
-
-      return reply.send({
-        hash: actualHash,
-        size,
-      });
-    } catch (err) {
-      app.log.error(err);
-      return reply.status(500).send({
-        error: 'internal error',
-        details: String(err),
-        bodyType: typeof req.body,
-        bodyIsBuffer: Buffer.isBuffer(req.body),
-        bodyLength: Buffer.isBuffer(req.body) ? req.body.length : 'n/a',
-      });
-    }
+      // Discard anything left unread so the connection stays usable.
+      if (!body.readableEnded) body.resume();
+      return reply.status(answer.status).send(answer.body);
+    });
   });
 
   // ---------------------------------------------------------------------------
   // GET /api/attachments/:hash
   // ---------------------------------------------------------------------------
-
   app.get('/api/attachments/:hash', async (req, reply) => {
-    const cookies = req.cookies ?? {};
-    const sessionUser = await getSessionUser(cookies, pool);
+    const sessionUser = await getSessionUser(req.cookies ?? {}, pool);
     if (!sessionUser) {
       return reply.status(401).send({ error: 'not authenticated' });
     }
 
     const { hash } = req.params as { hash: string };
+    if (!ATTACHMENT_HASH_RE.test(hash)) {
+      return reply.status(400).send({ error: 'invalid attachment id' });
+    }
 
-    const filePath = join(ATTACHMENTS_DIR, hash);
+    const notFound = { error: 'attachment not found' };
     try {
-      await fsPromises.stat(filePath);
-    } catch {
-      return reply.status(404).send({ error: 'attachment not found' });
+      // Membership first: only an attachment record in an incident the user
+      // belongs to grants access — and gives the filename/mime to send.
+      const { rows } = await pool.query(
+        `SELECT r.payload
+         FROM records r
+         JOIN incident_members im
+           ON im.incident_id = r.incident_id AND im.user_id = $3
+         WHERE r.entity_type = $1 AND r.kind = 'put' AND (r.payload->>'hash') = $2
+         ORDER BY r.server_seq DESC
+         LIMIT 1`,
+        [ENTITY_TYPE_ATTACHMENT, hash, sessionUser.user_id],
+      );
+      if (rows.length === 0) {
+        return reply.status(404).send(notFound);
+      }
+
+      const filePath = pathInside(attachmentsDir, hash);
+      try {
+        const st = await fsPromises.stat(filePath);
+        if (!st.isFile()) return reply.status(404).send(notFound);
+      } catch {
+        return reply.status(404).send(notFound);
+      }
+
+      const payload = rows[0].payload as { mime?: unknown; filename?: unknown };
+      const mime =
+        typeof payload.mime === 'string' && SAFE_MIME_RE.test(payload.mime)
+          ? payload.mime
+          : 'application/octet-stream';
+      const filename = typeof payload.filename === 'string' ? payload.filename : hash;
+
+      return reply
+        .type(mime)
+        .header('Content-Disposition', contentDisposition(filename))
+        .send(createReadStream(filePath));
+    } catch (err) {
+      logError(app, err, 'download failed');
+      return reply.status(500).send({ error: 'internal error' });
     }
-
-    // Membership check: user must be a member of an incident that references
-    // this hash in an attachment record. (Checked after file existence so
-    // that unknown hashes return 404 rather than leaking 403.)
-    const hasAccess = await userCanAccessAttachment(pool, sessionUser.user_id, hash);
-    if (!hasAccess) {
-      return reply.status(403).send({ error: 'forbidden: no access to this attachment' });
-    }
-
-    // Read attachment record for mime/filename.
-    const { rows } = await pool.query(
-      `SELECT payload FROM records
-       WHERE entity_type = $1 AND (payload->>'hash') = $2
-       LIMIT 1`,
-      [ENTITY_TYPE_ATTACHMENT, hash],
-    );
-
-    let mime = 'application/octet-stream';
-    let filename = hash;
-    if (rows.length > 0) {
-      const payload = rows[0].payload as { mime?: string; filename?: string };
-      mime = payload.mime ?? mime;
-      filename = payload.filename ?? filename;
-    }
-
-    return reply
-      .type(mime)
-      .header('Content-Disposition', `attachment; filename="${filename}"`)
-      .send(createReadStream(filePath));
   });
 }

@@ -120,7 +120,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   registerAdmin(app, pool);
   registerIncidents(app, pool);
   registerSync(app, pool);
-  registerAttachments(app, pool);
+  registerAttachments(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB });
   registerExport(app, pool);
   registerGeo(app, pool);
 
