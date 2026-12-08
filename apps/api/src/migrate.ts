@@ -5,7 +5,8 @@ import { fileURLToPath } from 'url';
 import { loadConfig } from './config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
-const MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'drizzle'); // /app/drizzle
+// MIGRATIONS_DIR overrides the default (the bundled image sets it to /app/drizzle).
+const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? join(__dirname, '..', '..', '..', 'drizzle');
 const ADVISORY_LOCK_ID = 0x534f4444;
 
 async function main() {

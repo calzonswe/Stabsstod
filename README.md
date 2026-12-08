@@ -244,6 +244,17 @@ the policy).
 The API sets HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
 a strict CSP (no remote origins) on every response.
 
+### After updating from an older version: attachments folder permissions
+
+The app now runs as an unprivileged user instead of root. If the app container stops at
+start with `FATAL: /data/attachments is not writable`, run this once (it only changes who
+owns the files, nothing is deleted or moved), then start again:
+
+```
+docker compose run --rm --no-deps --user root --entrypoint chown api -R node:node /data/attachments
+docker compose up -d
+```
+
 ## For developers: running the tests
 
 The API tests create and wipe data (they `TRUNCATE` tables), so they must **never** run

@@ -327,3 +327,21 @@ handle to the local database, and returns to the login page. The deleting tab wa
 5 s if another tab still holds the database open. After that it reports "could not delete
 local data" instead of hanging. Rejected: relying only on the server answering 401 in the
 other tabs (until then they keep writing to a database that is being deleted).
+
+## C2: Production API image
+
+**The API runs as a bundle, in a multi-stage image, as a non-root user.** The build stage
+(full toolchain) builds the web app, bundles the API with esbuild (shared code is bundled
+in; packages such as `pg` and `@node-rs/argon2` stay external) and creates a production-only
+`node_modules` with `pnpm deploy --prod`. The runtime stage copies only that, the bundle,
+the web build and the SQL migrations, and runs as user `node`. Image size dropped from
+about 1.15 GB to about 315 MB. All paths are set with environment variables
+(`MIGRATIONS_DIR`, `WEB_DIST`, `MAPS_DIR`, `ATTACHMENTS_DIR`) in the Dockerfile.
+`uuidv7` became a direct dependency of the API because the bundled shared code imports it
+at run time. Rejected: staying on `tsx` (a development tool, whole toolchain in the image).
+
+**Volumes made by the old root image.** The attachments directory must be writable by
+`node`. A new or empty volume gets the right owner automatically. A non-empty volume owned
+by root makes the container stop at start with a clear message and the exact one-time
+command (`chown` only, no data is touched). Rejected: starting as root and changing
+ownership automatically (the container would run privileged code at every start).
