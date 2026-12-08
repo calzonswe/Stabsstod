@@ -523,6 +523,31 @@ describe('canPushRecord (shared server/client push decision)', () => {
     expect(canPushRecord(who('staff_member'), r, null, {})).toBe(false);
   });
 
+  describe('decision retract (plan.md §7 retract: author or chief/deputy; final review I4)', () => {
+    const dr = rec({ entityType: 'decision', functionId: null, kind: 'retract', payload: { reason: 'fel' } });
+    it.each([
+      ['chief_of_staff', 'someone-else', true],
+      ['chief_of_staff', 'u-1', true],
+      ['deputy_chief', 'someone-else', true],
+      ['decision_maker', 'u-1', true],
+      ['decision_maker', 'someone-else', false],
+      ['function_lead', 'someone-else', false],
+      ['staff_member', 'someone-else', false],
+      ['observer', 'u-1', false], // observers write nothing, even as author
+    ] as const)('role=%s original author=%s => %s', (role, author, expected) => {
+      expect(canPushRecord(who(role), dr, author, {})).toBe(expected);
+    });
+
+    it('a decision retract is still refused in a closed incident', () => {
+      expect(canPushRecord(who('chief_of_staff'), dr, 'u-1', { incidentStatus: 'closed' })).toBe(false);
+    });
+
+    it('a decision put still needs the mandate gate', () => {
+      const put = rec({ entityType: 'decision', functionId: null, payload: { mandate: 'decision_maker' } });
+      expect(canPushRecord(who('deputy_chief'), put, 'x', {})).toBe(false);
+    });
+  });
+
   it('closed incident: nothing but evaluation', () => {
     expect(canPushRecord(who('chief_of_staff'), rec({}), 'x', { incidentStatus: 'closed' })).toBe(false);
     expect(

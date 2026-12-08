@@ -126,6 +126,13 @@ describe('canEditEntity / canRetractEntity', () => {
     expect(canRetractEntity(actor('deputy_chief', [], 'u2'), 'log_entry', entity(put('fn-1', 'u1')))).toBe(true);
     expect(canRetractEntity(actor('observer', [], 'u1'), 'log_entry', entity(put(null, 'u1')))).toBe(false);
   });
+  it('decision retract: chief and deputy may, as may its author (final review I4)', () => {
+    const decision = entity(put(null, 'u1'));
+    expect(canRetractEntity(actor('chief_of_staff', [], 'u2'), 'decision', decision)).toBe(true);
+    expect(canRetractEntity(actor('deputy_chief', [], 'u2'), 'decision', decision)).toBe(true);
+    expect(canRetractEntity(actor('decision_maker', [], 'u1'), 'decision', decision)).toBe(true);
+    expect(canRetractEntity(actor('staff_member', ['fn-1'], 'u2'), 'decision', decision)).toBe(false);
+  });
 });
 
 describe('writeBlockReason', () => {

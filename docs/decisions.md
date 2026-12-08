@@ -415,3 +415,9 @@ ownership automatically (the container would run privileged code at every start)
 - **Place-search areas** (MultiPolygon) can be renamed/re-styled but not reshaped (terra-draw edits Point/LineString/Polygon only).
 - **Map view:** centre and zoom are kept per user in the browser (localStorage `stabsstod.mapView.<userId>`); not for the wall display. The map in the workspace is now 70 % of the window height (was 384 px, too small to draw on with the tool panels on top).
 - **Type note:** terra-draw ships its type files in a form TypeScript's NodeNext setting cannot follow, so its types arrive as `any`; the adapter mirrors the few terra-draw types it uses (documented in the file). The unit tests exercise the real terra-draw base class.
+
+## Final review: who may retract a decision (2026-12-08)
+
+- **Chosen:** plan.md §7's retract rule applies to decisions as written: the decision's author, or `chief_of_staff` / `deputy_chief`, may retract it. A retract carries only a reason (no mandate), so the mandate gate that judges a decision *put* is not applied to a retract. Observers still write nothing, and a closed incident stays read-only. One shared function (`canPushRecord` in packages/shared) decides it for both the server and the web app, so the Retract button and the server agree.
+- **Why:** before this fix a retract was judged like a put without a mandate, so only `decision_maker` could ever retract a decision, which contradicted §7 and was not recorded anywhere (final review I4).
+- **Rejected:** judging the retract by the mandate of the stored decision (more code, and still narrower than the spec's rule); keeping decision_maker-only and documenting it as a limitation.

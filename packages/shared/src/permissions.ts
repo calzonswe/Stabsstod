@@ -312,7 +312,8 @@ export function recordLikeFromEnvelope(r: Omit<PushableRecord, 'kind'>): RecordL
 /**
  * Would the server accept this record from this actor?
  * - retract: only the entity's original author (author of its first put) or
- *   chief/deputy; `originalAuthorId` null (entity unknown) → rejected.
+ *   chief/deputy; `originalAuthorId` null (entity unknown) → rejected. A
+ *   decision retract skips the put's mandate gate (it has no mandate).
  * - every record: can(actor, 'write', record) — functionId, task status and
  *   decision mandate as carried by the record itself; closed incidents are
  *   read-only except evaluation.
@@ -334,6 +335,15 @@ export function canPushRecord(
     // (B11 fix round 5). Ownership is still checked against `existing`.
     if (rl.entityType === EntityType.task) {
       return can(actor, 'write', { ...rl, status: 'proposed' }, context);
+    }
+    // A decision retract carries only { reason } — no mandate — so the
+    // mandate gate of a put cannot judge it. plan.md §7 retract rule: the
+    // author (checked above) or chief/deputy may retract a decision (final
+    // review I4, docs/decisions.md). Observers still write nothing, and the
+    // closed-incident rule still applies.
+    if (rl.entityType === EntityType.decision) {
+      if (actor.role === 'observer') return false;
+      return context.incidentStatus !== 'closed';
     }
   }
   return can(actor, 'write', rl, context);
