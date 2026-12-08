@@ -20,8 +20,14 @@ fonts or tiles — everything is self-hosted.
 ```
 git clone <repo>
 cd stabsstod
+mkdir -p data/maps data/places data/backups
 cp .env.example .env
 ```
+
+The `mkdir` line matters: if the `data` folder does not exist when the stack first
+starts, Docker creates it owned by `root`, and then neither the backup script nor the
+map download (both run as you) can write there. If that already happened, fix it once
+with: `docker run --rm -v "$PWD/data:/d" alpine chown -R "$(id -u):$(id -g)" /d`
 
 Open `.env` in a text editor and set these two values (the stack refuses to start
 without them, on purpose):
@@ -58,6 +64,10 @@ stop them yourself with `docker compose stop`, they stay stopped.
 
 Never run `docker compose down -v`: the `-v` deletes the database.
 
+The map and place search need extra data that is not in git (see "Map and place data"
+below). Without it the app still works, and the map page shows a message that the map
+file is missing.
+
 Check that it is alive:
 
 ```
@@ -66,6 +76,18 @@ Check that it is alive:
 
 The app runs database migrations at start under a Postgres advisory lock, so only one
 instance migrates at a time.
+
+### Map and place data
+
+Run once, while the server is online (the app itself never needs internet):
+
+```
+scripts/fetch-map.sh        # downloads the map into data/maps/ (a few GB, takes a while)
+scripts/prepare-places.sh   # optional: place search data into data/places/ (~700 MB download)
+```
+
+Then follow the "Air-gapped install" section for the last command that loads the place
+data into the database. No restart is needed for the map; the folder is read live.
 
 ### Changing the database password
 
