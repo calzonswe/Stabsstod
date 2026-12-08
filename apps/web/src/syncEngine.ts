@@ -17,6 +17,9 @@ import { LocalStore, type OutboxEntry } from './localStore.js';
 import type { RecordEnvelope } from '@stabsstod/shared';
 import { uploadPendingBlobs } from './sync/blobUpload.js';
 
+/** Window event fired when the server announces an incident status change. */
+export const INCIDENT_STATUS_EVENT = 'stabsstod:incident-status';
+
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'problems' | 'error';
 
 export interface SyncStatus {
@@ -488,6 +491,22 @@ export class SyncEngine {
     if (sse && typeof sse.addEventListener === 'function') {
       sse.addEventListener('records', () => {
         void this.syncOnce();
+      });
+      // D5 fix round 1: the incident's status changed (e.g. closed). Pages
+      // that show the incident listen for INCIDENT_STATUS_EVENT and update
+      // at once, so a closed incident turns read-only without a reload.
+      sse.addEventListener('incident-status', (e: { data?: string }) => {
+        try {
+          const msg = JSON.parse(e?.data ?? '') as { incidentId?: unknown; status?: unknown };
+          if (typeof msg.status !== 'string') return;
+          window.dispatchEvent(
+            new CustomEvent(INCIDENT_STATUS_EVENT, {
+              detail: { incidentId: this.incidentId, status: msg.status },
+            }),
+          );
+        } catch (err) {
+          console.error('SyncEngine: bad incident-status event', err);
+        }
       });
     }
 

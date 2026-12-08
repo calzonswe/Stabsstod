@@ -59,14 +59,25 @@ Failures found by the e2e sweep:
 ## Open items (need the owner)
 
 1. **M30: drawing lines, polygons and circles does not work.** The custom MapLibre adapter (`apps/web/src/map/MapLibreAdapter.ts`) never forwards mouse events to terra-draw, and nothing listens for terra-draw's "finish" event, so only points (handled by a plain map click) can be created. Select/edit of drawn shapes is affected the same way. *Recommendation:* use the official `terra-draw-maplibre-gl-adapter` package (maintained by the terra-draw project; a **new dependency**, so it needs your approval), then wire `finish` to the feature form and enable the `test.fixme` polygon test. Without the new dependency: base our adapter on terra-draw's own base adapter (`TerraDrawExtend`), estimated about a day including browser testing.
-2. **M31 place data:** the e2e and fresh installs have no places until the OSM import is run; search was verified to answer, not to find places.
+2. **Status-change audit trail.** Closing and reopening an incident is recorded only as an info log line (actor user id, old → new status), which docker log rotation eventually discards. A durable trail needs either a new table (`incident_status_changes`) or an operational record written with each change: a data-model change, so it needs your decision. *Recommendation:* the table (who, when, from, to), shown on the closure-plan page.
+3. **Status rule confirmation.** chief/deputy/admin may change status; only an admin may reopen a closed incident (docs/decisions.md). Confirm, especially closing directly from "active".
+4. **M31 place data:** the e2e and fresh installs have no places until the OSM import is run; search was verified to answer, not to find places.
 
 ## Known follow-ups (small, not blocking v1)
 
 - New tasks default to status "Föreslagen" even for users who may choose "Att göra".
-- Other open browsers learn that an incident was closed only on reload; until then their writes are rejected by the server and shown under sync problems.
+- A device that is offline when the incident is closed learns it on reconnect; anything it wrote in between is rejected and shown under sync problems (open browsers are told at once via SSE; this device's own unsynced changes are checked before closing).
 - Creating two users with the same name at the same moment returns 500 instead of 409 (unique-constraint race in `POST /api/admin/users`).
 - The attachments hook picks the current version by client time instead of the shared materialize rule.
 - A retracted briefing report loses its briefing link in the view (rare; there is no UI to retract reports).
 - Typo in the fact form placeholder: "factum" should be "faktum" (tests reference the text).
 - Not shown as retracted by design: time axis, map, dashboard, function home, wall, sitrep, summaries (see docs/decisions.md).
+
+## Fix round 1 (review of D5)
+
+- **F1** Situation, mission and direction editors save against the version the user started from (parents = heads when editing started). A version that arrives meanwhile becomes a normal conflict (resolved with the existing conflict UI) instead of being silently replaced, and the editor shows "En nyare version har kommit in medan du redigerade".
+- **F3** Status rule recorded in docs/decisions.md.
+- **F4a** The close confirmation counts this device's unsynced changes for the incident, blocks closing until they are synced and offers "Synka först".
+- **F4b** The server announces status changes over SSE (`incident-status`); the workspace, dashboard, function home, sitrep, closure plan and evaluation pages apply the new status at once.
+- **F2** Log line includes actor user id and old → new status; durable audit is open (above).
+- **Minor** Retract dialog stays open with a translated error on failure; reason limited to 2000 characters; status update guarded against concurrent changes; no-op status changes are not logged.

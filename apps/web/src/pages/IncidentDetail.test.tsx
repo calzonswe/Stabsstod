@@ -16,6 +16,8 @@ import i18n from '../i18n.ts';
 import IncidentWorkspace from './IncidentDetail.tsx';
 import { AuthProvider } from '../contexts/AuthContext.js';
 import IncidentLayout from '../layout/IncidentLayout.js';
+import { act } from '@testing-library/react';
+import { INCIDENT_STATUS_EVENT } from '../syncEngine.js';
 
 const INCIDENT_ID = 'inc-redirect';
 
@@ -165,5 +167,21 @@ describe('Incident workspace role-specific landing (M33)', () => {
     incidentStatus = 'closed';
     await openStab();
     expect(screen.queryByRole('textbox', { name: 'Funktionsnamn' })).toBeNull();
+  });
+
+  it('turns read-only at once when the server announces the incident closed (D5 fix round 1)', async () => {
+    incidentRole = 'chief_of_staff';
+    sessionStorage.setItem(`dashboard-visited-${INCIDENT_ID}`, '1');
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    fireEvent.click(screen.getByRole('button', { name: 'Logg' }));
+    const create = await screen.findByRole('button', { name: 'Ny loggpost' });
+    expect(create).toBeEnabled();
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(INCIDENT_STATUS_EVENT, { detail: { incidentId: INCIDENT_ID, status: 'closed' } }),
+      );
+    });
+    expect(screen.getByRole('button', { name: 'Ny loggpost' })).toBeDisabled();
   });
 });

@@ -5,7 +5,7 @@
 // closed incident is read-only. Only a system admin can reopen a closed
 // incident (the API enforces the same rules: PATCH /api/incidents/:id/status).
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from './Dialog.js';
 
@@ -18,6 +18,10 @@ export interface IncidentStatusControlProps {
   canChange: boolean;
   isAdmin: boolean;
   onChanged: () => void;
+  /** Unsynced changes of this incident on this device (F4a). */
+  pendingChanges?: () => Promise<number>;
+  /** Push/pull now (the incident's sync engine). */
+  onSyncNow?: () => Promise<void>;
 }
 
 export function IncidentStatusControl({
@@ -26,11 +30,44 @@ export function IncidentStatusControl({
   canChange,
   isAdmin,
   onChanged,
+  pendingChanges,
+  onSyncNow,
 }: IncidentStatusControlProps) {
   const { t } = useTranslation();
   const [confirmClose, setConfirmClose] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pending, setPending] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+
+  // F4a: closing strands this device's unsynced writes (the server rejects
+  // them once closed) — count them when the confirmation opens.
+  const pendingRef = useRef(pendingChanges);
+  pendingRef.current = pendingChanges;
+  useEffect(() => {
+    const count = pendingRef.current;
+    if (!confirmClose || !count) return;
+    let active = true;
+    void count()
+      .then((n) => active && setPending(n))
+      .catch((err) => console.error('IncidentStatusControl: outbox check failed', err));
+    return () => {
+      active = false;
+    };
+  }, [confirmClose]);
+
+  async function syncFirst() {
+    if (!onSyncNow) return;
+    setSyncing(true);
+    try {
+      await onSyncNow();
+    } catch (err) {
+      console.error('IncidentStatusControl: sync failed', err);
+    } finally {
+      setSyncing(false);
+      if (pendingChanges) setPending(await pendingChanges().catch(() => pending));
+    }
+  }
 
   async function change(next: Status) {
     setBusy(true);
@@ -99,6 +136,21 @@ export function IncidentStatusControl({
       {confirmClose && (
         <Dialog title={t('incidentStatus.close')} onClose={() => setConfirmClose(false)}>
           <p className="text-sm text-slate-700 mb-4">{t('incidentStatus.closeConfirm')}</p>
+          {pending > 0 && (
+            <div className="mb-4 rounded bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800 space-y-2">
+              <p>{t('incidentStatus.unsynced', { count: pending })}</p>
+              {onSyncNow && (
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={() => void syncFirst()}
+                  className={`${button} border-amber-400 bg-white hover:bg-amber-100`}
+                >
+                  {t('incidentStatus.syncFirst')}
+                </button>
+              )}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -109,7 +161,7 @@ export function IncidentStatusControl({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || pending > 0}
               onClick={() => void change('closed')}
               className={`${button} border-red-600 bg-red-600 text-white hover:bg-red-700`}
             >

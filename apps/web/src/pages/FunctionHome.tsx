@@ -14,6 +14,7 @@
 // upcoming briefing with "prepare my report" shortcut · my next shift and
 // handover note · items needing my attention.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, formatTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -450,6 +451,10 @@ export default function FunctionHomePage() {
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   const [functions, setFunctions] = useState<FunctionRow[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [loading, setLoading] = useState(true);

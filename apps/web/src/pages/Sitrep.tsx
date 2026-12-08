@@ -11,6 +11,7 @@
 // keeps it testable from fixtures. The default export is the page wrapper
 // that loads the incident context from the API.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -452,6 +453,10 @@ export default function SitrepPage() {
   const [incident, setIncident] = useState<
     { id: string; name: string; status: string; role: string } | null
   >(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   const [members, setMembers] = useState<{ id: string; functionIds: string[] }[]>([]);
   const [functions, setFunctions] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);

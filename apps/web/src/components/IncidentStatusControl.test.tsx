@@ -76,4 +76,24 @@ describe('IncidentStatusControl (D5)', () => {
     expect(await screen.findByText('Kunde inte ändra status. Försök igen.')).toBeInTheDocument();
     expect(onChanged).not.toHaveBeenCalled();
   });
+
+  it('warns about unsynced changes on this device and offers "Synka först" before closing (F4a)', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    let pending = 2;
+    const syncNow = vi.fn(async () => {
+      pending = 0;
+    });
+    renderControl({ pendingChanges: async () => pending, onSyncNow: syncNow });
+    fireEvent.click(screen.getByRole('button', { name: 'Stäng insatsen' }));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText(/2 ändringar har inte synkats än/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Stäng insatsen' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Synka först' }));
+    await waitFor(() => expect(syncNow).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Stäng insatsen' })).toBeEnabled(),
+    );
+    expect(within(dialog).queryByText(/har inte synkats än/)).toBeNull();
+  });
 });

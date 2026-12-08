@@ -1012,5 +1012,7 @@
   "incidentStatus.cancel": "Cancel",
   "incidentStatus.failed": "Could not change the status. Try again.",
   "editor.newerVersion": "A newer version arrived while you were editing. If you save, it becomes a conflict you can resolve (Conflict button).",
-  "retract.failed": "Could not retract. Try again."
+  "retract.failed": "Could not retract. Try again.",
+  "incidentStatus.unsynced": "{{count}} changes on this device have not been synced yet. Sync first – otherwise they are rejected once the incident is closed.",
+  "incidentStatus.syncFirst": "Sync first"
 }

@@ -9,6 +9,7 @@
 // which keeps it testable from fixtures. The default export is the page
 // wrapper that loads the incident context from the API.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, formatTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
@@ -668,6 +669,10 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   const [functions, setFunctions] = useState<FunctionRow[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [loading, setLoading] = useState(true);

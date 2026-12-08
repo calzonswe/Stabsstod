@@ -395,3 +395,11 @@ ownership automatically (the container would run privileged code at every start)
 - **Found by the D5 sweep:** the decision-request form let a user save an option without pros or cons; the record showed as saved but the server rejected it ("invalid payload"), so the request never reached anyone else.
 - **Chosen:** (1) `pros`/`cons` of a decision option may be empty lists (the schema only got looser: every old record stays valid; no migration). (2) One shared check `isValidRecordPayload` (packages/shared) is used by the server's push **and** by `LocalStore.addLocalRecord`, so a record the server would reject is refused before it is stored locally and the page shows the error instead of a silent "sync problem".
 - **Rejected:** making pros/cons mandatory in the form (slows down urgent requests; the handbook does not require both for every option).
+
+## D5: Who may change an incident's status (2026-12-08)
+
+- **Chosen:** `chief_of_staff`, `deputy_chief` and system `admin` may move an incident between `active`, `winding_down` and `closed` (any direction while it is not closed; closing from `active` directly is allowed). A **closed** incident is final for chief/deputy; only a system admin may leave `closed` (the UI offers reopen to `winding_down`). Enforced in `PATCH /api/incidents/:id/status`; the write is guarded (`UPDATE … WHERE status = <read value>`, 409 if it changed meanwhile), no-op changes are not logged, and every change is logged at info level with the actor's user id and old → new status, then announced to open clients (SSE `incident-status`) so they turn read-only at once.
+- **Why:** plan M36 makes wind-down the chief's job, while §7 gives incident administration to the admin; the admin reopen is a safety valve for a mistaken close.
+- **Rejected:** admin-only status changes (the chief could not close their own incident); allowing chief/deputy to reopen (closed must mean read-only).
+- **Before closing**, the confirmation shows this device's unsynced changes for the incident and blocks closing until they are synced ("Synka först").
+- **Open for the owner:** confirm the rule (in particular closing straight from `active`, and the admin-only reopen). A durable audit trail of status changes (beyond the log line) needs a data-model change and is listed as open in docs/acceptance-v1.md.

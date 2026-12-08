@@ -125,6 +125,11 @@ first and sync to the server when the connection returns:
   be resolved by choosing a version.
 - The service worker caches the app shell; installed on the home screen, the app opens
   even when offline.
+- Closing an incident (chief/deputy on the "Avvecklingsplan" page) makes it read-only.
+  Before closing, the app shows unsynced changes on that device and offers "Synka
+  först". A device that is **offline** when the incident is closed finds out when it
+  reconnects: anything it wrote meanwhile is refused by the server and listed under
+  sync problems.
 
 ### 7. HTTPS and offline mode on devices
 

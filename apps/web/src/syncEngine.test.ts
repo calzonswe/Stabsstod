@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { indexedDB } from 'fake-indexeddb';
 import type { RecordEnvelope } from '@stabsstod/shared';
 import { LocalStore } from './localStore.js';
-import { SyncEngine } from './syncEngine.js';
+import { INCIDENT_STATUS_EVENT, SyncEngine } from './syncEngine.js';
 import type { LocalStore as LocalStoreType } from './localStore.js';
 import type { SyncEngine as SyncEngineType } from './syncEngine.js';
 
@@ -14,20 +14,20 @@ class MockEventSource {
   static instances: MockEventSource[] = [];
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  private handlers: Record<string, Array<() => void>> = {};
+  private handlers: Record<string, Array<(e?: { data: string }) => void>> = {};
   constructor() {
     MockEventSource.instances.push(this);
     setTimeout(() => this.onopen?.(), 0);
   }
-  addEventListener(type: string, handler: () => void): void {
+  addEventListener(type: string, handler: (e?: { data: string }) => void): void {
     (this.handlers[type] ??= []).push(handler);
   }
-  removeEventListener(type: string, handler: () => void): void {
+  removeEventListener(type: string, handler: (e?: { data: string }) => void): void {
     this.handlers[type] = (this.handlers[type] ?? []).filter((h) => h !== handler);
   }
   /** Test helper: fire a named event (e.g. 'records'). */
-  emit(type: string): void {
-    for (const h of this.handlers[type] ?? []) h();
+  emit(type: string, data?: string): void {
+    for (const h of this.handlers[type] ?? []) h(data === undefined ? undefined : { data });
   }
   close(): void {
     this.handlers = {};
@@ -608,6 +608,18 @@ describe('SyncEngine — trigger loss (M39)', () => {
       },
     };
   }
+
+  it('an incident-status SSE event is re-announced as a window event (D5 fix round 1)', async () => {
+    await engine.start();
+    const sse = MockEventSource.instances.at(-1)!;
+    const seen: unknown[] = [];
+    const onStatus = (e: Event) => seen.push((e as CustomEvent).detail);
+    window.addEventListener(INCIDENT_STATUS_EVENT, onStatus);
+    sse.emit('incident-status', JSON.stringify({ type: 'incident-status', incidentId: INCIDENT, status: 'closed' }));
+    sse.emit('incident-status', 'not json');
+    window.removeEventListener(INCIDENT_STATUS_EVENT, onStatus);
+    expect(seen).toEqual([{ incidentId: INCIDENT, status: 'closed' }]);
+  });
 
   it('a records event arriving during an in-flight sync is not lost', async () => {
     const gated = gateFirstPull();

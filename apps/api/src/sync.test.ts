@@ -1201,6 +1201,41 @@ describe('sync endpoints — plan.md §5.3', () => {
       req.destroy();
     });
 
+    it('broadcasts an "incident-status" event when the status changes (D5 fix round 1)', async () => {
+      const address = app.server.listening
+        ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}`
+        : await app.listen({ port: 0 });
+      const { hostname, port } = new URL(address);
+      const chunks: string[] = [];
+      const req = httpGet(
+        { host: hostname, port: Number(port), path: `/api/events?incidentId=${incidentId}`, headers: { cookie: `session=${userToken}` } },
+        (res) => res.on('data', (c: string) => chunks.push(String(c))),
+      );
+      await new Promise<void>((resolve, reject) => {
+        req.on('response', () => resolve());
+        req.on('error', reject);
+      });
+      const until = async (needle: string) => {
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline) {
+          if (chunks.join('').includes(needle)) return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error(`timed out waiting for ${needle}: ${chunks.join('').slice(0, 300)}`);
+      };
+      await until(': connected');
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/incidents/${incidentId}/status`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'winding_down' }),
+      });
+      expect(res.statusCode).toBe(200);
+      await until('event: incident-status');
+      expect(chunks.join('')).toContain('"status":"winding_down"');
+      req.destroy();
+    }, 15_000);
+
     it('shutdown (closeAllSseStreams + app.close) finishes fast with a stream open', async () => {
       const address = app.server.listening
         ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}`

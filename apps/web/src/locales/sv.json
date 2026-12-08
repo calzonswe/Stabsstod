@@ -1012,5 +1012,7 @@
   "incidentStatus.cancel": "Avbryt",
   "incidentStatus.failed": "Kunde inte ändra status. Försök igen.",
   "editor.newerVersion": "En nyare version har kommit in medan du redigerade. Sparar du blir det en konflikt som du kan lösa (Konflikt-knappen).",
-  "retract.failed": "Det gick inte att återkalla. Försök igen."
+  "retract.failed": "Det gick inte att återkalla. Försök igen.",
+  "incidentStatus.unsynced": "{{count}} ändringar har inte synkats än från den här enheten. Synka först – annars avvisas de när insatsen är stängd.",
+  "incidentStatus.syncFirst": "Synka först"
 }

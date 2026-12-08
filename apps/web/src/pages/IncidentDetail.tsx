@@ -8,6 +8,7 @@
 // Header shows incident name, status, elapsed time, my function,
 // sync chip, language switch, bell placeholder.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { useNow } from '../time.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -97,6 +98,10 @@ export default function IncidentWorkspace() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   const [functions, setFunctions] = useState<FunctionRow[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [loading, setLoading] = useState(true);

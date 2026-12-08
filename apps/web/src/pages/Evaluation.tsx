@@ -14,6 +14,7 @@
 // The core `Evaluation` component receives already-loaded data; the default
 // export is the page wrapper that loads the incident context from the API.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -450,6 +451,10 @@ export default function EvaluationPage() {
     status: string;
     role: string;
   } | null>(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   // B11: the user's functions (the evaluation is written for one of them).
   const [members, setMembers] = useState<{ id: string; functionIds: string[] }[]>([]);
   const [functions, setFunctions] = useState<{ id: string; name: string }[]>([]);

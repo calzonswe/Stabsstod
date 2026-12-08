@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { ssePublishEvent } from './sync.js';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
@@ -371,11 +372,26 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
     }
     const from = rows[0].status as string;
     const to = parsed.data.status;
-    if (from === 'closed' && to !== 'closed' && !(await isSystemAdmin(pool, auth.id))) {
+    const admin = await isSystemAdmin(pool, auth.id);
+    if (from === 'closed' && to !== 'closed' && !admin) {
       return reply.status(409).send({ error: 'incident is closed; only an administrator can reopen it' });
     }
-    await pool.query('UPDATE incidents SET status = $1 WHERE id = $2', [to, id]);
-    req.log.info({ incidentId: id, from, to, by: auth.id }, 'incident status changed');
+    if (from === to) {
+      return reply.send({ ok: true, status: to });
+    }
+    // Guarded write: only if nobody changed the status since we read it.
+    const updated = await pool.query(
+      'UPDATE incidents SET status = $1 WHERE id = $2 AND status = $3',
+      [to, id, from],
+    );
+    if ((updated.rowCount ?? 0) === 0) {
+      return reply.status(409).send({ error: 'status changed concurrently; reload and try again' });
+    }
+    req.log.info(
+      { incidentId: id, from, to, byUserId: auth.id, byAdmin: admin },
+      `incident status changed ${from} -> ${to} by user ${auth.id}`,
+    );
+    ssePublishEvent(id, 'incident-status', { type: 'incident-status', incidentId: id, status: to });
     return reply.send({ ok: true, status: to });
   });
 

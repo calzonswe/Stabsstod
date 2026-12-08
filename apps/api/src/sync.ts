@@ -59,11 +59,19 @@ function sseUnsubscribe(client: SSEClient) {
 }
 
 function ssePublish(incidentId: string, data: unknown) {
-  const clients = clientsByIncident.get(incidentId);
-  if (!clients) return;
   // plan.md §5.3: named "records" event — clients subscribe to 'records',
   // not the default "message" event.
-  const payload = `event: records\ndata: ${JSON.stringify(data)}\n\n`;
+  ssePublishEvent(incidentId, 'records', data);
+}
+
+/**
+ * Send a named SSE event to every client of the incident. Also used for
+ * 'incident-status' (D5 fix round 1: clients learn a close at once).
+ */
+export function ssePublishEvent(incidentId: string, event: string, data: unknown): void {
+  const clients = clientsByIncident.get(incidentId);
+  if (!clients) return;
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const client of clients) {
     try {
       client.res.write(payload);

@@ -7,6 +7,7 @@
 // The core `ClosurePlan` component receives already-loaded data; the default
 // export is the page wrapper that loads the incident context from the API.
 
+import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -512,10 +513,14 @@ export default function ClosurePlanPage() {
     status: string;
     role: string;
   } | null>(null);
+  // D5 fix round 1: apply status changes announced by the server live.
+  useIncidentStatusUpdates(id, (status) =>
+    setIncident((prev) => (prev ? { ...prev, status } : prev)),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   // B2: the shared per-incident store (synced by IncidentSyncProvider).
-  const { store: localStore } = useIncidentSync();
+  const { store: localStore, syncNow } = useIncidentSync();
 
   useEffect(() => {
     if (id) {
@@ -584,6 +589,10 @@ export default function ClosurePlanPage() {
         canChange={canChangeStatus}
         isAdmin={isAdmin}
         onChanged={() => void loadIncident()}
+        pendingChanges={async () =>
+          (await localStore.getPendingOutbox()).filter((e) => e.record.incidentId === id).length
+        }
+        onSyncNow={syncNow}
       />
       <ClosurePlan
         store={localStore}
