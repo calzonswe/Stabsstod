@@ -24,5 +24,6 @@ async function main() {
 
 void main().catch((err) => {
   console.error('import failed:', err instanceof Error ? err.message : err);
+  console.error('Part of the data may already be stored. This is harmless: fix the problem and run the same command again.');
   process.exit(1);
 });

@@ -18,3 +18,8 @@ WHERE a.name = b.name AND a.kind = b.kind
 
 CREATE UNIQUE INDEX IF NOT EXISTS places_key_uniq ON places (name, kind, lat, lon);
 CREATE UNIQUE INDEX IF NOT EXISTS admin_areas_key_uniq ON admin_areas (name, kind);
+
+-- The importer stores kind = city|town|village|hamlet|suburb|locality (places) and
+-- kommun|lan (areas). Older fixtures used place/street and county/municipality.
+COMMENT ON COLUMN places.kind IS 'city | town | village | hamlet | suburb | locality (older: place | street)';
+COMMENT ON COLUMN admin_areas.kind IS 'kommun | lan (older: municipality | county)';

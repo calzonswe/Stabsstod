@@ -118,6 +118,12 @@ machine with internet:
 4. To refresh later, repeat 1-3. Re-importing updates existing rows and adds new ones;
    it never creates duplicates and never touches incident data.
 
+Notes: `scripts/prepare-places.sh` has not been run in this repository yet, so the first
+run may need small adjustments. Boundaries are lightly simplified (about 5 m), so a place
+exactly on a kommun border can get the neighbour's kommun. If the import stops with an
+error, part of the data may already be stored; that is harmless, fix the cause and run the
+same command again.
+
 Limit: each file is read into memory, so keep each under 200 MB.
 
 ## 10. Not in v1

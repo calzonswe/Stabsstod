@@ -255,4 +255,31 @@ describe('search ordering', () => {
     const names = (res.json() as { results: Array<{ name: string }> }).results.map((r) => r.name);
     expect(names).toContain('Norrtälje');
   });
+
+  it('treats % and _ in the query as plain characters', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/geo/search?q=' + encodeURIComponent('N%'),
+      headers: { cookie: `session=${token}` },
+    });
+    const names = (res.json() as { results: Array<{ name: string }> }).results.map((r) => r.name);
+    expect(names).not.toContain('Norrtälje');
+  });
+
+  it('ranks "Norrtälje kommun" as an exact match for "Norrtälje"', async () => {
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    await pool.query(
+      `INSERT INTO admin_areas (id, name, kind, geojson) VALUES
+       ('c3-kommun2', 'Norrtälje kommun', 'kommun', '{"type":"Polygon","coordinates":[[[1,1],[2,1],[2,2],[1,1]]]}')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await pool.end();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/geo/search?q=' + encodeURIComponent('Norrtälje'),
+      headers: { cookie: `session=${token}` },
+    });
+    const names = (res.json() as { results: Array<{ name: string }> }).results.map((r) => r.name);
+    expect(names.indexOf('Norrtälje kommun')).toBeLessThan(names.indexOf('Norrtäljevägen'));
+  });
 });

@@ -222,7 +222,7 @@ export default function GeoSearch(props: GeoSearchProps) {
                 >
                   <div className="font-medium text-slate-900">{r.name}</div>
                   <div className="text-xs text-slate-500">
-                    {r.kind}
+                    {t(`geo.kind.${r.kind}`, { defaultValue: r.kind })}
                     {r.kommun ? ` · ${r.kommun}` : ''}
                     {r.lan ? ` · ${r.lan}` : ''}
                   </div>

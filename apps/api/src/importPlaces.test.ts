@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TEST_DATABASE_URL, applyMigrations } from './testing/testDb.js';
-import { formatSummary, importPlaces } from './importPlaces.js';
+import { buildIndex, findArea, formatSummary, importPlaces, parsePopulation } from './importPlaces.js';
 
 const square = (x0: number, y0: number, x1: number, y1: number) => ({
   type: 'Polygon',
@@ -85,5 +85,67 @@ describe('importPlaces', () => {
     const bad = join(dir, 'bad.geojson');
     writeFileSync(bad, '{"type":"Feature"}');
     await expect(importPlaces(pool, bad, areasFile)).rejects.toThrow(/FeatureCollection/);
+  });
+});
+
+describe('parsePopulation', () => {
+  it('keeps the digits of messy OSM values', () => {
+    expect(parsePopulation('12 345')).toBe(12345);
+    expect(parsePopulation('12,345')).toBe(12345);
+    expect(parsePopulation('ca 500')).toBe(500);
+    expect(parsePopulation('')).toBeNull();
+    expect(parsePopulation(undefined)).toBeNull();
+  });
+});
+
+describe('point in area', () => {
+  const ring = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  const index = buildIndex([
+    {
+      id: 'x',
+      name: 'Multi',
+      kind: 'kommun',
+      geojson: {
+        type: 'MultiPolygon',
+        coordinates: [
+          [ring(0, 0, 10, 10), ring(4, 4, 6, 6)], // with a hole
+          [ring(20, 20, 30, 30)],
+        ],
+      },
+    },
+  ]);
+  it('finds points in either part of a MultiPolygon', () => {
+    expect(findArea(index, 'kommun', 1, 1)).toBe('Multi');
+    expect(findArea(index, 'kommun', 25, 25)).toBe('Multi');
+  });
+  it('returns null inside a hole and outside everything', () => {
+    expect(findArea(index, 'kommun', 5, 5)).toBeNull();
+    expect(findArea(index, 'kommun', 15, 15)).toBeNull();
+  });
+});
+
+describe('migration 0008 dedupe', () => {
+  it('removes duplicate rows instead of failing', async () => {
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    try {
+      await applyMigrations(pool);
+      await pool.query('DROP INDEX IF EXISTS places_key_uniq');
+      await pool.query('DROP INDEX IF EXISTS admin_areas_key_uniq');
+      await pool.query(
+        `INSERT INTO places (id, name, kind, lat, lon) VALUES ('c3d-1','C3dup','town',1,2),('c3d-2','C3dup','town',1,2)`,
+      );
+      await pool.query(
+        `INSERT INTO admin_areas (id, name, kind, geojson) VALUES ('c3d-a1','C3dup','kommun','{}'),('c3d-a2','C3dup','kommun','{}')`,
+      );
+      await applyMigrations(pool); // re-runs 0008
+      const p = await pool.query(`SELECT count(*)::int AS n FROM places WHERE name = 'C3dup'`);
+      const a = await pool.query(`SELECT count(*)::int AS n FROM admin_areas WHERE name = 'C3dup'`);
+      expect(p.rows[0].n).toBe(1);
+      expect(a.rows[0].n).toBe(1);
+    } finally {
+      await pool.query(`DELETE FROM places WHERE name = 'C3dup'`);
+      await pool.query(`DELETE FROM admin_areas WHERE name = 'C3dup'`);
+      await pool.end();
+    }
   });
 });

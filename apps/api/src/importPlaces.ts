@@ -55,10 +55,20 @@ function readCollection(path: string): Feature[] {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+/** OSM population is free text: "12 345", "12,345", "ca 500". Keep the digits. */
+export function parsePopulation(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+  if (typeof v !== 'string') return null;
+  const digits = v.replace(/\D/g, '');
+  if (digits === '') return null;
+  const n = Number(digits);
+  return Number.isSafeInteger(n) && n > 0 && n < 2_147_483_647 ? n : null;
+}
+
 const hashId = (prefix: string, key: string) =>
   `${prefix}-${createHash('sha1').update(key).digest('hex').slice(0, 24)}`;
 
-function ringContains(ring: Ring, x: number, y: number): boolean {
+export function ringContains(ring: Ring, x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, yi] = ring[i]!;
@@ -68,14 +78,14 @@ function ringContains(ring: Ring, x: number, y: number): boolean {
   return inside;
 }
 
-function polygonContains(poly: Ring[], x: number, y: number): boolean {
+export function polygonContains(poly: Ring[], x: number, y: number): boolean {
   if (poly.length === 0 || !ringContains(poly[0]!, x, y)) return false;
   return !poly.slice(1).some((hole) => ringContains(hole, x, y));
 }
 
-type AreaIndex = { name: string; kind: 'kommun' | 'lan'; polys: Ring[][]; bbox: [number, number, number, number] };
+export type AreaIndex = { name: string; kind: 'kommun' | 'lan'; polys: Ring[][]; bbox: [number, number, number, number] };
 
-function buildIndex(areas: AreaRow[]): AreaIndex[] {
+export function buildIndex(areas: AreaRow[]): AreaIndex[] {
   return areas.map((a) => {
     const polys = (a.geojson.type === 'Polygon' ? [a.geojson.coordinates] : a.geojson.coordinates) as Ring[][];
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -89,7 +99,7 @@ function buildIndex(areas: AreaRow[]): AreaIndex[] {
   });
 }
 
-function findArea(index: AreaIndex[], kind: 'kommun' | 'lan', lon: number, lat: number): string | null {
+export function findArea(index: AreaIndex[], kind: 'kommun' | 'lan', lon: number, lat: number): string | null {
   for (const a of index) {
     if (a.kind !== kind) continue;
     const [minX, minY, maxX, maxY] = a.bbox;
@@ -148,7 +158,6 @@ export async function importPlaces(
     }
     const [lon, lat] = c as [number, number];
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) { skip('place out of range'); continue; }
-    const pop = Number(f.properties?.population);
     placeMap.set(`${name}\u0000${kind}\u0000${lat}\u0000${lon}`, {
       id: hashId('pl', `${name}|${kind}|${lat}|${lon}`),
       name,
@@ -157,13 +166,15 @@ export async function importPlaces(
       lon,
       kommun: str(f.properties?.kommun) ?? findArea(index, 'kommun', lon, lat),
       lan: str(f.properties?.lan) ?? findArea(index, 'lan', lon, lat),
-      population: Number.isFinite(pop) && pop > 0 ? Math.round(pop) : null,
+      population: parsePopulation(f.properties?.population),
     });
   }
   const places = [...placeMap.values()];
 
   const client = await pool.connect();
   try {
+    // Each batch is its own transaction, so a failure part-way leaves the earlier
+    // batches stored. That is harmless: just run the import again.
     for (let i = 0; i < places.length; i += PLACE_BATCH) {
       const batch = places.slice(i, i + PLACE_BATCH);
       const params: unknown[] = [];
