@@ -81,6 +81,34 @@ function sessionCookieOptions(secure: boolean) {
 export function registerAuth(app: FastifyInstance, config: { NODE_ENV: string }, pool: Pool) {
   const secure = config.NODE_ENV === 'production';
 
+  // Server-side enforcement of "must change password": while the session's
+  // user still has the flag set, only these routes work. The web app already
+  // redirects to the change-password page; this makes the rule hold even for
+  // someone calling the API directly.
+  const MUST_CHANGE_ALLOWED = new Set([
+    'GET /api/auth/me',
+    'POST /api/auth/change-password',
+    'POST /api/auth/logout',
+    'POST /api/auth/login',
+    'GET /api/health',
+  ]);
+  app.addHook('onRequest', async (req, reply) => {
+    const path = req.url.split('?')[0];
+    if (!path.startsWith('/api/')) return;
+    if (MUST_CHANGE_ALLOWED.has(`${req.method} ${path}`)) return;
+    const token = req.cookies?.[SESSION_COOKIE];
+    if (!token) return; // not logged in: the route's own 401 handling applies
+    const { rows } = await pool.query(
+      `SELECT u.must_change_password
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1 AND s.expires_at > now()`,
+      [sessionId(token)],
+    );
+    if (rows[0]?.must_change_password) {
+      return reply.status(403).send({ error: 'password change required' });
+    }
+  });
+
   app.post('/api/auth/login', async (req, reply) => {
     const body = req.body as { username?: string; password?: string } | undefined;
     const username = body?.username ?? '';
