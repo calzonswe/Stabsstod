@@ -9,7 +9,7 @@
 //   4. The server has it (checked with the pull API, no incident screen open).
 import { test, expect, type Page } from '@playwright/test';
 
-const SUFFIX = Date.now();
+const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 10_000)}`;
 const USERNAME = `b13-${SUFFIX}`;
 const PASSWORD = 'B13-background-pass-1';
 const FACT_TEXT = `B13-faktum ${SUFFIX}`;

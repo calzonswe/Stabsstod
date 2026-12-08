@@ -46,7 +46,7 @@ test('a PNG uploaded through the UI downloads byte-identical on another device',
 
   const created = await page.request.post('/api/incidents', {
     data: {
-      name: `Bilagetest ${Date.now()}`,
+      name: `Bilagetest ${Date.now()}${Math.floor(Math.random() * 10_000)}`,
       type: 'Test',
       startedAt: new Date().toISOString(),
       presetId: 'small',

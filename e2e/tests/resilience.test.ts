@@ -33,7 +33,7 @@ async function runScenario(
   page: Page,
   browser: import('@playwright/test').Browser,
 ): Promise<void> {
-  const sfx = `${service}-${Date.now()}`;
+  const sfx = `${service}-${Date.now()}${Math.floor(Math.random() * 10_000)}`;
   const nameA = `e1-res-a-${sfx}`;
   const { incidentId, userA } = await createFixture(page, nameA, `e1-res-b-${sfx}`, `E1 ${sfx}`);
 

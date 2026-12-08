@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SUFFIX = Date.now();
+const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 10_000)}`;
 const LOG_FROM_STAFF = `Live-logg från stab ${SUFFIX}`;
 const LOG_FROM_CHIEF = `Live-logg från chef ${SUFFIX}`;
 const TASK_TITLE = `Live-uppgift ${SUFFIX}`;

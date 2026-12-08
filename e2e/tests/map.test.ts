@@ -43,7 +43,7 @@ test('map tab renders the local basemap without external requests', async ({ pag
   // Create an incident with the session cookie.
   const created = await page.request.post('/api/incidents', {
     data: {
-      name: `Karttest ${Date.now()}`,
+      name: `Karttest ${Date.now()}${Math.floor(Math.random() * 10_000)}`,
       type: 'Karttest',
       startedAt: new Date().toISOString(),
       presetId: 'small',
