@@ -164,7 +164,7 @@ export function useTasks(
         await writeTaskVersion(
           entityId,
           mat.heads.map((h) => h.id),
-          mat.current?.functionId ?? draft.assigneeFunctionId,
+          mat.current ? mat.current.functionId : draft.assigneeFunctionId, // keep the record function (also null)
           draft,
         );
         await refresh();
@@ -187,7 +187,7 @@ export function useTasks(
         await writeTaskVersion(
           entityId,
           mat.heads.map((h) => h.id),
-          mat.current?.functionId ?? current.assigneeFunctionId,
+          mat.current?.functionId ?? null, // keep the record function (also null)
           { ...current, status },
         );
         await refresh();

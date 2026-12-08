@@ -103,3 +103,21 @@ work to another function, which is what §7 describes.
 proposal to another function would be "a record in a foreign function" and rejected).
 Note: tasks created before this change carry the assignee as functionId; a function lead
 may only version those when the assignee is their own function.
+
+## 2026-12-08 — The assignee function may always work on its tasks (B11 fix round 2)
+
+**Chosen:** in addition to the §7 task rule above, a task version is accepted when its
+`assigneeFunctionId` is one of the writer's own functions — for any role that may write at
+all (not observers), whatever the record's `functionId`. Edits keep the record's original
+`functionId` (also null for tasks the chief wrote). So the chief (or another function's
+lead) assigns work to function B, and B's lead and staff can move it (todo → doing →
+done/blocked) and accept proposals sent to B.
+
+**Why:** with the record's functionId being the writer's function, the main workflow broke:
+B could not change the status of tasks the chief assigned to B (record functionId null) or
+of tasks/proposals written by another function.
+
+**Rejected:** chief/deputy writing tasks with functionId = assignee (fixes only the chief
+case, not lead→B or proposals); moving a task's functionId to the assignee on edit (rewrites
+ownership of the record). Side effect accepted: a member may also *create* a task assigned
+to their own function under another record function — harmless, the UI never does it.

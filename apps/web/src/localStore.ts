@@ -76,7 +76,14 @@ async function loadDexie(): Promise<any> {
       DexieClass = mod.Dexie;
     })();
   }
-  await dexieLoading;
+  try {
+    await dexieLoading;
+  } catch (err) {
+    // A failed import (e.g. a chunk that did not load while offline) must
+    // not stick: the next call tries again instead of reusing the rejection.
+    dexieLoading = null;
+    throw err;
+  }
   return DexieClass;
 }
 
@@ -133,6 +140,10 @@ export class LocalStore {
       // second must reuse the first one's handle, or writes made through the
       // first handle become invisible behind a second database object.
       if (this.db) return this.db;
+      // shutdown() (logout) may have run during the await: never re-open.
+      if (this.shut) {
+        throw new Error(`LocalStore for user ${this.userId} is shut down`);
+      }
       const opts: Record<string, unknown> = {};
       const idb = (globalThis as { indexedDB?: unknown }).indexedDB;
       if (idb) opts.indexedDB = idb;

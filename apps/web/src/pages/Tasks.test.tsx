@@ -349,3 +349,32 @@ describe('Tasks write path (B11)', () => {
     expect(screen.getByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
   });
 });
+
+describe('Tasks — the assignee function may move a task (B11 fix round 2)', () => {
+  afterEach(cleanup);
+
+  it("staff of the assignee function move the chief's task (functionId null); the version keeps functionId and is accepted", async () => {
+    const store = new LocalStore({ userId: 'user-b11-r2-1' });
+    await seedTask(store, 'task-chief', { ...taskPayload, title: 'Chefens uppgift' }, null);
+    const staff = actorFor('staff_member'); // fn-1 = assignee
+    component(staff, store);
+    await screen.findByText('Chefens uppgift');
+    const select = screen.getByText('Chefens uppgift').closest('div.border')!.querySelector('select') as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    fireEvent.change(select, { target: { value: 'doing' } });
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBeNull();
+    expect((entry.record.payload as { status: string }).status).toBe('doing');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('staff of an unrelated function cannot move it', async () => {
+    const store = new LocalStore({ userId: 'user-b11-r2-2' });
+    await seedTask(store, 'task-chief-2', { ...taskPayload, title: 'Annan funktions', assigneeFunctionId: 'fn-2' }, null);
+    component(actorFor('staff_member'), store);
+    await screen.findByText('Annan funktions');
+    const select = screen.getByText('Annan funktions').closest('div.border')!.querySelector('select') as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+  });
+});

@@ -369,6 +369,46 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushTask('task-r3', fnOwn, fnOther, 'proposed')).toBe('accepted');
       });
 
+      // Fix round 2: the assignee function may move a task whoever wrote it.
+      const pushAs = async (token: string, authorId: string, rec: Record<string, unknown>) => {
+        const res = await app.inject({
+          method: 'POST', url: '/api/sync/push',
+          headers: { cookie: `session=${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records: [{ ...rec, authorId }] }),
+        });
+        return res.json().results[0].status as string;
+      };
+      const task = (entityId: string, functionId: string | null, assignee: string, status: string, id: string, hlc = '000000000000010-00001-device-1') =>
+        makeRecord(incidentId, {
+          id, entityType: 'task', entityId, functionId, hlc,
+          payload: { title: 'T', description: '', assigneeFunctionId: assignee, priority: 'normal', status, reportForm: 'none' },
+        });
+
+      it('chief assigns to B (functionId null) → B staff moves it to doing: accepted', async () => {
+        await setRole('staff_member'); // user in fnOwn = "B"
+        const created = task('task-n1-a', null, fnOwn, 'todo', 'rec-n1-a1');
+        expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
+        const moved = { ...task('task-n1-a', null, fnOwn, 'doing', 'rec-n1-a2', '000000000000011-00001-device-1'), parentIds: ['rec-n1-a1'] };
+        expect(await pushAs(userToken, userId, moved)).toBe('accepted');
+      });
+
+      it("A's lead assigns to B → B's lead moves it to done: accepted", async () => {
+        // Admin (chief) stands in for A's lead: a record in function A (fnOther).
+        const created = task('task-n1-b', fnOther, fnOwn, 'todo', 'rec-n1-b1');
+        expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
+        await setRole('function_lead'); // user = lead of B (fnOwn)
+        const moved = { ...task('task-n1-b', fnOther, fnOwn, 'done', 'rec-n1-b2', '000000000000012-00001-device-1'), parentIds: ['rec-n1-b1'] };
+        expect(await pushAs(userToken, userId, moved)).toBe('accepted');
+      });
+
+      it('staff of an unrelated function C may not move a task assigned to B', async () => {
+        const created = task('task-n1-c', null, fnOther, 'todo', 'rec-n1-c1');
+        expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
+        await setRole('staff_member'); // user in fnOwn, task assigned to fnOther
+        const moved = { ...task('task-n1-c', null, fnOther, 'doing', 'rec-n1-c2', '000000000000013-00001-device-1'), parentIds: ['rec-n1-c1'] };
+        expect(await pushAs(userToken, userId, moved)).toBe('rejected');
+      });
+
       it('function lead: any assignee, but a record in a foreign function is rejected', async () => {
         await setRole('function_lead');
         expect(await pushTask('task-r4', fnOwn, fnOther, 'todo')).toBe('accepted');

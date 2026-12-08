@@ -353,3 +353,12 @@ describe('LocalStore — first-open race (B11 fix round 1)', () => {
     expect(await store.getPendingOutbox()).toHaveLength(1);
   });
 });
+
+describe('LocalStore — shutdown during first open (B11 fix round 2)', () => {
+  it('a call that started opening before shutdown() does not re-open the database', async () => {
+    const store = new LocalStore({ userId: 'user-race-2' });
+    const pending = store.getOutbox(); // starts opening (awaits the Dexie loader)
+    await store.shutdown(); // logout happens meanwhile
+    await expect(pending).rejects.toThrow(/shut down/);
+  });
+});

@@ -231,6 +231,33 @@ describe('can() permission matrix (plan.md §7)', () => {
       },
     );
 
+    it.each([
+      // Fix round 2: the assignee function may version a task whatever the
+      // record's functionId (chief wrote null, another function wrote it).
+      // [role, record functionId, assignee, status, expected]
+      ['staff_member', null, OWN_FN, 'doing', true], // chief's task assigned to me
+      ['function_lead', null, OWN_FN, 'done', true],
+      ['function_lead', FOREIGN_FN, OWN_FN, 'done', true], // A's lead assigned to me
+      ['staff_member', FOREIGN_FN, OWN_FN, 'todo', true], // accept A's proposal
+      ['decision_maker', null, OWN_FN, 'doing', true], // decision maker in the function
+      ['staff_member', null, FOREIGN_FN, 'doing', false], // unrelated function
+      ['function_lead', null, FOREIGN_FN, 'doing', false],
+      ['observer', null, OWN_FN, 'doing', false],
+    ] as const)(
+      'task assignee may version: role=%s record=%s assignee=%s status=%s => %s',
+      (role, functionId, assignee, status, expected) => {
+        const a = actor(role, [OWN_FN]);
+        expect(
+          can(
+            a,
+            'write',
+            record({ entityType: EntityType.task, functionId, status, assigneeFunctionId: assignee }),
+            {},
+          ),
+        ).toBe(expected);
+      },
+    );
+
     it('task: non-chief/deputy/lead may NOT create a non-proposed task without an own assignee', () => {
       const a = actor('staff_member', [OWN_FN]);
       expect(

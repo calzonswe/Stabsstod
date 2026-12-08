@@ -107,18 +107,20 @@ function canWrite(actor: Actor, r: RecordLike): boolean {
       if (CHIEF_OR_DEPUTY.has(actor.role)) {
         return true;
       }
+      // The function a task is assigned to may always work on it (move it,
+      // accept a proposal), whoever wrote it — the record keeps its original
+      // functionId on edits (B11 fix round 2). Observers never reach here.
+      if (r.assigneeFunctionId !== undefined && actor.functionIds.includes(r.assigneeFunctionId)) {
+        return true;
+      }
       if (!defaultWriteAllowed(actor, r.functionId)) {
         return false;
       }
       if (actor.role === 'function_lead') {
         return true; // any assignee
       }
-      // Others: any status for a task assigned to their own function;
-      // to another function only a 'proposed' task.
-      return (
-        (r.assigneeFunctionId !== undefined && actor.functionIds.includes(r.assigneeFunctionId)) ||
-        r.status === 'proposed'
-      );
+      // Others (own record function, assignee elsewhere): only 'proposed'.
+      return r.status === 'proposed';
 
     case EntityType.briefingReport:
       return defaultWriteAllowed(actor, r.functionId); // members of reporting function
