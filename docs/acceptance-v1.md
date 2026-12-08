@@ -8,7 +8,7 @@ the Accept line asks for already existed and are listed where relevant.
 
 How to run: `docker compose build api`, then `cd e2e && pnpm e2e`, then tear down with
 `docker compose -p stabsstod-e2e -f docker-compose.e2e.yml --env-file e2e/.env.e2e down -v`.
-Last full run (2026-12-08, after D6): **33 passed**.
+Last full run (2026-12-08, final run in task E3, see the end of this file): **36 passed**.
 
 Result: **PASS** = the Accept line is met through the UI. **PASS after fix** = the sweep
 found a defect, fixed in the commit named in the notes. **PARTIAL** / **OPEN** = not fully
@@ -170,9 +170,71 @@ deleted. The live stack was still healthy.
    to administrator command` and exited, then `restart: unless-stopped` brought it back
    healthy. It recovers by itself, but a shorter outage would be possible if the app
    reconnected instead of exiting.
-6. **API does not enforce the forced password change (not changed).** While
+6. **API did not enforce the forced password change (fixed in E3).** While
    `mustChangePassword` is true, `POST /api/incidents` still succeeded when called directly;
    only the web UI forces the change. Low risk (the caller already has the admin
    password), but worth a decision from the owner.
 7. The rehearsal clone ran without `docker-compose.override.yml`, so the database port was
    not published (`5432/tcp` only), as the README intends.
+
+**Fixed in E3 after this finding:** while a user must change their password the API now
+answers 403 `password change required` on every route except `GET /api/auth/me`,
+`POST /api/auth/change-password`, `POST /api/auth/logout`, `POST /api/auth/login` and
+`GET /api/health` (tests in `apps/api/src/mustChange.test.ts`). The README recovery
+command for a root-owned `data/` folder now uses the app's own image
+(`stabsstod/api:latest`) instead of `alpine`, so it works without internet; tested by
+turning a scratch folder root-owned and back.
+
+## Final evidence run (task E3, 2026-12-08)
+
+Code state: branch `v1/completion` after the E3 server change (commit "Enforce
+must-change-password on the server"). Both runs were made on this development machine.
+
+### `scripts/check.sh` (typecheck + lint + unit/API tests against the `_test` database)
+
+```
+packages/shared test:  Test Files  16 passed (16)
+packages/shared test:       Tests  401 passed (401)
+apps/web test:  Test Files  63 passed (63)
+apps/web test:       Tests  489 passed (489)
+apps/api test:  Test Files  17 passed (17)
+apps/api test:       Tests  191 passed (191)
+ALL CHECKS PASSED          (exit code 0; typecheck and lint of all three packages: Done)
+```
+
+### Full Playwright suite (`docker compose build api`, `cd e2e && pnpm e2e`, then teardown)
+
+```
+Running 36 tests using 8 workers
+[36/36] [chromium] › tests/resilience.test.ts:106:1 › 50 entries survive the database being killed mid-sync; the API recovers on its own
+test-results/.last-run.json:  { "status": "passed", "failedTests": [] }
+```
+
+The isolated stack (project `stabsstod-e2e`) was removed afterwards with `down -v`
+(containers, network and volumes reported "Removed"). The terminal reporter is the HTML
+one, so the pass/fail evidence is the `.last-run.json` above and the list of 36 test
+lines; the HTML report is in `e2e/playwright-report/` (not committed).
+
+### Definition of done for v1 (plan section "Definition of done")
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Fresh install from the README only, `docker compose up -d`, survives a reboot | PARTLY PROVEN | Install, backup, destroy, restore, `restart` and `stop`/`start` on a clean clone: "Install rehearsal (task E2)" above. **A real host reboot was not tested** (docker restarts only); `restart: unless-stopped` is set. Do one reboot test on your server. |
+| 2 | Admin logs in, is forced to change password, creates users and an incident, assigns roles and functions | PROVEN | `e2e/tests/first-login.test.ts` (forced change); the member editor with roles and functions is used by `offline-scenario.test.ts` and `modules.test.ts`; API enforcement `apps/api/src/mustChange.test.ts`; rehearsal (E2) did it through the API. |
+| 3 | Two users, two devices, see each other's writes within 5 s | PROVEN | `e2e/tests/two-users.test.ts` (live writes, wall display); M16 in `modules.test.ts`. Two browser contexts on one machine, not two physical devices. |
+| 4 | Offline device keeps working; writes arrive after reconnect; nothing lost or duplicated, also when the server is killed mid-sync | PROVEN (headless desktop browser) | `offline-scenario.test.ts` (offline edits converge, append-only history complete; E1 reload offline, 3 entries sync, second user sees them; repeated 80 times without a failure); `resilience.test.ts` (50 entries survive API kill and database kill mid-sync); `background-sync.test.ts`; unit tests of the sync engine. **Real phones/tablets and touch were not tested.** |
+| 5 | Every module reachable and working, in Swedish and English | PROVEN with exceptions | Acceptance table above (M15-M37 through the real UI); Swedish/English: the key-parity and coverage tests (D1) plus the sweep of admin and empty-incident pages. Exceptions: place search has no data until the import (M31 partial); browser notifications opt-in not tested end to end; printing to PDF is a browser action. English was not clicked through module by module. |
+| 6 | Conflicts can be seen and resolved, history viewable, on every entity type | PROVEN (unit + e2e) | B9 per-field conflict/history views (unit tests per entity type); M17, M18, M19, M26 e2e check version history; `offline-scenario.test.ts` produces and resolves a conflict. |
+| 7 | Users cannot forge another author or retract other people's records (server-enforced) | PROVEN | API tests `sync.test.ts` (author must equal the session user, retract rules, ownership from the server-known version, reserved ids), `security.test.ts`. |
+| 8 | Backup then restore onto an empty stack returns all incidents and attachments | PROVEN | E2 rehearsal: backup, `down -v`, empty stack, `restore.sh`, logins and incident/log entry back; `scripts/restore-drill.sh` DRILL PASSED; attachments covered by the drill/backup scripts (A3). Restoring onto a different physical machine was not done. |
+| 9 | Runs behind the organisation's reverse proxy over HTTPS with offline mode active | NOT PROVEN HERE | Proxy logic, `TRUST_PROXY` handling and the Account-page offline check are tested; the service worker works on `localhost` (secure context) in e2e. **The example nginx config was never run against a real nginx with a real certificate** (ruling R7). You must do the step-by-step check in docs/reverse-proxy.md on your proxy. |
+| 10 | `scripts/check.sh` and the full Playwright suite pass against an isolated stack | PROVEN | The two runs above. |
+
+### What was not tested (honest list)
+
+- A real host reboot; a real reverse proxy and certificate; real phones, tablets, iOS
+  Safari, touch drawing, the camera button.
+- Place data import (never run: needs a ~700 MB download and your approval).
+- Several browser tabs of one user at the same time (wipe broadcast only unit-tested).
+- Load: more than the 8 parallel test users; large archive exports.
+- The durable audit trail of incident status changes does not exist (open item 2 above).
