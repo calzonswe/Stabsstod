@@ -16,12 +16,12 @@ import { useTranslation } from 'react-i18next';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useParams } from 'react-router-dom';
 import {
+  normalizeProtectedValues,
   selectSitrepSections,
   type Actor,
   type RecordEnvelope,
   type SitrepSectionData,
 } from '@stabsstod/shared';
-import { normalizeProtectedValues } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';

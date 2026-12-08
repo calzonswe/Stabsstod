@@ -80,15 +80,20 @@ const LEGACY_PROTECTED_MAP: Record<LegacyProtectedValue, ProtectedValue> = {
   property: 'environment_economy',
 };
 
-/** Map an old or new stored value to the current MSB value. Unknown values pass through. */
-export function normalizeProtectedValue(v: string): ProtectedValue {
+/** Map an old or new stored value to the current MSB value; undefined for unknown values. */
+export function normalizeProtectedValue(v: string): ProtectedValue | undefined {
   if ((PROTECTED_VALUES as readonly string[]).includes(v)) return v as ProtectedValue;
-  return LEGACY_PROTECTED_MAP[v as LegacyProtectedValue] ?? (v as ProtectedValue);
+  return Object.prototype.hasOwnProperty.call(LEGACY_PROTECTED_MAP, v)
+    ? LEGACY_PROTECTED_MAP[v as LegacyProtectedValue]
+    : undefined;
 }
 
-/** Normalize a list and remove duplicates, keeping first-seen order. */
+/** Normalize a list, drop unknown values and duplicates, keeping first-seen order. */
 export function normalizeProtectedValues(values: readonly string[]): ProtectedValue[] {
-  return [...new Set(values.map(normalizeProtectedValue))];
+  const out = values
+    .map(normalizeProtectedValue)
+    .filter((v): v is ProtectedValue => v !== undefined);
+  return [...new Set(out)];
 }
 
 const situationSnapshotSchema = z.object({

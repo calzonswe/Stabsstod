@@ -220,7 +220,7 @@ describe('Wall (M37)', () => {
     await seed(store, 'situation-1', EntityType.situationSnapshot, {
       whatHappened: 'Brand i industriområde',
       current: 'Branden är under kontroll',
-      protectedValues: ['life', 'environment'],
+      protectedValues: ['life', 'health', 'environment'],
     });
     await seed(store, 'timeline-1', EntityType.timelineEvent, {
       title: 'Avspärrning beslutad',
@@ -256,6 +256,9 @@ describe('Wall (M37)', () => {
     );
     // Section 2: situation picture.
     await waitFor(() => expect(screen.getByText('Brand i industriområde')).toBeInTheDocument());
+    // Legacy protected values are shown as MSB values, deduplicated (life+health -> one chip).
+    expect(screen.getAllByText('Människors liv och hälsa')).toHaveLength(1);
+    expect(screen.getAllByText('Miljö och ekonomiska värden')).toHaveLength(1);
     // Section 3: timeline, with the shared timeline type label.
     await waitFor(() => expect(screen.getByText('Avspärrning beslutad')).toBeInTheDocument());
     expect(screen.getByText('Beslut')).toBeInTheDocument();

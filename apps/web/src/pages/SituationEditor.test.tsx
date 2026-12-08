@@ -144,6 +144,24 @@ describe('SituationEditor', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(5);
   });
 
+  it('opens a legacy snapshot with the matching new checkboxes checked', async () => {
+    const store = makeStore('user-d3-2');
+    await seedSnapshot(store, 'snapshot-d3-legacy', {
+      current: 'Gammal lägesbild',
+      protectedValues: ['life', 'property'],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: 'Människors liv och hälsa' })).toBeChecked();
+    });
+    expect(screen.getByRole('checkbox', { name: 'Miljö och ekonomiska värden' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Samhällets funktionalitet' })).not.toBeChecked();
+  });
+
   it('protected values round-trip through a save', async () => {
     const store = makeStore('user-m18-2');
     render(
@@ -227,7 +245,11 @@ describe('SituationEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Ändringar mellan versioner')).toBeInTheDocument();
     });
-    const expectedAdded = renderSnapshotText(secondPayload).split('\n');
+    const expectedAdded = renderSnapshotText(
+      secondPayload,
+      undefined,
+      (v) => i18n.t(`situation.protected.${v}`),
+    ).split('\n');
     const addedLines = Array.from(document.querySelectorAll('.bg-green-50'));
     const addedText = addedLines.map((el) => el.textContent);
     expect(addedText.length).toBe(expectedAdded.length);

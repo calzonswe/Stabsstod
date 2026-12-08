@@ -1023,6 +1023,11 @@ describe('situation_snapshot protected values (MSB)', () => {
     expect(normalizeProtectedValue('democracy_rights')).toBe('democracy_rights');
   });
 
+  it('returns undefined for unknown values and filters them from lists', () => {
+    expect(normalizeProtectedValue('bogus')).toBeUndefined();
+    expect(normalizeProtectedValues(['bogus', 'life'])).toEqual(['life_health']);
+  });
+
   it('deduplicates after mapping', () => {
     expect(normalizeProtectedValues(['life', 'health', 'life_health', 'property'])).toEqual([
       'life_health',
