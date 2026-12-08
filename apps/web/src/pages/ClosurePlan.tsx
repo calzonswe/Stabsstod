@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import type { Actor } from '@stabsstod/shared';
-import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { fixedEntityId, materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
@@ -107,7 +107,7 @@ export function ClosurePlan({
   // B9: materialized versions (heads/history) — live, so a resolve or a
   // synced version shows without reload.
   const versions = useEntityVersions(store, incidentId, CLOSURE_TYPES);
-  const planEntityId = `closure-plan-${incidentId}`;
+  const planEntityId = fixedEntityId('closure_plan', incidentId);
   const planEntity = versions.get(planEntityId);
   const fieldLabels = useMemo(
     () => ({

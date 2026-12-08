@@ -148,3 +148,4 @@ export {
 } from './sitrep.js';
 export type { DecisionRequestStatus } from './decisionStatus.js';
 export { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';
+export { RESERVED_ID_PREFIXES, fixedEntityId, isEntityIdAllowed } from './fixedEntityIds.js';

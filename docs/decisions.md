@@ -175,3 +175,25 @@ for every type at once.
 
 **Rejected:** comparing only the latest put's type (a retract or older put could still
 disagree); checking only the exempt types (fragile when types are added).
+
+## B11.1 — Fixed entity ids are reserved for their type; first writes are serialized
+
+**Chosen:** `RESERVED_ID_PREFIXES` and `fixedEntityId()` / `isEntityIdAllowed()` in
+`@stabsstod/shared` (mission-, direction-, closure-plan-, evaluation-, sitrep-,
+snapshot-). The web code builds these ids through `fixedEntityId`. The server rejects
+("reserved entity id") any record whose entityId starts with a reserved prefix unless its
+type matches and the rest of the id equals the record's incidentId. The type check,
+permission lookups and insert for each record run in one transaction under
+`pg_advisory_xact_lock(hashtext(incident_id || ':' || entity_id))`.
+
+**Why:** a member with a crafted client could otherwise push e.g. a `fact_item` as
+`closure-plan-<incidentId>` first; "entityType cannot change" would then lock the closure
+plan for the whole incident. Without a lock, two parallel first writes could both pass the
+type check.
+
+**Lock scope:** applied to every pushed record, not only reserved ids. It is cheap (held
+for one record, only writers of the same entity wait) and closes the same race for
+ordinary ids, with no special case to maintain.
+
+**Rejected:** locking only reserved ids (leaves the race for ordinary ids); a database
+unique constraint on (incident, entity) type (needs a migration on real data).

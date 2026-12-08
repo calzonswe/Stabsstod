@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   materializeOne,
   newRecord,
+  fixedEntityId,
   type RecordEnvelope,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
@@ -110,7 +111,7 @@ export function useSituationSnapshots(
         const records = await store.getRecordsByIncident(incidentId);
         const existing = records.filter((r) => r.entityType === 'situation_snapshot');
         const entityId =
-          existing[0]?.entityId ?? `snapshot-${incidentId}`;
+          existing[0]?.entityId ?? fixedEntityId('situation_snapshot', incidentId);
         const heads = existing.length
           ? (materializeOne(existing, entityId)?.heads ?? [])
           : [];

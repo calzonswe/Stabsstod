@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   materializeOne,
   newRecord,
+  fixedEntityId,
   type RecordEnvelope,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
@@ -215,7 +216,7 @@ export function useMission(
     incidentId,
     authorId,
     'mission',
-    `mission-${incidentId}`,
+    fixedEntityId('mission', incidentId),
   );
 
   const saveMission = useCallback(
@@ -270,7 +271,7 @@ export function useDirection(
     incidentId,
     authorId,
     'direction',
-    `direction-${incidentId}`,
+    fixedEntityId('direction', incidentId),
   );
 
   const saveDirection = useCallback(

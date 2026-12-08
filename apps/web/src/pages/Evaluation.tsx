@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import type { Actor } from '@stabsstod/shared';
-import { materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
+import { fixedEntityId, materializeOne, newRecord, type RecordEnvelope } from '@stabsstod/shared';
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
@@ -107,7 +107,7 @@ export function Evaluation({
 
   // B9: materialized versions (heads/history), live.
   const versions = useEntityVersions(store, incidentId, EVALUATION_TYPES);
-  const evalEntityId = `evaluation-${incidentId}`;
+  const evalEntityId = fixedEntityId('evaluation', incidentId);
   const evalEntity = versions.get(evalEntityId);
   const fieldLabels = useMemo(
     () => ({

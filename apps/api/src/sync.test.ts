@@ -321,6 +321,78 @@ describe('sync endpoints — plan.md §5.3', () => {
       expect(res.json().results[0].reason).toContain('forbidden');
     });
 
+    describe('reserved fixed entity ids (B11.1)', () => {
+      const now = new Date().toISOString();
+      const payloads: Record<string, Record<string, unknown>> = {
+        mission: { content: 'Do it', issuedBy: 'x' },
+        direction: { desired: 'Up', validFrom: now },
+        closure_plan: { items: [], status: 'draft' },
+        evaluation: { why: 'a', what: 'b', whoAffected: 'c', how: 'd', useOfResult: 'e', learnings: [] },
+        sitrep: { title: 'S', sections: ['mission'], generatedAt: now, snapshot: {} },
+        situation_snapshot: { protectedValues: ['life'] },
+      };
+      const prefixes: Record<string, string> = {
+        mission: 'mission-', direction: 'direction-', closure_plan: 'closure-plan-',
+        evaluation: 'evaluation-', sitrep: 'sitrep-', situation_snapshot: 'snapshot-',
+      };
+      let hseq = 500;
+      const push = async (records: Record<string, unknown>[]) => {
+        const res = await app.inject({
+          method: 'POST', url: '/api/sync/push',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records }),
+        });
+        return res.json().results as { status: string; reason?: string }[];
+      };
+      const rec = (entityType: string, entityId: string, payload: Record<string, unknown>) =>
+        makeRecord(incidentId, {
+          entityType, entityId, payload, functionId: null,
+          hlc: `000000000000${hseq++}-00001-device-1`,
+        });
+
+      it('rejects a fact_item squatting on closure-plan-<incidentId>', async () => {
+        const [r] = await push([rec('fact_item', `closure-plan-${incidentId}`, { text: 'x', status: 'assumption' })]);
+        expect(r).toEqual({ status: 'rejected', reason: 'reserved entity id' });
+      });
+
+      it("rejects closure_plan with another incident's reserved id", async () => {
+        const [r] = await push([rec('closure_plan', 'closure-plan-some-other-incident', payloads.closure_plan)]);
+        expect(r).toEqual({ status: 'rejected', reason: 'reserved entity id' });
+        const [r2] = await push([rec('closure_plan', `closure-plan-${incidentId}-x`, payloads.closure_plan)]);
+        expect(r2.reason).toBe('reserved entity id');
+      });
+
+      it('accepts every legit one-per-incident id with its own type', async () => {
+        for (const type of Object.keys(prefixes)) {
+          const [r] = await push([rec(type, `${prefixes[type]}${incidentId}`, payloads[type])]);
+          expect({ type, ...r }).toEqual({ type, status: 'accepted', serverSeq: expect.any(Number) });
+        }
+      });
+
+      it('two parallel pushes of different types to a reserved id: at most one type wins', async () => {
+        // Use a fresh incident so the id is unclaimed.
+        const inc2 = await createIncident(app, adminToken, 'B11.1 race');
+        await addMember(app, adminToken, inc2, adminId, 'chief_of_staff');
+        const mk = (type: string) => ({
+          ...makeRecord(inc2, { entityType: type, entityId: `evaluation-${inc2}`, functionId: null,
+            payload: type === 'evaluation' ? payloads.evaluation : { text: 'x', status: 'assumption' },
+            hlc: `000000000000${hseq++}-00001-device-1` }),
+        });
+        const send = async (type: string) => {
+          const res = await app.inject({
+            method: 'POST', url: '/api/sync/push',
+            headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ incidentId: inc2, records: [mk(type)] }),
+          });
+          return res.json().results[0].status as string;
+        };
+        const out = await Promise.all([send('evaluation'), send('fact_item'), send('fact_item'), send('evaluation')]);
+        expect(out.filter((s) => s === 'accepted').length).toBe(2);
+        expect(out[0]).toBe('accepted');
+        expect(out[1]).toBe('rejected');
+      });
+    });
+
     describe('task rule (plan.md §7, B11 fix round 1)', () => {
       let fnOwn: string;
       let fnOther: string;

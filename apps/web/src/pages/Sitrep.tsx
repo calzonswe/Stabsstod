@@ -20,6 +20,7 @@ import {
   selectSitrepSections,
   type SitrepSectionData,
   newRecord,
+  fixedEntityId,
   type Actor,
   type RecordEnvelope,
 } from '@stabsstod/shared';
@@ -117,7 +118,7 @@ export function Sitrep({
     setSaving(true);
     try {
       const sitrepRecords = await store.getRecordsByEntity(
-        `sitrep-${incidentId}`,
+        fixedEntityId('sitrep', incidentId),
       );
       const state = loadHlcState();
       const snapshot: Record<string, unknown> = {};
@@ -125,7 +126,7 @@ export function Sitrep({
         snapshot[sectionId] = (data as unknown as Record<string, unknown>)[sectionId];
       }
       const { record, state: nextState } = newRecord({
-        entityId: `sitrep-${incidentId}`,
+        entityId: fixedEntityId('sitrep', incidentId),
         entityType: 'sitrep',
         incidentId,
         parentIds: sitrepRecords.map((r) => r.id),

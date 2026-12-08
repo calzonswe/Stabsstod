@@ -23,6 +23,7 @@ import {
   type Action,
   RecordEnvelopeSchema,
   validateEntityPayload,
+  isEntityIdAllowed,
 } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
 
@@ -229,128 +230,152 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         continue;
       }
 
-      // An entity's type never changes (B11 fix round 5): reject any put or
-      // retract whose entityType differs from the type already stored for
-      // this entityId — before any permission check, so a type with its own
-      // gate (decision, mission, …) can never be used to version, take over
-      // or lock another function's entity.
-      const typeRow = await pool.query(
-        `SELECT entity_type FROM records
-          WHERE incident_id = $1 AND entity_id = $2
-          ORDER BY server_seq ASC LIMIT 1`,
-        [incidentId, record.entityId],
-      );
-      if (typeRow.rows.length > 0 && typeRow.rows[0].entity_type !== record.entityType) {
-        results.push({ status: 'rejected', reason: 'entityType cannot change' });
+      // Reserved ids (B11.1): the fixed one-per-incident entity ids belong to
+      // their own type and incident, so nobody can squat on them.
+      if (!isEntityIdAllowed(record.entityId, record.entityType, incidentId)) {
+        results.push({ status: 'rejected', reason: 'reserved entity id' });
         continue;
       }
 
-      // Retract: only the original author or chief/deputy may retract.
-      let originalAuthor: string | null = null;
-      if (record.kind === 'retract') {
-        const orig = await pool.query(
-          `SELECT author_id, entity_type FROM records
-            WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
+      // Type check, permission lookups and insert run in one transaction
+      // under a per-(incident, entity) advisory lock, so two first writes to
+      // the same entity cannot both pass the type check. Applied to every
+      // push, not only reserved ids: it is cheap (the lock is held for one
+      // record, only same-entity writers wait) and closes the same race for
+      // ordinary ids.
+      const client = await pool.connect();
+      let result: PushResult;
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          `${incidentId}:${record.entityId}`,
+        ]);
+        result = await (async (): Promise<PushResult> => {
+        // An entity's type never changes (B11 fix round 5): reject any put or
+        // retract whose entityType differs from the type already stored for
+        // this entityId — before any permission check, so a type with its own
+        // gate (decision, mission, …) can never be used to version, take over
+        // or lock another function's entity.
+        const typeRow = await client.query(
+          `SELECT entity_type FROM records
+            WHERE incident_id = $1 AND entity_id = $2
             ORDER BY server_seq ASC LIMIT 1`,
           [incidentId, record.entityId],
         );
-        if (orig.rows.length === 0) {
-          results.push({ status: 'rejected', reason: 'retract of unknown entity' });
-          continue;
+        if (typeRow.rows.length > 0 && typeRow.rows[0].entity_type !== record.entityType) {
+          return { status: 'rejected', reason: 'entityType cannot change' };
         }
-        if (orig.rows[0].entity_type !== record.entityType) {
-          results.push({
-            status: 'rejected',
-            reason: 'retract entityType does not match the original',
-          });
-          continue;
-        }
-        originalAuthor = orig.rows[0].author_id as string;
-        const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
-        if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
-          results.push({
-            status: 'rejected',
-            reason: 'forbidden: only the author or chief/deputy may retract',
-          });
-          continue;
-        }
-      }
 
-      // Permission depends on the entity's CURRENT server-side version
-      // (owner function; for tasks also the current assignee), never on the
-      // incoming record alone (B11 fix rounds 3–4). Looked up for every
-      // record, puts and retracts alike. Latest put by server_seq; earlier
-      // records of the same batch are already inserted, so they count.
-      let existingVersion: ExistingVersion | null = null;
-      {
-        const prev = await pool.query(
-          `SELECT function_id, payload FROM records
-            WHERE incident_id = $1 AND entity_id = $2 AND entity_type = $3 AND kind = 'put'
-            ORDER BY server_seq DESC LIMIT 1`,
-          [incidentId, record.entityId, record.entityType],
+        // Retract: only the original author or chief/deputy may retract.
+        let originalAuthor: string | null = null;
+        if (record.kind === 'retract') {
+          const orig = await client.query(
+            `SELECT author_id, entity_type FROM records
+              WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
+              ORDER BY server_seq ASC LIMIT 1`,
+            [incidentId, record.entityId],
+          );
+          if (orig.rows.length === 0) {
+            return { status: 'rejected', reason: 'retract of unknown entity' };
+          }
+          if (orig.rows[0].entity_type !== record.entityType) {
+            return {
+              status: 'rejected',
+              reason: 'retract entityType does not match the original',
+            };
+          }
+          originalAuthor = orig.rows[0].author_id as string;
+          const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
+          if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
+            return {
+              status: 'rejected',
+              reason: 'forbidden: only the author or chief/deputy may retract',
+            };
+          }
+        }
+
+        // Permission depends on the entity's CURRENT server-side version
+        // (owner function; for tasks also the current assignee), never on the
+        // incoming record alone (B11 fix rounds 3–4). Looked up for every
+        // record, puts and retracts alike. Latest put by server_seq; earlier
+        // records of the same batch are already inserted, so they count.
+        let existingVersion: ExistingVersion | null = null;
+        {
+          const prev = await client.query(
+            `SELECT function_id, payload FROM records
+              WHERE incident_id = $1 AND entity_id = $2 AND entity_type = $3 AND kind = 'put'
+              ORDER BY server_seq DESC LIMIT 1`,
+            [incidentId, record.entityId, record.entityType],
+          );
+          if (prev.rows.length > 0) {
+            existingVersion = existingVersionOf({
+              functionId: (prev.rows[0].function_id as string | null) ?? null,
+              payload: prev.rows[0].payload,
+            });
+          }
+        }
+
+        // Permission check via can(). A closed incident is read-only except
+        // for evaluation records (M36).
+        // Same decision the client makes (shared canPushRecord).
+        if (!canPushRecord(actor, record, originalAuthor, { incidentStatus, existing: existingVersion })) {
+          return {
+            status: 'rejected',
+            reason: `forbidden: cannot write ${record.entityType}`,
+          };
+        }
+
+        // Payload validation via entity registry.
+        // A retract carries only { reason }, not the entity's own payload.
+        const validation =
+          record.kind === 'retract'
+            ? retractPayloadSchema.safeParse(record.payload).success
+              ? { success: true as const }
+              : { success: false as const }
+            : validateEntityPayload(record.entityType as EntityType, record.payload);
+        if (!validation.success) {
+          return {
+            status: 'rejected',
+            reason: `invalid payload for ${record.entityType}`,
+          };
+        }
+
+        // Insert.
+        const { rows } = await client.query(
+          `INSERT INTO records (
+              id, entity_id, entity_type, incident_id, parent_ids, function_id,
+              author_id, device_id, hlc, created_at_client, kind, schema_version, payload
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            RETURNING server_seq`,
+          [
+            record.id,
+            record.entityId,
+            record.entityType,
+            record.incidentId,
+            record.parentIds,
+            record.functionId,
+            record.authorId,
+            record.deviceId,
+            record.hlc,
+            record.createdAtClient,
+            record.kind,
+            record.schemaVersion,
+            JSON.stringify(record.payload),
+          ],
         );
-        if (prev.rows.length > 0) {
-          existingVersion = existingVersionOf({
-            functionId: (prev.rows[0].function_id as string | null) ?? null,
-            payload: prev.rows[0].payload,
-          });
-        }
+        return { status: 'accepted', serverSeq: Number(rows[0].server_seq) };
+        })();
+        await client.query(result.status === 'accepted' ? 'COMMIT' : 'ROLLBACK');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
       }
-
-      // Permission check via can(). A closed incident is read-only except
-      // for evaluation records (M36).
-      // Same decision the client makes (shared canPushRecord).
-      if (!canPushRecord(actor, record, originalAuthor, { incidentStatus, existing: existingVersion })) {
-        results.push({
-          status: 'rejected',
-          reason: `forbidden: cannot write ${record.entityType}`,
-        });
-        continue;
+      results.push(result);
+      if (result.status === 'accepted' && (!maxSeq || result.serverSeq > maxSeq)) {
+        maxSeq = result.serverSeq;
       }
-
-      // Payload validation via entity registry.
-      // A retract carries only { reason }, not the entity's own payload.
-      const validation =
-        record.kind === 'retract'
-          ? retractPayloadSchema.safeParse(record.payload).success
-            ? { success: true as const }
-            : { success: false as const }
-          : validateEntityPayload(record.entityType as EntityType, record.payload);
-      if (!validation.success) {
-        results.push({
-          status: 'rejected',
-          reason: `invalid payload for ${record.entityType}`,
-        });
-        continue;
-      }
-
-      // Insert.
-      const { rows } = await pool.query(
-        `INSERT INTO records (
-            id, entity_id, entity_type, incident_id, parent_ids, function_id,
-            author_id, device_id, hlc, created_at_client, kind, schema_version, payload
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-          RETURNING server_seq`,
-        [
-          record.id,
-          record.entityId,
-          record.entityType,
-          record.incidentId,
-          record.parentIds,
-          record.functionId,
-          record.authorId,
-          record.deviceId,
-          record.hlc,
-          record.createdAtClient,
-          record.kind,
-          record.schemaVersion,
-          JSON.stringify(record.payload),
-        ],
-      );
-      const serverSeq = Number(rows[0].server_seq);
-      if (!maxSeq || serverSeq > maxSeq) maxSeq = serverSeq;
-
-      results.push({ status: 'accepted', serverSeq });
     }
 
     // Notify SSE listeners of new records for this incident.
