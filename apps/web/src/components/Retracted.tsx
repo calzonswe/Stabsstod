@@ -84,14 +84,20 @@ export function RetractDialog({
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
     const trimmed = reason.trim();
     if (!trimmed || busy) return;
     setBusy(true);
+    setFailed(false);
     try {
       await onConfirm(trimmed);
       onClose();
+    } catch (err) {
+      // Stay open so the reason is not lost; the user can try again.
+      console.error('RetractDialog: retract failed', err);
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -106,10 +112,12 @@ export function RetractDialog({
             type="text"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            maxLength={2000}
             aria-label={t('retract.reason')}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
         </label>
+        {failed && <p className="text-sm text-red-700">{t('retract.failed')}</p>}
         <div className="flex justify-end gap-2">
           <button
             type="button"

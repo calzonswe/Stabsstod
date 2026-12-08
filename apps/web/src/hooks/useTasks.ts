@@ -232,6 +232,7 @@ export function useTasks(
         await refresh();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'failed to retract task');
+        throw err; // the retract dialog stays open and says so (D5 fix round 1)
       }
     },
     [store, incidentId, authorId, deviceId, refresh],

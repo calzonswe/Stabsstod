@@ -1011,5 +1011,6 @@
   "incidentStatus.reopen": "Reopen",
   "incidentStatus.cancel": "Cancel",
   "incidentStatus.failed": "Could not change the status. Try again.",
-  "editor.newerVersion": "A newer version arrived while you were editing. If you save, it becomes a conflict you can resolve (Conflict button)."
+  "editor.newerVersion": "A newer version arrived while you were editing. If you save, it becomes a conflict you can resolve (Conflict button).",
+  "retract.failed": "Could not retract. Try again."
 }
