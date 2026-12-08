@@ -81,17 +81,25 @@ async function getIncidentActor(
   };
 }
 
+// A cell starting with one of these is run as a formula by spreadsheet
+// programs (CSV injection); a leading ' makes it plain text. records.json
+// keeps the exact value (final review M2).
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/** One CSV cell: formula-neutralised, then quoted if needed. Apply once. */
 function csvEscape(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = String(value);
+  let s = String(value);
+  if (FORMULA_START.test(s)) s = `'${s}`;
   if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
 }
 
-function payloadField(payload: unknown, field: string): string {
-  return csvEscape((payload as Record<string, unknown> | undefined)?.[field]);
+/** The raw payload value; the CSV builder escapes every cell exactly once. */
+function payloadField(payload: unknown, field: string): unknown {
+  return (payload as Record<string, unknown> | undefined)?.[field];
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +149,7 @@ export function buildArchive(
     const csv = (
       header: string,
       entityType: string,
-      fields: Array<(r: ExportRecord) => string>,
+      fields: Array<(r: ExportRecord) => unknown>,
     ): string => {
       const rows = records.filter((r) => r.entityType === entityType);
       return (
@@ -159,10 +167,10 @@ export function buildArchive(
         'id,entityId,createdAtClient,authorId,category,eventTime,text',
         ENTITY_TYPE_LOG_ENTRY,
         [
-          (r) => csvEscape(r.id),
-          (r) => csvEscape(r.entityId),
-          (r) => csvEscape(r.createdAtClient),
-          (r) => csvEscape(r.authorId),
+          (r) => r.id,
+          (r) => r.entityId,
+          (r) => r.createdAtClient,
+          (r) => r.authorId,
           (r) => payloadField(r.payload, 'category'),
           (r) => payloadField(r.payload, 'eventTime'),
           (r) => payloadField(r.payload, 'text'),
@@ -176,10 +184,10 @@ export function buildArchive(
         'id,entityId,createdAtClient,authorId,text,decidedByUserId,decidedAt,mandate',
         ENTITY_TYPE_DECISION,
         [
-          (r) => csvEscape(r.id),
-          (r) => csvEscape(r.entityId),
-          (r) => csvEscape(r.createdAtClient),
-          (r) => csvEscape(r.authorId),
+          (r) => r.id,
+          (r) => r.entityId,
+          (r) => r.createdAtClient,
+          (r) => r.authorId,
           (r) => payloadField(r.payload, 'text'),
           (r) => payloadField(r.payload, 'decidedByUserId'),
           (r) => payloadField(r.payload, 'decidedAt'),
@@ -191,16 +199,17 @@ export function buildArchive(
 
     archive.append(
       csv(
-        'id,entityId,createdAtClient,authorId,title,description,assigneeUserId,due,priority,status,reportForm',
+        'id,entityId,createdAtClient,authorId,title,description,assigneeUserId,assigneeFunctionId,due,priority,status,reportForm',
         ENTITY_TYPE_TASK,
         [
-          (r) => csvEscape(r.id),
-          (r) => csvEscape(r.entityId),
-          (r) => csvEscape(r.createdAtClient),
-          (r) => csvEscape(r.authorId),
+          (r) => r.id,
+          (r) => r.entityId,
+          (r) => r.createdAtClient,
+          (r) => r.authorId,
           (r) => payloadField(r.payload, 'title'),
           (r) => payloadField(r.payload, 'description'),
           (r) => payloadField(r.payload, 'assigneeUserId'),
+          (r) => payloadField(r.payload, 'assigneeFunctionId'),
           (r) => payloadField(r.payload, 'due'),
           (r) => payloadField(r.payload, 'priority'),
           (r) => payloadField(r.payload, 'status'),
@@ -216,6 +225,32 @@ export function buildArchive(
 
     archive.finalize();
   });
+}
+
+/**
+ * The attachment files to put in the archive. Only a real sha256 name may
+ * become a path (B12): older rows were not schema-checked, so never trust
+ * them to stay inside the attachments folder. A file missing on disk is
+ * skipped with a warning in the log (final review M3); the record itself is
+ * still in records.json.
+ */
+export async function collectAttachmentFiles(
+  hashes: string[],
+  attachmentsDir: string,
+  warn: (message: string) => void,
+): Promise<AttachmentFile[]> {
+  const files: AttachmentFile[] = [];
+  for (const hash of hashes) {
+    if (!/^[0-9a-f]{64}$/.test(hash)) continue;
+    const filePath = join(attachmentsDir, hash);
+    try {
+      await fsPromises.stat(filePath);
+      files.push({ hash, path: filePath });
+    } catch {
+      warn(`[export] attachment file ${hash} is missing on disk; left out of the archive`);
+    }
+  }
+  return files;
 }
 
 // ---------------------------------------------------------------------------
@@ -289,25 +324,11 @@ export function registerExport(app: FastifyInstance, pool: Pool) {
       [incidentId, ENTITY_TYPE_ATTACHMENT],
     );
 
-    const attachmentsDir = defaultAttachmentsDir();
-    const attachments: AttachmentFile[] = [];
-    for (const row of attachmentRows) {
-      const hash: string = row.hash;
-      // Only a real sha256 name may become a path (B12): older rows were not
-      // schema-checked, so never trust them to stay inside ATTACHMENTS_DIR.
-      if (!/^[0-9a-f]{64}$/.test(hash)) continue;
-      const filePath = join(attachmentsDir, hash);
-      let exists = false;
-      try {
-        await fsPromises.stat(filePath);
-        exists = true;
-      } catch {
-        // File missing on disk — skip it (record still referenced).
-      }
-      if (exists) {
-        attachments.push({ hash, path: filePath });
-      }
-    }
+    const attachments = await collectAttachmentFiles(
+      attachmentRows.map((row) => row.hash as string),
+      defaultAttachmentsDir(),
+      (msg) => req.log.warn({ incidentId }, msg),
+    );
 
     const zip = await buildArchive(records, attachments);
     reply.header('Content-Type', 'application/zip');

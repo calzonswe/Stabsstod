@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { buildArchive, type ExportRecord, type AttachmentFile } from './export.js';
+import { buildArchive, collectAttachmentFiles, type ExportRecord, type AttachmentFile } from './export.js';
 import AdmZip from 'adm-zip';
 import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
@@ -180,6 +180,59 @@ describe('buildArchive (M35)', () => {
     expect(new Set(allIds).size).toBe(allIds.length);
   });
 
+  it('CSV cells are escaped once, formulas neutralised, tasks carry the assignee function (final review M2)', async () => {
+    const base = {
+      incidentId: 'incident-1',
+      parentIds: [],
+      functionId: null,
+      authorId: 'author-1',
+      deviceId: 'device-1',
+      hlc: '000000000000001-00001-device-1',
+      createdAtClient: '2026-11-14T12:00:00.000Z',
+      kind: 'put',
+      schemaVersion: 1,
+      serverSeq: 1,
+      receivedAt: '2026-11-14T12:00:00.000Z',
+    };
+    const records: ExportRecord[] = [
+      {
+        ...base,
+        id: 'rec-csv-1',
+        entityId: 'ent-csv-1',
+        entityType: 'log_entry',
+        payload: { text: 'Väg 12, "Norra" stängd\nomväg', category: 'info', eventTime: '2026-11-14T11:00:00.000Z' },
+      },
+      {
+        ...base,
+        id: 'rec-csv-2',
+        entityId: 'ent-csv-2',
+        entityType: 'log_entry',
+        payload: { text: '=HYPERLINK("http://x")', category: '+info', eventTime: '@now' },
+      },
+      {
+        ...base,
+        id: 'rec-csv-3',
+        entityId: 'ent-csv-3',
+        entityType: 'task',
+        payload: { title: '-5 grader', status: 'todo', assigneeFunctionId: 'fn-logistik' },
+      },
+    ];
+    const adm = new AdmZip(await buildArchive(records, []));
+    const log = adm.readAsText('log.csv').split('\n');
+    expect(log[1]).toBe(
+      'rec-csv-1,ent-csv-1,2026-11-14T12:00:00.000Z,author-1,info,2026-11-14T11:00:00.000Z,"Väg 12, ""Norra"" stängd',
+    );
+    expect(log[2]).toBe('omväg"');
+    expect(log[3]).toBe(
+      `rec-csv-2,ent-csv-2,2026-11-14T12:00:00.000Z,author-1,'+info,'@now,"'=HYPERLINK(""http://x"")"`,
+    );
+    const tasks = adm.readAsText('tasks.csv').split('\n');
+    expect(tasks[0]).toBe(
+      'id,entityId,createdAtClient,authorId,title,description,assigneeUserId,assigneeFunctionId,due,priority,status,reportForm',
+    );
+    expect(tasks[1]).toBe(`rec-csv-3,ent-csv-3,2026-11-14T12:00:00.000Z,author-1,'-5 grader,,,fn-logistik,,,todo,`);
+  });
+
   it('includes attachments referenced by the incident', async () => {
     const hash = 'a1b2c3d4e5f6071829304a5b6c7d8e9f0a1b2c3d4e5f6071829304a5b6c7d8e9';
     writeFileSync(join(ATTACHMENTS_DIR, hash), Buffer.from('attachment contents'));
@@ -219,6 +272,26 @@ describe('buildArchive (M35)', () => {
     const entry = adm.getEntry(`attachments/${hash}`);
     expect(entry).not.toBeNull();
     expect(entry?.getData().toString()).toBe('attachment contents');
+  });
+});
+
+describe('collectAttachmentFiles (final review M3)', () => {
+  const dir = join(__dirname, '..', '..', 'test-attachments-collect');
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('returns files that exist, warns about missing ones, ignores non-hash names', async () => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const present = 'a'.repeat(64);
+    const missing = 'b'.repeat(64);
+    writeFileSync(join(dir, present), 'x');
+    const warnings: string[] = [];
+    const files = await collectAttachmentFiles([present, missing, '../etc/passwd'], dir, (m) =>
+      warnings.push(m),
+    );
+    expect(files).toEqual([{ hash: present, path: join(dir, present) }]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(missing);
   });
 });
 
