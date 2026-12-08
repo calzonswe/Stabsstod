@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
 import { shutdownAllSync } from '../sync/activeSync.js';
+import { announceWipe, onAuthBroadcast } from '../sync/authBroadcast.js';
 
 export interface AuthUser {
   id: string;
@@ -84,6 +85,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void fetchMe();
   }, []);
 
+  // B13 fix round 1: another tab is wiping this user's local data. Stop all
+  // sync here and close the stores so this tab neither blocks the delete nor
+  // re-creates the database, then sign out (the router shows the login page).
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    return onAuthBroadcast((evt) => {
+      if (evt.type !== 'wipe' || evt.userId !== userId) return;
+      console.warn('Local data is being deleted in another tab: stopping sync and signing out.');
+      void shutdownAllSync()
+        .catch((err: unknown) => console.error('Could not stop sync for the wipe:', err))
+        .finally(() => {
+          setSessionExpired(false);
+          setUser(null);
+          persistUser(null);
+        });
+    });
+  }, [userId]);
+
   async function fetchMe() {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'include' });
@@ -132,7 +152,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (opts.wipeLocal && userId) {
       try {
-        // Stop every running sync engine first so none can re-create the DB.
+        // Tell other tabs first (they stop their sync and close the
+        // database), then stop every engine here so none can re-create it.
+        // delete() waits (bounded) while another tab still holds it open.
+        announceWipe(userId);
         await shutdownAllSync();
         await new LocalStore({ userId }).delete();
       } catch (err) {

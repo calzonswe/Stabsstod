@@ -295,3 +295,35 @@ database is deleted. Network errors simply wait for the next 30 s tick.
 incidents ("3 ej synkade"): inside the offline banner when offline, as a small grey label
 when online and something still waits (e.g. the server is down). It refreshes after every
 background run and every 5 s.
+
+## B13 fix round 1 — Recovery, problems visibility, no-access back-off, multi-tab wipe
+
+**Stranded changes are recovered automatically.** Changes the old engine had sent under the
+wrong incident were stored as "rejected: incidentId mismatch". On the first background run
+after login they are put back to "waiting" once, and are then sent under their own
+incident. This is safe because the server recognises a record it already has. A change that
+really is invalid for its own incident gets a real rejection reason.
+
+**Sync problems are visible from the header.** The header now also shows the number of
+rejected changes across all incidents ("2 synkproblem"). Before this, you only saw them by
+opening each incident. Inside an incident, the problems list shows only that incident's
+changes, which matches its count and its "Försök igen" button.
+
+**No access (403): try again after 10 minutes, not every 30 s.** If the server says the
+user has no access to an incident (for example they were removed from it), the background
+sync leaves that incident alone for 10 minutes and logs it once. The changes stay on the
+device and are not thrown away, because access may be given back. They still count as
+"not synced" in the header. Rejected: deleting them (the data could be lost for good), or
+marking them as rejected (if access came back, nothing would send them again).
+
+**The sync position never moves backwards.** The marker for "how far we have fetched" only
+ever moves forward. Two runs that overlap therefore cannot make the device download the
+same records again.
+
+**Logout with "delete local data" also stops other tabs.** The tab doing the logout first
+announces the wipe, over BroadcastChannel `stabsstod-auth` and, as a fallback, a
+localStorage event. Every other tab of the same user then stops all sync, closes its
+handle to the local database, and returns to the login page. The deleting tab waits up to
+5 s if another tab still holds the database open. After that it reports "could not delete
+local data" instead of hanging. Rejected: relying only on the server answering 401 in the
+other tabs (until then they keep writing to a database that is being deleted).

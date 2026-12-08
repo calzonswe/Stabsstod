@@ -1,6 +1,7 @@
 // B13: runs BackgroundSync (backgroundSync.ts) for the logged-in user from
 // the app Layout, and returns the number of changes on this device that are
-// not yet on the server, across all incidents (shown in the header).
+// not yet on the server and the number the server rejected ("sync
+// problems"), across all incidents (shown in the header).
 //
 // Its LocalStore is its own Dexie handle to the user's database (several
 // handles to one database in a page are fine). Logout with wipe stops it via
@@ -13,28 +14,40 @@ import { BackgroundSync } from './backgroundSync.js';
 /** How often the pending count in the header is refreshed. */
 export const PENDING_COUNT_REFRESH_MS = 5_000;
 
+export interface SyncTotals {
+  pendingTotal: number;
+  problemTotal: number;
+}
+
+const ZERO: SyncTotals = { pendingTotal: 0, problemTotal: 0 };
+
 export function useBackgroundSync(
   userId: string | null,
   sessionExpired: boolean,
   onUnauthorized?: () => void,
-): number {
-  const [pendingTotal, setPendingTotal] = useState(0);
+): SyncTotals {
+  const [totals, setTotals] = useState<SyncTotals>(ZERO);
   const [bg, setBg] = useState<BackgroundSync | null>(null);
   const unauthorizedRef = useRef(onUnauthorized);
   unauthorizedRef.current = onUnauthorized;
 
   useEffect(() => {
     if (!userId) {
-      setPendingTotal(0);
+      setTotals(ZERO);
       return;
     }
     const store = new LocalStore({ userId });
     let alive = true;
     // Declared as a function so BackgroundSync can call it after each pass.
     function refresh() {
-      instance.pendingCount().then(
-        (n) => {
-          if (alive) setPendingTotal(n);
+      Promise.all([instance.pendingCount(), instance.problemCount()]).then(
+        ([pendingTotal, problemTotal]) => {
+          if (!alive) return;
+          setTotals((prev) =>
+            prev.pendingTotal === pendingTotal && prev.problemTotal === problemTotal
+              ? prev
+              : { pendingTotal, problemTotal },
+          );
         },
         // The store is shut down (logout wipe) or unavailable: keep the last value.
         () => undefined,
@@ -71,5 +84,5 @@ export function useBackgroundSync(
     else bg.resumeAfterLogin();
   }, [bg, sessionExpired]);
 
-  return pendingTotal;
+  return totals;
 }

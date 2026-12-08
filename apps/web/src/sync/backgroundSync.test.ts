@@ -224,4 +224,60 @@ describe('BackgroundSync (B13)', () => {
     bg = new BackgroundSync(store, 'u-bg');
     expect(await bg.pendingCount()).toBe(2);
   });
+
+  it('requeues entries wrongly rejected as "incidentId mismatch" and pushes them under their own incident', async () => {
+    await store.addLocalRecord(makeRecord('rec-B', 'inc-B'));
+    await store.markOutboxRejected('rec-B', 'record rec-B: incidentId mismatch');
+    bg = new BackgroundSync(store, 'u-bg');
+    bg.start();
+    await bg.settle();
+    expect(pushes().map((c) => [c.body.incidentId, c.body.records[0].id])).toEqual([
+      ['inc-B', 'rec-B'],
+    ]);
+    expect(await store.getOutbox()).toEqual([]);
+  });
+
+  it('skips an incident for 10 minutes after a 403, then tries again', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'],
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    respond = (call) => {
+      if (call.url.includes('/api/sync/push') && call.body.incidentId === 'inc-gone') {
+        return { ok: false, status: 403, json: async () => ({}) } as unknown as Response;
+      }
+      return defaultRespond(call);
+    };
+    await store.addLocalRecord(makeRecord('rec-gone', 'inc-gone'));
+    bg = new BackgroundSync(store, 'u-bg');
+    bg.start();
+    await bg.settle();
+    const gonePushes = () => pushes().filter((c) => c.body.incidentId === 'inc-gone').length;
+    expect(gonePushes()).toBe(1);
+    const skipWarnings = () =>
+      warn.mock.calls.filter((c) => String(c[0]).includes('inc-gone')).length;
+    expect(skipWarnings()).toBe(1);
+
+    // Ticks inside the 10 minutes: skipped, and no new log line per tick.
+    await vi.advanceTimersByTimeAsync(BackgroundSync.FORBIDDEN_SKIP_MS - 60_000);
+    await bg.settle();
+    expect(gonePushes()).toBe(1);
+    expect(skipWarnings()).toBe(1);
+
+    // After 10 minutes it is tried again; the record is still pending.
+    await vi.advanceTimersByTimeAsync(60_000 + BackgroundSync.INTERVAL_MS);
+    await bg.settle();
+    expect(gonePushes()).toBe(2);
+    expect((await store.getPendingOutbox()).map((e) => e.id)).toEqual(['rec-gone']);
+  });
+
+  it('counts rejected entries across all incidents', async () => {
+    await store.addLocalRecord(makeRecord('r1', 'inc-A'));
+    await store.addLocalRecord(makeRecord('r2', 'inc-B'));
+    await store.markOutboxRejected('r1', 'bad');
+    bg = new BackgroundSync(store, 'u-bg');
+    expect(await bg.problemCount()).toBe(1);
+    expect(await bg.pendingCount()).toBe(1);
+  });
 });

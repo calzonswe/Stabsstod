@@ -46,6 +46,17 @@ export interface SyncEngineOptions {
   onUnauthorized?: () => void;
 }
 
+/** A non-OK HTTP answer from push/pull (other than 401). */
+class HttpStatusError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'HttpStatusError';
+  }
+}
+
 class UnauthorizedError extends Error {
   constructor() {
     super('Unauthorized (HTTP 401)');
@@ -86,6 +97,14 @@ export class SyncEngine {
     this.store = store;
     this.incidentId = incidentId;
     this.baseUrl = baseUrl;
+  }
+
+  // HTTP status of the last failed sync (null after a success or a network
+  // error). BackgroundSync uses it to back off from 403 (no access).
+  private lastFailureStatus: number | null = null;
+
+  getLastFailureStatus(): number | null {
+    return this.lastFailureStatus;
   }
 
   getIncidentId(): string {
@@ -322,6 +341,7 @@ export class SyncEngine {
 
         await this.push();
         await this.pull();
+        this.lastFailureStatus = null;
         this.backoffMs = INITIAL_BACKOFF_MS;
         this.retryBackoffMs = INITIAL_BACKOFF_MS;
         this.clearRetry();
@@ -344,6 +364,7 @@ export class SyncEngine {
           return;
         }
         console.error('Sync error:', err);
+        this.lastFailureStatus = err instanceof HttpStatusError ? err.status : null;
         const isNetworkError = err instanceof TypeError;
         const pending = await this.pendingForIncident();
         this.setStatus({
@@ -386,7 +407,7 @@ export class SyncEngine {
       });
       if (res.status === 401) throw new UnauthorizedError();
       if (!res.ok) {
-        throw new Error(`Push failed: HTTP ${res.status}`);
+        throw new HttpStatusError(`Push failed: HTTP ${res.status}`, res.status);
       }
 
       const body: { results: PushResult[] } = await res.json();
@@ -432,7 +453,7 @@ export class SyncEngine {
       const res = await globalThis.fetch(url.toString(), { credentials: 'include' });
       if (res.status === 401) throw new UnauthorizedError();
       if (!res.ok) {
-        throw new Error(`Pull failed: HTTP ${res.status}`);
+        throw new HttpStatusError(`Pull failed: HTTP ${res.status}`, res.status);
       }
 
       const body: PullResponse = await res.json();

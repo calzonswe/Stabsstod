@@ -109,4 +109,33 @@ describe('SyncStatusBadge (B3)', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('lists only this incident\'s rejected records (B13 fix round 1)', async () => {
+    const mk = (entityId: string, incidentId: string) =>
+      newRecord({
+        entityId,
+        entityType: EntityType.mission,
+        incidentId,
+        parentIds: [],
+        functionId: null,
+        authorId: 'u1',
+        deviceId: 'd1',
+        schemaVersion: 1,
+        payload: { text: 'x' },
+        createdAtClient: new Date().toISOString(),
+        kind: 'put',
+        state: hlcInitialState(),
+      }).record;
+    const own = mk('e-own', 'inc-1');
+    const other = mk('e-other', 'inc-other');
+    await store.addLocalRecord(own);
+    await store.addLocalRecord(other);
+    await store.markOutboxRejected(own.id, 'own reason');
+    await store.markOutboxRejected(other.id, 'other reason');
+
+    renderBadge({ state: 'problems', pendingCount: 0, problemCount: 1 });
+    fireEvent.click(screen.getByRole('button', { name: '1 synkproblem' }));
+    await waitFor(() => expect(screen.getByText('own reason')).toBeTruthy());
+    expect(screen.queryByText('other reason')).toBeNull();
+  });
 });

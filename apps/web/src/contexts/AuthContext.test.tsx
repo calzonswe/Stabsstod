@@ -7,6 +7,8 @@ import { LocalStore } from '../localStore.js';
 import '../testMockDexie.js';
 import { SyncEngine } from '../syncEngine.js';
 import { IncidentSyncProvider } from '../sync/IncidentSyncProvider.js';
+import { MockBroadcastChannel } from '../sync/testBroadcastChannel.js';
+import { registerBackgroundSync } from '../sync/activeSync.js';
 
 const STORAGE_KEY = 'stabsstod-auth-user';
 const USER = { id: 'u1', username: 'admin', role: 'admin' as const, mustChangePassword: false };
@@ -204,6 +206,58 @@ describe('AuthProvider (offline-first session)', () => {
     await screen.getByText('logout-wipe').click();
     await waitFor(() => expect(screen.getByTestId('logout-error')).toHaveTextContent('true'));
     expect(screen.getByTestId('user')).toHaveTextContent('none');
+    vi.restoreAllMocks();
+  });
+
+  it('logout with wipe tells other tabs before deleting (B13 fix round 1)', async () => {
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel);
+    const order: string[] = [];
+    const del = vi
+      .spyOn(LocalStore.prototype, 'delete')
+      .mockImplementation(async () => void order.push('delete'));
+    const otherTab = new MockBroadcastChannel('stabsstod-auth');
+    otherTab.onmessage = () => void order.push('other-tab-told');
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(USER));
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('failed to fetch')));
+    renderProbe();
+    await waitForAuthSettled();
+    await screen.getByText('logout-wipe').click();
+    await waitFor(() => expect(del).toHaveBeenCalled());
+    expect(MockBroadcastChannel.posted).toContainEqual({
+      name: 'stabsstod-auth',
+      data: expect.objectContaining({ type: 'wipe', userId: USER.id }),
+    });
+    await waitFor(() => expect(order).toContain('other-tab-told'));
+    MockBroadcastChannel.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('a wipe announced by another tab stops sync here and signs out (B13 fix round 1)', async () => {
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel);
+    const del = vi.spyOn(LocalStore.prototype, 'delete').mockResolvedValue(undefined);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(USER));
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('failed to fetch')));
+    renderProbe();
+    await waitForAuthSettled();
+    expect(screen.getByTestId('user')).toHaveTextContent('admin');
+    const fakeStore = new LocalStore({ userId: USER.id });
+    const shutdown = vi.spyOn(fakeStore, 'shutdown');
+    const bg = { stop: vi.fn(), settle: vi.fn(async () => {}) };
+    const unregister = registerBackgroundSync(bg, fakeStore);
+
+    // A wipe for another user is ignored.
+    new MockBroadcastChannel('stabsstod-auth').postMessage({ type: 'wipe', userId: 'someone-else' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(bg.stop).not.toHaveBeenCalled();
+
+    new MockBroadcastChannel('stabsstod-auth').postMessage({ type: 'wipe', userId: USER.id });
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('none'));
+    expect(bg.stop).toHaveBeenCalled();
+    expect(shutdown).toHaveBeenCalled();
+    // This tab does not delete: the announcing tab does.
+    expect(del).not.toHaveBeenCalled();
+    unregister();
+    MockBroadcastChannel.reset();
     vi.restoreAllMocks();
   });
 });

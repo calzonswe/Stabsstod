@@ -37,10 +37,15 @@ export interface BackgroundSyncOptions {
 
 export class BackgroundSync {
   static INTERVAL_MS = 30_000;
+  /** After a 403 (no access to the incident) the incident is skipped this long. */
+  static FORBIDDEN_SKIP_MS = 10 * 60_000;
 
   private running = false;
   private paused = false;
   private passPromise: Promise<void> | null = null;
+  private requeued = false;
+  // incidentId -> time (ms) until which it is skipped after a 403.
+  private readonly forbiddenUntil = new Map<string, number>();
   private currentEngine: SyncEngine | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly onOnline = () => {
@@ -98,6 +103,11 @@ export class BackgroundSync {
     return (await this.store.getPendingOutbox()).length;
   }
 
+  /** Rejected outbox entries (sync problems) across all incidents. */
+  async problemCount(): Promise<number> {
+    return (await this.store.getOutbox()).filter((e) => e.status === 'rejected').length;
+  }
+
   /** One pass over every incident with queued work. Concurrent calls share the pass. */
   runPass(): Promise<void> {
     if (!this.running || this.paused || !navigator.onLine) return Promise.resolve();
@@ -126,9 +136,21 @@ export class BackgroundSync {
   }
 
   private async pass(): Promise<void> {
+    if (!this.requeued) {
+      // One-time recovery (B13 fix round 1) of entries the pre-B13 engine
+      // pushed under the wrong incident; see LocalStore.requeueMismatchRejected.
+      const n = await this.store.requeueMismatchRejected();
+      if (n > 0) console.warn(`Background sync: requeued ${n} change(s) wrongly rejected as "incidentId mismatch"`);
+      this.requeued = true;
+    }
     const ids = await this.incidentsWithWork();
     for (const incidentId of ids) {
       if (!this.running || this.paused || !navigator.onLine) return;
+      const skipUntil = this.forbiddenUntil.get(incidentId);
+      if (skipUntil !== undefined) {
+        if (Date.now() < skipUntil) continue;
+        this.forbiddenUntil.delete(incidentId);
+      }
       // Checked right before the run, in the same tick as trackBackgroundPass,
       // so a provider that registered meanwhile is never overlapped.
       if (activeIncidentIds().has(incidentId)) continue;
@@ -144,6 +166,14 @@ export class BackgroundSync {
       trackBackgroundPass(incidentId, run);
       try {
         await run;
+        if (engine.getLastFailureStatus() === 403) {
+          // No access (any more): the changes stay on this device, but do
+          // not ask again every 30 s. Logged once per skip period.
+          this.forbiddenUntil.set(incidentId, Date.now() + BackgroundSync.FORBIDDEN_SKIP_MS);
+          console.warn(
+            `Background sync: no access to incident ${incidentId} (403); its changes stay on this device, next try in 10 minutes`,
+          );
+        }
       } catch (err) {
         console.error(`Background sync for incident ${incidentId} failed:`, err);
       } finally {

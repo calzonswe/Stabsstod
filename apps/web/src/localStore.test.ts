@@ -5,7 +5,8 @@
 
 import './testMockDexie.js';
 
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 // Set the test override before importing LocalStore
 import { LocalStore } from './localStore.js';
@@ -360,5 +361,67 @@ describe('LocalStore — shutdown during first open (B11 fix round 2)', () => {
     const pending = store.getOutbox(); // starts opening (awaits the Dexie loader)
     await store.shutdown(); // logout happens meanwhile
     await expect(pending).rejects.toThrow(/shut down/);
+  });
+});
+
+describe('LocalStore — B13 fix round 1', () => {
+  let store: LocalStore;
+  beforeEach(() => {
+    store = new LocalStore({ userId: 'user-b13fix' });
+  });
+  afterEach(async () => {
+    await store.close();
+  });
+
+  it('setCursor never moves the cursor backwards', async () => {
+    await store.setCursor('inc-1', 10);
+    await store.setCursor('inc-1', 7);
+    expect(await store.getCursor('inc-1')).toBe(10);
+    await store.setCursor('inc-1', 12);
+    expect(await store.getCursor('inc-1')).toBe(12);
+  });
+
+  it('requeues entries rejected with "incidentId mismatch" (only those), idempotently', async () => {
+    await store.addLocalRecord(makeRecord({ id: 'mis-1', incidentId: 'inc-B' }));
+    await store.addLocalRecord(makeRecord({ id: 'real-1', entityId: 'e-2' }));
+    await store.markOutboxRejected('mis-1', 'record mis-1: incidentId mismatch');
+    await store.markOutboxRejected('real-1', 'not allowed');
+    expect(await store.requeueMismatchRejected()).toBe(1);
+    expect(await store.requeueMismatchRejected()).toBe(0);
+    const byId = Object.fromEntries((await store.getOutbox()).map((e) => [e.id, e]));
+    expect(byId['mis-1'].status).toBe('pending');
+    expect(byId['mis-1'].reason).toBeUndefined();
+    expect(byId['real-1'].status).toBe('rejected');
+  });
+});
+
+describe('LocalStore.delete while another tab blocks it (B13 fix round 1)', () => {
+  it('gives up with an error after the wait instead of hanging forever', async () => {
+    const original = (globalThis as any).__TEST_DEXIE__;
+    let blockedSeen = 0;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    (globalThis as any).__TEST_DEXIE__ = class extends original {
+      handlers: Array<() => void> = [];
+      on(event: string, fn: () => void) {
+        if (event === 'blocked') this.handlers.push(fn);
+      }
+      delete() {
+        for (const h of this.handlers) h();
+        blockedSeen = this.handlers.length;
+        return new Promise<void>(() => {}); // never resolves: another tab holds it open
+      }
+    };
+    const prev = LocalStore.DELETE_BLOCKED_TIMEOUT_MS;
+    LocalStore.DELETE_BLOCKED_TIMEOUT_MS = 30;
+    try {
+      const s = new LocalStore({ userId: 'user-blocked' });
+      await expect(s.delete()).rejects.toThrow(/blocked/i);
+      expect(blockedSeen).toBe(1);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      LocalStore.DELETE_BLOCKED_TIMEOUT_MS = prev;
+      (globalThis as any).__TEST_DEXIE__ = original;
+    }
   });
 });

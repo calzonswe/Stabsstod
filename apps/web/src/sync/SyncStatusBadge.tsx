@@ -16,7 +16,7 @@ const DOT: Record<SyncState, string> = {
 
 export function SyncStatusBadge() {
   const { t } = useTranslation();
-  const { store, status, retryRejected } = useIncidentSync();
+  const { incidentId, store, status, retryRejected } = useIncidentSync();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const titleId = useId();
@@ -46,13 +46,18 @@ export function SyncStatusBadge() {
     store
       .getOutbox()
       .then((all) => {
-        if (!cancelled) setRejected(all.filter((e) => e.status === 'rejected'));
+        // Only this incident's entries: the outbox is shared by all incidents,
+        // and the count and "Försök igen" cover this incident only (B13).
+        if (!cancelled)
+          setRejected(
+            all.filter((e) => e.status === 'rejected' && e.record.incidentId === incidentId),
+          );
       })
       .catch((err: unknown) => console.error('Could not read sync problems:', err));
     return () => {
       cancelled = true;
     };
-  }, [store, status]);
+  }, [store, status, incidentId]);
 
   const showProblems = status.state === 'problems' || status.problemCount > 0;
   let label: string;

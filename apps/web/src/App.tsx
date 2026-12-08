@@ -26,7 +26,11 @@ function Layout() {
   const { t, i18n } = useTranslation();
   const { user, logout, sessionExpired, markSessionExpired } = useAuth();
   // B13: push changes of incidents whose screens are not open.
-  const pendingTotal = useBackgroundSync(user?.id ?? null, sessionExpired, markSessionExpired);
+  const { pendingTotal, problemTotal } = useBackgroundSync(
+    user?.id ?? null,
+    sessionExpired,
+    markSessionExpired,
+  );
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const switchLang = () => i18n.changeLanguage(i18n.language === 'sv' ? 'en' : 'sv');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' && navigator.onLine);
@@ -109,7 +113,11 @@ function Layout() {
             {user ? (
               <>
                 <span className="hidden md:block text-sm text-slate-600">{user.username}</span>
-                <GlobalSyncIndicator isOnline={isOnline} pendingTotal={pendingTotal} />
+                <GlobalSyncIndicator
+                  isOnline={isOnline}
+                  pendingTotal={pendingTotal}
+                  problemTotal={problemTotal}
+                />
                 <button
                   onClick={() => setConfirmingLogout(true)}
                   className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 transition-colors"

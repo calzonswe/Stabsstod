@@ -76,6 +76,8 @@ interface StabsStodDB {
   readNotifications: Table<ReadNotificationRow, string>;
   close(): Promise<void>;
   delete(): Promise<void>;
+  /** Called when a delete/upgrade waits for another tab's open handle. */
+  onBlocked(fn: () => void): void;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -191,6 +193,9 @@ export class LocalStore {
         readNotifications: dexie.readNotifications,
         close: () => dexie.close(),
         delete: () => dexie.delete(),
+        onBlocked: (fn: () => void) => {
+          if (typeof dexie.on === 'function') dexie.on('blocked', fn);
+        },
       } as unknown as StabsStodDB;
     }
     return this.db;
@@ -290,6 +295,25 @@ export class LocalStore {
     await db.outbox.update(recordId, { status: 'rejected', reason });
   }
 
+  /**
+   * B13 fix round 1 — one-time recovery. Before B13 an engine pushed every
+   * incident's pending entries under its own incident id, and the server
+   * rejected the others with "... incidentId mismatch". Those entries are
+   * valid for their own incident: put them back to pending so they are pushed
+   * correctly now. Idempotent; returns how many were requeued.
+   */
+  async requeueMismatchRejected(): Promise<number> {
+    const db = await this.ensureDb();
+    const all: OutboxEntry[] = await db.outbox.toArray();
+    const stranded = all.filter(
+      (e) => e.status === 'rejected' && (e.reason ?? '').endsWith('incidentId mismatch'),
+    );
+    for (const e of stranded) {
+      await db.outbox.put({ ...e, status: 'pending', reason: undefined });
+    }
+    return stranded.length;
+  }
+
   async getPendingOutbox(): Promise<OutboxEntry[]> {
     const db = await this.ensureDb();
     return db.outbox.where('status').equals('pending').toArray();
@@ -305,8 +329,15 @@ export class LocalStore {
     return row?.serverSeq;
   }
 
+  /**
+   * Store the pull cursor. Never moves it backwards (B13 fix round 1): when two
+   * engines overlap (provider + background run, two tabs), the one finishing
+   * last must not undo the other's progress.
+   */
   async setCursor(incidentId: string, serverSeq: number): Promise<void> {
     const db = await this.ensureDb();
+    const row = await db.meta.where('incidentId').equals(incidentId).first();
+    if (row && row.serverSeq >= serverSeq) return;
     await db.meta.put({ incidentId, serverSeq });
   }
 
@@ -401,12 +432,38 @@ export class LocalStore {
     await this.close();
   }
 
+  /** How long delete() waits for other tabs to close the database. */
+  static DELETE_BLOCKED_TIMEOUT_MS = 5000;
+
   async delete(): Promise<void> {
     // Deliberately bypasses the shut-down guard: delete by name, no reuse.
     this.shut = false;
     try {
       const db = await this.ensureDb();
-      await db.delete();
+      // Another tab with an open handle blocks the delete until it closes
+      // (B13 fix round 1: other tabs are told to shut down via
+      // authBroadcast). Wait a bounded time, then fail loudly so the user
+      // sees that the local data was not deleted.
+      db.onBlocked(() => console.warn('Deleting local data: waiting for other tabs to close it'));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          db.delete(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    'Deleting local data is blocked: another tab still has it open',
+                  ),
+                ),
+              LocalStore.DELETE_BLOCKED_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     } finally {
       this.db = null;
       this.shut = true;

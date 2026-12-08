@@ -2,7 +2,7 @@
 // the header indicator with the total pending count.
 import '../testMockDexie.js';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import type { RecordEnvelope } from '@stabsstod/shared';
 import i18n from '../i18n.ts';
@@ -87,7 +87,7 @@ describe('useBackgroundSync (B13)', () => {
       ).toBe(true),
     );
     await waitFor(async () => expect(await seed.getPendingOutbox()).toEqual([]));
-    await waitFor(() => expect(result.current).toBe(0));
+    await waitFor(() => expect(result.current).toEqual({ pendingTotal: 0, problemTotal: 0 }));
     await seed.close();
   });
 
@@ -96,14 +96,16 @@ describe('useBackgroundSync (B13)', () => {
     const seed = new LocalStore({ userId: 'u-hook-2' });
     await seed.addLocalRecord(makeRecord('r1', 'inc-1'));
     await seed.addLocalRecord(makeRecord('r2', 'inc-2'));
+    await seed.addLocalRecord(makeRecord('r3', 'inc-3'));
+    await seed.markOutboxRejected('r3', 'bad');
     const { result } = renderHook(() => useBackgroundSync('u-hook-2', false));
-    await waitFor(() => expect(result.current).toBe(2));
+    await waitFor(() => expect(result.current).toEqual({ pendingTotal: 2, problemTotal: 1 }));
     await seed.close();
   });
 
   it('does nothing without a user', () => {
     const { result } = renderHook(() => useBackgroundSync(null, false));
-    expect(result.current).toBe(0);
+    expect(result.current).toEqual({ pendingTotal: 0, problemTotal: 0 });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
@@ -113,10 +115,14 @@ describe('GlobalSyncIndicator (B13)', () => {
     await i18n.changeLanguage('sv');
   });
 
-  function renderIt(isOnline: boolean, pendingTotal: number) {
+  function renderIt(isOnline: boolean, pendingTotal: number, problemTotal = 0) {
     return render(
       <I18nextProvider i18n={i18n}>
-        <GlobalSyncIndicator isOnline={isOnline} pendingTotal={pendingTotal} />
+        <GlobalSyncIndicator
+          isOnline={isOnline}
+          pendingTotal={pendingTotal}
+          problemTotal={problemTotal}
+        />
       </I18nextProvider>,
     );
   }
@@ -140,5 +146,14 @@ describe('GlobalSyncIndicator (B13)', () => {
     renderIt(false, 0);
     expect(screen.getByText('Offline')).toBeInTheDocument();
     expect(screen.queryByText(/ej synkade/)).toBeNull();
+  });
+
+  it('shows sync problems across incidents, online and offline (B13 fix round 1)', () => {
+    renderIt(true, 0, 2);
+    expect(screen.getByText('2 synkproblem')).toBeInTheDocument();
+    cleanup();
+    renderIt(false, 1, 3);
+    expect(screen.getByText('1 ej synkade')).toBeInTheDocument();
+    expect(screen.getByText('3 synkproblem')).toBeInTheDocument();
   });
 });
