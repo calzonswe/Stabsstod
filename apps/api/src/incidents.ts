@@ -111,6 +111,10 @@ const incidentCreateSchema = z.object({
     .optional(),
 });
 
+const incidentStatusSchema = z.object({
+  status: z.enum(['active', 'winding_down', 'closed']),
+});
+
 const incidentMemberSchema = z.object({
   userId: z.string(),
   role: z.enum([
@@ -341,6 +345,39 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
   // ---------------------------------------------------------------------------
   // Edit function name (chief / deputy / system admin)
   // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // Incident status: active → winding_down → closed (plan.md M36; D5).
+  // chief/deputy (or system admin). A closed incident is read-only: only a
+  // system admin may reopen it (to winding_down), as a safety valve.
+  // ---------------------------------------------------------------------------
+
+  app.patch('/api/incidents/:id/status', async (req, reply) => {
+    const auth = await requireAuth(req.cookies ?? {}, pool);
+    if ('status' in auth) {
+      return reply.status(auth.status).send(auth.body);
+    }
+    const { id } = req.params as { id: string };
+    const parsed = incidentStatusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'invalid input', details: parsed.error });
+    }
+    if (!(await requireChiefOrDeputy(pool, id, auth.id))) {
+      return reply.status(403).send({ error: 'forbidden: chief or deputy required' });
+    }
+    const { rows } = await pool.query('SELECT status FROM incidents WHERE id = $1', [id]);
+    if (rows.length === 0) {
+      return reply.status(404).send({ error: 'incident not found' });
+    }
+    const from = rows[0].status as string;
+    const to = parsed.data.status;
+    if (from === 'closed' && to !== 'closed' && !(await isSystemAdmin(pool, auth.id))) {
+      return reply.status(409).send({ error: 'incident is closed; only an administrator can reopen it' });
+    }
+    await pool.query('UPDATE incidents SET status = $1 WHERE id = $2', [to, id]);
+    req.log.info({ incidentId: id, from, to, by: auth.id }, 'incident status changed');
+    return reply.send({ ok: true, status: to });
+  });
 
   app.patch('/api/incidents/:id/functions/:functionId', async (req, reply) => {
     const auth = await requireAuth(req.cookies ?? {}, pool);

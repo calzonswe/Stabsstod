@@ -1002,5 +1002,13 @@
   "retract.cancel": "Avbryt",
   "mission.retract": "Återkalla uppdrag",
   "direction.retract": "Återkalla inriktning",
-  "direction.retractedNotice": "Inriktningen är återkallad."
+  "direction.retractedNotice": "Inriktningen är återkallad.",
+  "incidentStatus.title": "Insatsens status",
+  "incidentStatus.current": "Nuvarande status: {{status}}",
+  "incidentStatus.startWindDown": "Påbörja avveckling",
+  "incidentStatus.close": "Stäng insatsen",
+  "incidentStatus.closeConfirm": "När insatsen är stängd går den bara att läsa – bara utvärderingen kan fortfarande skrivas. Endast en administratör kan öppna den igen.",
+  "incidentStatus.reopen": "Öppna igen",
+  "incidentStatus.cancel": "Avbryt",
+  "incidentStatus.failed": "Kunde inte ändra status. Försök igen."
 }

@@ -1002,5 +1002,13 @@
   "retract.cancel": "Cancel",
   "mission.retract": "Retract mission",
   "direction.retract": "Retract direction",
-  "direction.retractedNotice": "The direction has been retracted."
+  "direction.retractedNotice": "The direction has been retracted.",
+  "incidentStatus.title": "Incident status",
+  "incidentStatus.current": "Current status: {{status}}",
+  "incidentStatus.startWindDown": "Start wind-down",
+  "incidentStatus.close": "Close the incident",
+  "incidentStatus.closeConfirm": "A closed incident is read-only – only the evaluation can still be written. Only an administrator can reopen it.",
+  "incidentStatus.reopen": "Reopen",
+  "incidentStatus.cancel": "Cancel",
+  "incidentStatus.failed": "Could not change the status. Try again."
 }

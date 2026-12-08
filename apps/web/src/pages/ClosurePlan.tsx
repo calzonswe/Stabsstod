@@ -19,6 +19,7 @@ import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { EntityActions } from '../components/EntityActions.js';
+import { IncidentStatusControl } from '../components/IncidentStatusControl.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canCreate } from '../writeContext.js';
 
@@ -572,13 +573,25 @@ export default function ClosurePlanPage() {
       }
     : null;
 
+  const isAdmin = user?.role === 'admin';
+  const canChangeStatus =
+    isAdmin || incident.role === 'chief_of_staff' || incident.role === 'deputy_chief';
   return (
-    <ClosurePlan
-      store={localStore}
-      incidentId={id}
-      authorId={user?.id ?? ''}
-      actor={actor}
-      incidentStatus={incident.status}
-    />
+    <div className="space-y-4">
+      <IncidentStatusControl
+        incidentId={id}
+        status={incident.status}
+        canChange={canChangeStatus}
+        isAdmin={isAdmin}
+        onChanged={() => void loadIncident()}
+      />
+      <ClosurePlan
+        store={localStore}
+        incidentId={id}
+        authorId={user?.id ?? ''}
+        actor={actor}
+        incidentStatus={incident.status}
+      />
+    </div>
   );
 }

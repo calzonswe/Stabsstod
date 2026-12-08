@@ -295,6 +295,53 @@ describe('incidents, members, functions', () => {
     });
   });
 
+  describe('PATCH /api/incidents/:id/status (wind-down, D5)', () => {
+    const patch = (incidentId: string, token: string, status: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/api/incidents/${incidentId}/status`,
+        headers: { cookie: `session=${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+    const statusOf = async (incidentId: string) => {
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+      const { rows } = await pool.query('SELECT status FROM incidents WHERE id = $1', [incidentId]);
+      await pool.end();
+      return rows[0].status as string;
+    };
+
+    it('chief moves active → winding_down → closed; closed is final for the chief', async () => {
+      // user-m7-regular-1 is chief_of_staff of this incident.
+      const inc = await createIncident(app, adminToken, 'small', true);
+      expect((await patch(inc.id, userToken, 'winding_down')).statusCode).toBe(200);
+      expect(await statusOf(inc.id)).toBe('winding_down');
+      expect((await patch(inc.id, userToken, 'closed')).statusCode).toBe(200);
+      expect(await statusOf(inc.id)).toBe('closed');
+      expect((await patch(inc.id, userToken, 'active')).statusCode).toBe(409);
+      expect(await statusOf(inc.id)).toBe('closed');
+    });
+
+    it('admin may reopen a closed incident (to winding_down)', async () => {
+      const inc = await createIncident(app, adminToken, 'small', false);
+      expect((await patch(inc.id, adminToken, 'closed')).statusCode).toBe(200);
+      expect((await patch(inc.id, adminToken, 'winding_down')).statusCode).toBe(200);
+      expect(await statusOf(inc.id)).toBe('winding_down');
+    });
+
+    it('non-chief members get 403; an unknown status is 400', async () => {
+      const inc = await createIncident(app, adminToken, 'small', false);
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+      await pool.query(
+        `INSERT INTO incident_members (id, incident_id, user_id, role) VALUES ($1, $2, $3, 'decision_maker')`,
+        [randomUUID(), inc.id, 'user-m7-regular-1'],
+      );
+      await pool.end();
+      expect((await patch(inc.id, userToken, 'closed')).statusCode).toBe(403);
+      expect((await patch(inc.id, adminToken, 'archived')).statusCode).toBe(400);
+      expect(await statusOf(inc.id)).toBe('active');
+    });
+  });
+
   describe('POST /api/incidents/:id/members (admin add member)', () => {
     let incidentId: string;
 
