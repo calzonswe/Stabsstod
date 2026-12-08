@@ -268,6 +268,65 @@ describe('can() permission matrix (plan.md §7)', () => {
       },
     );
 
+    it.each([
+      // Fix round 4: ownership comes from the server-known existing version
+      // for EVERY entity type. [role, entityType, existing functionId, record functionId, expected]
+      ['staff_member', EntityType.factItem, FOREIGN_FN, OWN_FN, false], // take over A's fact
+      ['staff_member', EntityType.factItem, FOREIGN_FN, FOREIGN_FN, false], // not a member of A
+      ['staff_member', EntityType.factItem, OWN_FN, OWN_FN, true], // own fact
+      ['staff_member', EntityType.factItem, OWN_FN, FOREIGN_FN, false],
+      ['staff_member', EntityType.factItem, null, OWN_FN, false], // incident-wide fact
+      ['chief_of_staff', EntityType.factItem, FOREIGN_FN, OWN_FN, true], // chief moves ownership
+      ['deputy_chief', EntityType.factItem, OWN_FN, null, true],
+      ['function_lead', EntityType.timelineEvent, FOREIGN_FN, OWN_FN, false],
+      ['function_lead', EntityType.timelineEvent, OWN_FN, OWN_FN, true],
+      ['staff_member', EntityType.decisionRequest, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.scenario, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.actor, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.resource, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.mapFeature, null, OWN_FN, false],
+      ['staff_member', EntityType.handoverNote, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.briefingReport, FOREIGN_FN, OWN_FN, false],
+      ['staff_member', EntityType.logEntry, FOREIGN_FN, OWN_FN, false],
+      // Function-independent type gates are unaffected by ownership.
+      ['decision_maker', EntityType.mission, FOREIGN_FN, null, true],
+      ['chief_of_staff', EntityType.briefing, FOREIGN_FN, null, true],
+      ['staff_member', EntityType.briefing, OWN_FN, OWN_FN, false],
+    ] as const)(
+      'ownership: role=%s type=%s existing=%s record=%s => %s',
+      (role, entityType, existingFn, functionId, expected) => {
+        expect(
+          can(actor(role, [OWN_FN]), 'write', record({ entityType, functionId }), {
+            existing: { functionId: existingFn },
+          }),
+        ).toBe(expected);
+      },
+    );
+
+    it('ownership: evaluation on a closed incident follows the existing owner', () => {
+      const a = actor('staff_member', [OWN_FN]);
+      const ev = record({ entityType: EntityType.evaluation, functionId: OWN_FN });
+      expect(can(a, 'write', ev, { incidentStatus: 'closed', existing: { functionId: OWN_FN } })).toBe(true);
+      expect(can(a, 'write', ev, { incidentStatus: 'closed', existing: { functionId: FOREIGN_FN } })).toBe(false);
+    });
+
+    it('ownership: retract — author must also own the entity (or be chief/deputy)', () => {
+      const env = (functionId: string | null) => ({
+        entityType: EntityType.factItem,
+        incidentId: INCIDENT,
+        functionId,
+        authorId: 'user-1',
+        kind: 'retract' as const,
+        payload: { reason: 'x' },
+      });
+      const staff = actor('staff_member', [OWN_FN]);
+      expect(canPushRecord(staff, env(OWN_FN), 'user-1', { existing: { functionId: OWN_FN } })).toBe(true);
+      expect(canPushRecord(staff, env(OWN_FN), 'user-1', { existing: { functionId: FOREIGN_FN } })).toBe(false);
+      expect(canPushRecord(staff, env(OWN_FN), 'user-2', { existing: { functionId: OWN_FN } })).toBe(false);
+      const chief = actor('chief_of_staff', []);
+      expect(canPushRecord(chief, env(FOREIGN_FN), 'user-2', { existing: { functionId: FOREIGN_FN } })).toBe(true);
+    });
+
     it('task: non-chief/deputy/lead may NOT create a non-proposed task without an own assignee', () => {
       const a = actor('staff_member', [OWN_FN]);
       expect(

@@ -159,3 +159,30 @@ describe('existingOf / task versions (B11 fix round 3)', () => {
     expect(canEditEntity(actor('staff_member', ['fn-2']), 'task', entity, { status: 'doing', assigneeFunctionId: 'fn-2' })).toBe(false);
   });
 });
+
+describe('ownership from the server-known version (B11 fix round 4)', () => {
+  const fact = (functionId: string | null, extra: Partial<RecordEnvelope> = {}): RecordEnvelope =>
+    ({ ...put(functionId, 'u1', { text: 'x', status: 'assumption' }), entityType: 'fact_item', ...extra }) as RecordEnvelope;
+
+  // Server knows the fact as A's (fn-A); the local current version says fn-B
+  // (an unsynced or rejected local version). The UI must judge by fn-A, as
+  // the server does.
+  const synced = fact('fn-A', { hlc: '000000000000001-00000-d', serverSeq: 3 });
+  const local = fact('fn-B', { hlc: '000000000000005-00000-d' });
+  const entity = { current: local, history: [synced, local] };
+
+  it('a member of B may not edit or retract a fact the server knows as A’s', () => {
+    expect(canEditEntity(actor('staff_member', ['fn-B'], 'u1'), 'fact_item', entity)).toBe(false);
+    expect(canRetractEntity(actor('staff_member', ['fn-B'], 'u1'), 'fact_item', entity)).toBe(false);
+  });
+
+  it('chief/deputy may still edit and retract it', () => {
+    expect(canEditEntity(actor('chief_of_staff'), 'fact_item', entity)).toBe(true);
+    expect(canRetractEntity(actor('deputy_chief', [], 'u9'), 'fact_item', entity)).toBe(true);
+  });
+
+  it('a member of A edits A’s synced fact', () => {
+    const own = { current: synced, history: [synced] };
+    expect(canEditEntity(actor('staff_member', ['fn-A']), 'fact_item', own)).toBe(true);
+  });
+});

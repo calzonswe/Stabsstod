@@ -455,6 +455,97 @@ describe('sync endpoints — plan.md §5.3', () => {
       });
     });
 
+    describe('ownership from the server-known version (B11 fix round 4)', () => {
+      let fnB: string; // the user's function
+      let fnA: string; // another function
+      const setRole = async (role: string, functionIds: string[]) => {
+        const patch = await app.inject({
+          method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ userId, role, functionIds }),
+        });
+        expect(patch.statusCode).toBe(200);
+      };
+      const pushAs = async (token: string, authorId: string, rec: Record<string, unknown>) => {
+        const res = await app.inject({
+          method: 'POST', url: '/api/sync/push',
+          headers: { cookie: `session=${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records: [{ ...rec, authorId }] }),
+        });
+        return res.json().results[0].status as string;
+      };
+      let seq = 100;
+      const fact = (entityId: string, functionId: string | null, status = 'assumption') =>
+        makeRecord(incidentId, {
+          entityType: 'fact_item', entityId, functionId,
+          hlc: `000000000000${seq++}-00001-device-1`,
+          payload: { text: 'Bridge closed', status },
+        });
+
+      beforeAll(async () => {
+        const detail = await app.inject({
+          method: 'GET', url: `/api/incidents/${incidentId}`,
+          headers: { cookie: `session=${adminToken}` },
+        });
+        fnB = detail.json().functions[0].id;
+        fnA = detail.json().functions[1].id;
+      });
+      // Later tests expect the user as plain staff of functions[0].
+      afterAll(async () => {
+        await setRole('staff_member', [fnB]);
+      });
+
+      it("staff of B may not version A's fact, neither as B nor as A", async () => {
+        expect(await pushAs(adminToken, adminId, fact('own-f1', fnA))).toBe('accepted');
+        await setRole('staff_member', [fnB]);
+        expect(await pushAs(userToken, userId, fact('own-f1', fnB, 'verified'))).toBe('rejected');
+        expect(await pushAs(userToken, userId, fact('own-f1', fnA, 'verified'))).toBe('rejected');
+      });
+
+      it('staff of A may version their own fact', async () => {
+        await setRole('staff_member', [fnA]);
+        expect(await pushAs(userToken, userId, fact('own-f2', fnA))).toBe('accepted');
+        expect(await pushAs(userToken, userId, fact('own-f2', fnA, 'verified'))).toBe('accepted');
+      });
+
+      it('the chief may move a fact from A to B; then only B may version it', async () => {
+        expect(await pushAs(adminToken, adminId, fact('own-f3', fnA))).toBe('accepted');
+        expect(await pushAs(adminToken, adminId, fact('own-f3', fnB))).toBe('accepted');
+        await setRole('staff_member', [fnA]);
+        expect(await pushAs(userToken, userId, fact('own-f3', fnA, 'verified'))).toBe('rejected');
+        await setRole('staff_member', [fnB]);
+        expect(await pushAs(userToken, userId, fact('own-f3', fnB, 'verified'))).toBe('accepted');
+      });
+
+      it("function lead of B may not version A's timeline event", async () => {
+        const ev = (functionId: string) =>
+          makeRecord(incidentId, {
+            entityType: 'timeline_event', entityId: 'own-t1', functionId,
+            hlc: `000000000000${seq++}-00001-device-1`,
+            payload: { title: 'Meeting', time: '2026-11-10T09:00:00.000Z', type: 'meeting', scope: 'internal' },
+          });
+        expect(await pushAs(adminToken, adminId, ev(fnA))).toBe('accepted');
+        await setRole('function_lead', [fnB]);
+        expect(await pushAs(userToken, userId, ev(fnB))).toBe('rejected');
+        await setRole('function_lead', [fnA]);
+        expect(await pushAs(userToken, userId, ev(fnA))).toBe('accepted');
+      });
+
+      it('retract: the author may retract only while the entity is in their function', async () => {
+        await setRole('staff_member', [fnB]);
+        expect(await pushAs(userToken, userId, fact('own-f4', fnB))).toBe('accepted');
+        expect(await pushAs(adminToken, adminId, fact('own-f4', fnA))).toBe('accepted'); // chief moves to A
+        const retract = (functionId: string) =>
+          makeRecord(incidentId, {
+            entityType: 'fact_item', entityId: 'own-f4', functionId, kind: 'retract',
+            hlc: `000000000000${seq++}-00001-device-1`, payload: { reason: 'wrong' },
+          });
+        expect(await pushAs(userToken, userId, retract(fnB))).toBe('rejected');
+        expect(await pushAs(userToken, userId, retract(fnA))).toBe('rejected');
+        expect(await pushAs(adminToken, adminId, retract(fnA))).toBe('accepted');
+      });
+    });
+
     it('rejects invalid payload', async () => {
       const r = makeRecord(incidentId, {
         entityId: 'entity-bad',

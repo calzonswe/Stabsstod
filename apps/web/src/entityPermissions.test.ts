@@ -77,11 +77,23 @@ describe('canResolveTo', () => {
   });
 
   it('a version belonging to another function may not be kept', () => {
-    const own = rec('fact_item', 'fn-1', { text: 'A' });
-    const other = rec('fact_item', 'fn-2', { text: 'B' });
+    // The server knows the fact as fn-1's (highest serverSeq).
+    const own = { ...rec('fact_item', 'fn-1', { text: 'A' }), serverSeq: 2 };
+    const other = { ...rec('fact_item', 'fn-2', { text: 'B' }), serverSeq: 1 };
     const e = conflict(own, other);
     expect(canResolveTo(member('staff_member'), e, own)).toBe(true);
     expect(canResolveTo(member('staff_member'), e, other)).toBe(false);
+  });
+
+  it('B11 fix round 4: judged against the server-known owner, not the chosen version', () => {
+    // The chief moved the fact to fn-2 (latest on the server); a member of
+    // fn-1 may not move it back by keeping the fn-1 version.
+    const own = { ...rec('fact_item', 'fn-1', { text: 'A' }), serverSeq: 1 };
+    const moved = { ...rec('fact_item', 'fn-2', { text: 'B' }), serverSeq: 2 };
+    const e = conflict(own, moved);
+    expect(canResolveTo(member('staff_member'), e, own)).toBe(false);
+    expect(canResolveTo(member('staff_member', ['fn-2']), e, moved)).toBe(true);
+    expect(canResolveTo(member('chief_of_staff', []), e, own)).toBe(true);
   });
 
   it('keeping a retraction: original author or chief/deputy only', () => {
@@ -103,8 +115,8 @@ describe('canResolveTo', () => {
 
 describe('resolvePermissions', () => {
   it('canWrite is true when at least one version may be kept', () => {
-    const own = rec('fact_item', 'fn-1', {});
-    const other = rec('fact_item', 'fn-2', {});
+    const own = { ...rec('fact_item', 'fn-1', {}), serverSeq: 2 };
+    const other = { ...rec('fact_item', 'fn-2', {}), serverSeq: 1 };
     const p = resolvePermissions(member('staff_member'), conflict(own, other));
     expect(p.canWrite).toBe(true);
     expect(p.canResolveWith(own)).toBe(true);

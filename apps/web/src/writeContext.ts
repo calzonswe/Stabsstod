@@ -105,8 +105,9 @@ export interface EntityLike {
 }
 
 /**
- * The entity's current version as the server sees it (task rule, B11 fix
- * round 3): the server uses its latest put by server_seq. Locally, puts that
+ * The entity's current version as the server sees it (owner functionId for
+ * every type, task assignee — B11 fix rounds 3–4): the server uses its latest
+ * put by server_seq. Locally, puts that
  * came from the server carry serverSeq — take the highest; otherwise (only
  * local versions) the newest put by HLC. null = no put yet.
  */

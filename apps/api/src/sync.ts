@@ -260,12 +260,13 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         }
       }
 
-      // Task permission depends on the entity's CURRENT server-side version
-      // (owner function + current assignee), never on the incoming payload
-      // alone (B11 fix round 3). Latest put by server_seq; earlier records of
-      // the same batch are already inserted, so they count.
+      // Permission depends on the entity's CURRENT server-side version
+      // (owner function; for tasks also the current assignee), never on the
+      // incoming record alone (B11 fix rounds 3–4). Looked up for every
+      // record, puts and retracts alike. Latest put by server_seq; earlier
+      // records of the same batch are already inserted, so they count.
       let existingVersion: ExistingVersion | null = null;
-      if (record.entityType === 'task') {
+      {
         const prev = await pool.query(
           `SELECT function_id, payload FROM records
             WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'

@@ -51,11 +51,12 @@ export interface CanContext {
   /** Incident status: 'active' | 'winding_down' | 'closed'. */
   incidentStatus?: string;
   /**
-   * The entity's current version as the SERVER knows it (task rule, B11 fix
-   * round 3): null/undefined = no existing put → the record creates the
-   * entity. The server looks this up itself (latest put by server_seq); the
-   * client passes its local current version so the UI matches. Permission
-   * must never trust the incoming payload alone for who owns a task.
+   * The entity's current version as the SERVER knows it (B11 fix rounds 3–4):
+   * null/undefined = no existing put → the record creates the entity. The
+   * server looks this up itself for every pushed record (latest put by
+   * server_seq); the client passes its local current version so the UI
+   * matches. Permission never trusts the incoming record alone for who owns
+   * an entity (functionId) or a task (assignee).
    */
   existing?: ExistingVersion | null;
 }
@@ -81,9 +82,32 @@ function defaultWriteAllowed(actor: Actor, functionId: string | null): boolean {
   return isOwnFunction || CHIEF_OR_DEPUTY.has(actor.role);
 }
 
+// Entity types whose type gate ignores functionId: ownership (who may write
+// a version) does not apply to them.
+const FUNCTION_INDEPENDENT: Set<EntityType> = new Set([
+  EntityType.mission,
+  EntityType.decision,
+  ...CHIEF_DEPUTY_WRITE,
+]);
+
 function canWrite(actor: Actor, r: RecordLike, context: CanContext = {}): boolean {
   // Observers may write nothing.
   if (actor.role === 'observer') {
+    return false;
+  }
+
+  // Ownership (B11 fix round 4): a new version of an existing entity is
+  // judged against the entity's CURRENT server-known owner, not only the
+  // functionId the writer put on the incoming record. Only chief/deputy may
+  // move an entity to another function; for everyone else the version must
+  // keep the owner's functionId — and the rules below then check that owner.
+  // (Tasks have a stricter rule of their own, see the task case.)
+  if (
+    context.existing &&
+    !FUNCTION_INDEPENDENT.has(r.entityType) &&
+    r.functionId !== context.existing.functionId &&
+    !CHIEF_OR_DEPUTY.has(actor.role)
+  ) {
     return false;
   }
 

@@ -130,3 +130,29 @@ case, not lead→B or proposals); moving a task's functionId to the assignee on 
 ownership of the record); judging the assignee from the incoming payload (fix round 2 —
 a crafted client could then create tasks in another function's name, or take over any task
 by pushing a version reassigned to itself; found in review and closed in fix round 3).
+
+## 2026-12-08 — Who may version an entity is decided by its stored owner (B11 fix round 4)
+
+**Chosen:** for **every** pushed record (puts and retracts), the server looks up the
+entity's latest stored put (`incident_id + entity_id`, highest `server_seq`; one indexed
+query per record) and passes it to `can()` as `context.existing`. When an existing version
+exists, a writer who is not chief/deputy must keep its `functionId` (the owner); the
+default write rule and the type gates (e.g. timeline_event: lead of the own function) are
+then checked against that owner. Chief/deputy may move an entity to another function —
+except tasks, whose `functionId` stays immutable for everyone (fix round 3 rule, kept).
+Function-independent type gates (mission, decision, briefing, shift, direction,
+closure_plan) are unaffected. A retract is also judged against the stored owner: the
+original author may retract only while the entity is still in one of their functions
+(chief/deputy always). The client already passes its server-known version (`existingOf`)
+to `canEditEntity`, `canRetractEntity` and conflict resolution, so the UI matches.
+
+**Why:** before this, the check looked only at the incoming record's `functionId`. A
+member of function B could push a new version of A's fact, scenario, resource, map
+feature, decision request, timeline event, … with `functionId = B` and overwrite A's
+content. In an incident staff, ownership of information must not depend on what a client
+claims.
+
+**Rejected:** trusting the incoming `functionId` (the hole above); letting the original
+author always version/retract regardless of current owner (would let a moved entity be
+edited by its old function); making `functionId` immutable for chief/deputy too on all
+types (the chief must be able to reassign information between functions).
