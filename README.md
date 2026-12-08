@@ -27,7 +27,8 @@ cp .env.example .env
 The `mkdir` line matters: if the `data` folder does not exist when the stack first
 starts, Docker creates it owned by `root`, and then neither the backup script nor the
 map download (both run as you) can write there. If that already happened, fix it once
-with: `docker run --rm -v "$PWD/data:/d" alpine chown -R "$(id -u):$(id -g)" /d`
+with: `docker run --rm -v "$PWD/data:/d" --user 0 --entrypoint chown stabsstod/api:latest -R "$(id -u):$(id -g)" /d`
+(This uses the Stabsstöd image you already have, so it also works on a server with no internet.)
 
 Open `.env` in a text editor and set these two values (the stack refuses to start
 without them, on purpose):
