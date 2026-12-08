@@ -21,7 +21,9 @@ import {
 } from '../hooks/useMissionDirection.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
-import { canCreate, canEditEntity } from '../writeContext.js';
+import { canCreate, canEditEntity, canRetractEntity } from '../writeContext.js';
+import { RetractDialog, RetractedNote, RETRACTED_TEXT } from '../components/Retracted.js';
+import { retractReasonOf } from '../conflictVisibility.js';
 import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
@@ -99,7 +101,7 @@ function MissionSection({
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
-  const { mission, loading, error, saveMission, refresh } = useMission(
+  const { mission, loading, error, saveMission, retractMission, refresh } = useMission(
     store,
     incidentId,
     authorId,
@@ -123,8 +125,14 @@ function MissionSection({
   const [shouldNotDo, setShouldNotDo] = useState('');
   const [deadline, setDeadline] = useState('');
   const [saving, setSaving] = useState(false);
+  const [retractOpen, setRetractOpen] = useState(false);
 
-  const payload = mission?.current?.payload as MissionPayloadShape | undefined;
+  // A retracted mission is displayed with its last put (§5.2, D5).
+  const payload = (mission?.retracted ? mission.lastPut : mission?.current)?.payload as
+    | MissionPayloadShape
+    | undefined;
+  const canRetract =
+    !!mission && !mission.retracted && canRetractEntity(actor, 'mission', mission, incidentStatus);
   // The edit button shows only if saving a full edit would be accepted: the
   // chief of staff may only acknowledge (plan §7), so no editor for the chief.
   const canEdit = mission
@@ -136,7 +144,7 @@ function MissionSection({
         context.incidentStatus,
       )
     : canWrite;
-  const acknowledged = payload?.acknowledgedByChief;
+  const acknowledged = mission?.retracted ? undefined : payload?.acknowledgedByChief;
 
   useEffect(() => {
     const p = mission?.lastPut?.payload as MissionPayloadShape | undefined;
@@ -194,6 +202,15 @@ function MissionSection({
               {editing ? t('mission.closeEditor') : t('mission.edit')}
             </button>
           )}
+          {canRetract && !editing && (
+            <button
+              onClick={() => setRetractOpen(true)}
+              aria-label={t('mission.retract')}
+              className="px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded hover:bg-red-50"
+            >
+              {t('history.retract')}
+            </button>
+          )}
           {!editing && (
             <AcknowledgeMissionButton
               store={store}
@@ -206,9 +223,17 @@ function MissionSection({
       </div>
 
       {mission?.retracted && (
-        <div className="rounded bg-red-50 border border-red-100 px-3 py-2 text-xs text-red-700">
-          {t('mission.retractedNotice')}
+        <div className="rounded bg-red-50 border border-red-100 px-3 py-2 text-xs text-red-700 space-y-1">
+          <div>{t('mission.retractedNotice')}</div>
+          <RetractedNote reason={retractReasonOf(mission.current)} />
         </div>
+      )}
+      {retractOpen && (
+        <RetractDialog
+          title={t('mission.retract')}
+          onConfirm={retractMission}
+          onClose={() => setRetractOpen(false)}
+        />
       )}
 
       {acknowledged && (
@@ -218,10 +243,10 @@ function MissionSection({
       )}
 
       {!editing && (payload || !canEdit) && (
-        <div className={`space-y-2 text-sm ${mission?.retracted ? 'opacity-60' : ''}`}>
+        <div className={`space-y-2 text-sm ${mission?.retracted ? `opacity-60 ${RETRACTED_TEXT}` : ''}`}>
           {payload ? (
             <>
-              <div className={`text-slate-900 ${mission?.retracted ? 'line-through' : ''}`}>
+              <div className="text-slate-900">
                 {payload.content}
               </div>
               {payload.staffShouldDo && (
@@ -335,7 +360,7 @@ function DirectionSection({
   context: CanContext;
 }) {
   const { t } = useTranslation();
-  const { direction, loading, error, saveDirection, refresh } = useDirection(
+  const { direction, loading, error, saveDirection, retractDirection, refresh } = useDirection(
     store,
     incidentId,
     authorId,
@@ -355,6 +380,11 @@ function DirectionSection({
   const [actual, setActual] = useState('');
   const [divergenceNote, setDivergenceNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [retractOpen, setRetractOpen] = useState(false);
+  const canRetract =
+    !!direction &&
+    !direction.retracted &&
+    canRetractEntity(actor, 'direction', direction, context.incidentStatus);
 
   const payload = direction?.lastPut?.payload as
     | { desired?: string; actual?: string; divergenceNote?: string }
@@ -411,8 +441,30 @@ function DirectionSection({
               {editing ? t('direction.closeEditor') : t('direction.edit')}
             </button>
           )}
+          {canRetract && !editing && (
+            <button
+              onClick={() => setRetractOpen(true)}
+              aria-label={t('direction.retract')}
+              className="px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded hover:bg-red-50"
+            >
+              {t('history.retract')}
+            </button>
+          )}
         </div>
       </div>
+      {direction?.retracted && (
+        <div className="rounded bg-red-50 border border-red-100 px-3 py-2 text-xs text-red-700 space-y-1">
+          <div>{t('direction.retractedNotice')}</div>
+          <RetractedNote reason={retractReasonOf(direction.current)} />
+        </div>
+      )}
+      {retractOpen && (
+        <RetractDialog
+          title={t('direction.retract')}
+          onConfirm={retractDirection}
+          onClose={() => setRetractOpen(false)}
+        />
+      )}
 
       {!editing && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -420,7 +472,7 @@ function DirectionSection({
             <h3 className="text-xs font-semibold text-emerald-700 mb-1">
               {t('direction.desired')}
             </h3>
-            <p className={`text-sm text-slate-900 ${direction?.retracted ? 'line-through opacity-60' : ''}`}>
+            <p className={`text-sm text-slate-900 ${direction?.retracted ? `${RETRACTED_TEXT} opacity-60` : ''}`}>
               {payload?.desired ?? t('direction.noDirection')}
             </p>
           </div>
@@ -428,7 +480,9 @@ function DirectionSection({
             <h3 className="text-xs font-semibold text-sky-700 mb-1">
               {t('direction.actual')}
             </h3>
-            <p className="text-sm text-slate-900">{payload?.actual || t('direction.noActual')}</p>
+            <p className={`text-sm text-slate-900 ${direction?.retracted ? `${RETRACTED_TEXT} opacity-60` : ''}`}>
+              {payload?.actual || t('direction.noActual')}
+            </p>
           </div>
         </div>
       )}

@@ -991,5 +991,16 @@
   "facts.status.verified": "Known",
   "facts.status.assumption": "Assumed",
   "facts.status.info_need": "Unknown",
-  "facts.status.refuted": "Refuted"
+  "facts.status.refuted": "Refuted",
+  "retracted.show": "Show retracted",
+  "retracted.badge": "Retracted",
+  "retracted.reason": "Reason: {{reason}}",
+  "retract.dialogTitle": "Retract",
+  "retract.hint": "The item stays in the history but is marked as retracted. Give a reason (required).",
+  "retract.reason": "Reason (required)",
+  "retract.confirm": "Retract",
+  "retract.cancel": "Cancel",
+  "mission.retract": "Retract mission",
+  "direction.retract": "Retract direction",
+  "direction.retractedNotice": "The direction has been retracted."
 }

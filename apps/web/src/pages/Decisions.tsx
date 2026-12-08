@@ -26,9 +26,16 @@ import {
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
-import { canCreate, canEditEntity, useWriteTarget } from '../writeContext.js';
+import { canCreate, canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions, type RetractionInfo } from '../conflictVisibility.js';
+import {
+  RetractDialog,
+  RetractedNote,
+  RETRACTED_TEXT,
+  ShowRetractedToggle,
+  useShowRetracted,
+} from '../components/Retracted.js';
 
 export interface DecisionsProps {
   store: LocalStore | null;
@@ -69,8 +76,14 @@ export default function Decisions({
     createRequest,
     withdrawRequest,
     recordDecision,
+    retractRequest,
+    retractDecision,
     refresh,
   } = useDecisions(store, incidentId, authorId);
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const [retractFor, setRetractFor] = useState<{ id: string; kind: 'request' | 'decision' } | null>(
+    null,
+  );
 
   const requestLabels = useMemo(
     () => ({
@@ -117,13 +130,22 @@ export default function Decisions({
     return <div className="text-center py-10">{t('decisions.loading')}</div>;
   }
 
-  // B9: a retracted request whose retraction is in conflict stays visible.
-  const visible = withConflictedRetractions(requests, (id) =>
-    requests.find((x) => x.entityId === id),
+  // D5 (§5.2): retracted requests/decisions are shown struck through with
+  // the reason (under "all") unless toggled off; a conflicted retraction
+  // always stays visible (B9).
+  const visible = withRetractions(
+    requests,
+    (id) => requests.find((x) => x.entityId === id),
+    showRetracted,
   ).filter((r) => {
-    if (r.retracted) return false;
+    if (r.retracted) return filter === 'all';
     return filter === 'all' || requestStatus(r, decided) === filter;
   });
+  const shownDecisions = withRetractions(
+    decisions,
+    (id) => decisions.find((x) => x.entityId === id),
+    showRetracted,
+  );
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
@@ -156,6 +178,9 @@ export default function Decisions({
             {t(`decisions.filter.${f}`)}
           </button>
         ))}
+        <span className="ml-auto self-center">
+          <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
+        </span>
       </div>
 
       {showForm && canWriteRequest && (
@@ -182,6 +207,7 @@ export default function Decisions({
             // decision: decision_maker, or chief_of_staff with delegated
             // mandate (plan.md §7) — same check the server runs on push.
             const canDecide =
+              !view.retracted &&
               !!mandate &&
               canCreate(
                 actor,
@@ -193,6 +219,7 @@ export default function Decisions({
             // request's functionId: only its function's members and
             // chief/deputy may (a decision maker usually may not).
             const canWithdraw =
+              !view.retracted &&
               !!requestPayload &&
               canEditEntity(
                 actor,
@@ -214,11 +241,21 @@ export default function Decisions({
               <RequestCard
                 key={view.entityId}
                 view={view}
-                decisions={decisions.filter(
+                decisions={shownDecisions.filter(
                   (d) =>
                     (d.current?.payload as DecisionDraft | undefined)
                       ?.requestId === view.entityId,
                 )}
+                canRetract={(entry, kind) =>
+                  !entry.retracted &&
+                  canRetractEntity(
+                    actor,
+                    kind === 'request' ? 'decision_request' : 'decision',
+                    entry,
+                    incidentStatus,
+                  )
+                }
+                onRetract={(id, kind) => setRetractFor({ id, kind })}
                 status={requestStatus(view, decided)}
                 canWithdraw={canWithdraw}
                 canDecide={canDecide}
@@ -233,6 +270,16 @@ export default function Decisions({
             );
           })}
         </ul>
+      )}
+      {retractFor && (
+        <RetractDialog
+          onConfirm={(reason) =>
+            retractFor.kind === 'request'
+              ? retractRequest(retractFor.id, reason)
+              : retractDecision(retractFor.id, reason)
+          }
+          onClose={() => setRetractFor(null)}
+        />
       )}
 
       {/* Links to tasks and log (plan.md §10 M21). */}
@@ -411,10 +458,14 @@ function RequestCard({
   onWithdraw,
   onDecide,
   renderActions,
+  canRetract,
+  onRetract,
 }: {
-  view: VersionedListEntry;
+  view: VersionedListEntry & RetractionInfo;
   renderActions: (entry: VersionedListEntry, kind: 'request' | 'decision') => ReactNode;
-  decisions: VersionedListEntry[];
+  decisions: (VersionedListEntry & RetractionInfo)[];
+  canRetract: (entry: VersionedListEntry, kind: 'request' | 'decision') => boolean;
+  onRetract: (entityId: string, kind: 'request' | 'decision') => void;
   status: DecisionRequestStatus;
   canWithdraw: boolean;
   canDecide: boolean;
@@ -457,18 +508,28 @@ function RequestCard({
   }
 
   return (
-    <li className="border border-slate-200 rounded p-3 space-y-2 text-sm">
+    <li
+      className={`border border-slate-200 rounded p-3 space-y-2 text-sm ${
+        view.retracted ? 'opacity-70' : ''
+      }`}
+    >
       <div className="flex items-start justify-between gap-3">
-        <div className="text-slate-900 font-medium">{payload?.question}</div>
+        <div className={`text-slate-900 font-medium ${view.retracted ? RETRACTED_TEXT : ''}`}>
+          {payload?.question}
+        </div>
         <div className="flex items-center gap-2 shrink-0">
           {renderActions(view, 'request')}
-          <span
-            className={`px-2 py-0.5 text-xs rounded border ${STATUS_STYLES[status]}`}
-          >
-            {t(`decisions.status.${status}`)}
-          </span>
+          {canRetract(view, 'request') && <RetractButton onClick={() => onRetract(view.entityId, 'request')} />}
+          {!view.retracted && (
+            <span
+              className={`px-2 py-0.5 text-xs rounded border ${STATUS_STYLES[status]}`}
+            >
+              {t(`decisions.status.${status}`)}
+            </span>
+          )}
         </div>
       </div>
+      {view.retracted && <RetractedNote reason={view.retractReason} />}
       {payload?.background && <div className="text-slate-600">{payload.background}</div>}
       {payload?.options && (
         <ul className="space-y-2">
@@ -506,12 +567,20 @@ function RequestCard({
         return (
           <div
             key={d.entityId}
-            className="border border-green-200 bg-green-50 rounded p-2 text-green-900"
+            className={`border border-green-200 bg-green-50 rounded p-2 text-green-900 ${
+              d.retracted ? 'opacity-70' : ''
+            }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="font-medium">{dp?.text}</div>
-              {renderActions(d, 'decision')}
+              <div className={`font-medium ${d.retracted ? RETRACTED_TEXT : ''}`}>{dp?.text}</div>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderActions(d, 'decision')}
+                {canRetract(d, 'decision') && (
+                  <RetractButton onClick={() => onRetract(d.entityId, 'decision')} />
+                )}
+              </div>
             </div>
+            {d.retracted && <RetractedNote reason={d.retractReason} />}
             {dp?.rationale && <div className="text-sm">{dp.rationale}</div>}
             {dp?.decidedAt && (
               <div className="text-xs text-green-700">
@@ -522,7 +591,7 @@ function RequestCard({
           </div>
         );
       })}
-      {status === 'open' && (
+      {status === 'open' && !view.retracted && (
         <div className="flex gap-2 pt-1">
           {canDecide && (
             <button
@@ -570,5 +639,17 @@ function RequestCard({
         </div>
       )}
     </li>
+  );
+}
+
+function RetractButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button
+      onClick={onClick}
+      className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"
+    >
+      {t('history.retract')}
+    </button>
   );
 }

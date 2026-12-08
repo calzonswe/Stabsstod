@@ -991,5 +991,16 @@
   "facts.status.verified": "Vet",
   "facts.status.assumption": "Antar",
   "facts.status.info_need": "Vet ej",
-  "facts.status.refuted": "Avfärdad"
+  "facts.status.refuted": "Avfärdad",
+  "retracted.show": "Visa återkallade",
+  "retracted.badge": "Återkallad",
+  "retracted.reason": "Anledning: {{reason}}",
+  "retract.dialogTitle": "Återkalla",
+  "retract.hint": "Posten behålls i historiken men markeras som återkallad. Ange anledning (obligatoriskt).",
+  "retract.reason": "Anledning (obligatorisk)",
+  "retract.confirm": "Återkalla",
+  "retract.cancel": "Avbryt",
+  "mission.retract": "Återkalla uppdrag",
+  "direction.retract": "Återkalla inriktning",
+  "direction.retractedNotice": "Inriktningen är återkallad."
 }

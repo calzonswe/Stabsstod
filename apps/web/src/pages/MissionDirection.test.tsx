@@ -13,7 +13,8 @@ import MissionDirection from './MissionDirection.tsx';
 import { LocalStore } from '../localStore.js';
 import { newRecord, can, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
-import { seedConcurrentVersions } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
+import { fixedEntityId } from '@stabsstod/shared';
 
 const INCIDENT = 'incident-m20';
 
@@ -67,6 +68,47 @@ async function seedEntity(
 describe('MissionDirection (permissions and versioning)', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('mission retract: deputy may, chief may not; a retracted mission shows struck through with the reason (D5)', async () => {
+    const store = makeStore('user-m20-d5-1');
+    await seedEntity(store, 'mission', { content: 'Skydda bebyggelse', issuedBy: 'user-dm' });
+    component(actorFor('chief_of_staff'), store);
+    await screen.findByText('Skydda bebyggelse');
+    expect(screen.queryByRole('button', { name: 'Återkalla uppdrag' })).toBeNull();
+    cleanup();
+
+    component(actorFor('deputy_chief'), store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Återkalla uppdrag' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Anledning (obligatorisk)'), { target: { value: 'Nytt uppdrag kommer' } });
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Återkalla')!);
+    await screen.findByText('Anledning: Nytt uppdrag kommer');
+    const text = screen.getByText('Skydda bebyggelse');
+    expect(text.closest('.line-through')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Återkalla uppdrag' })).toBeNull();
+  });
+
+  it('direction retract: chief may; the reason is shown (D5)', async () => {
+    const store = makeStore('user-m20-d5-2');
+    await seedRetracted(store, {
+      entityId: fixedEntityId('direction', INCIDENT),
+      entityType: 'direction',
+      incidentId: INCIDENT,
+      payload: { desired: 'Önskad inriktning X', validFrom: new Date().toISOString() },
+      reason: 'Ersatt',
+    });
+    component(actorFor('chief_of_staff'), store);
+    const text = await screen.findByText('Önskad inriktning X');
+    expect(text.closest('.line-through')).not.toBeNull();
+    expect(screen.getByText('Anledning: Ersatt')).toBeInTheDocument();
+  });
+
+  it('chief sees a retract button on an active direction (D5)', async () => {
+    const store = makeStore('user-m20-d5-3');
+    await seedEntity(store, 'direction', { desired: 'Aktiv inriktning', validFrom: new Date().toISOString() });
+    component(actorFor('chief_of_staff'), store);
+    expect(await screen.findByRole('button', { name: 'Återkalla inriktning' })).toBeInTheDocument();
   });
 
   it('observer sees no edit buttons (mission or direction)', async () => {

@@ -12,7 +12,7 @@
 // Withdrawing a request is a new version with status 'withdrawn'.
 // "Delete" is a retract record with a reason (shared hook behaviour).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   decidedRequestIds,
   effectiveDecisionRequestStatus,
@@ -81,6 +81,8 @@ export interface UseDecisionsResult {
     opts?: { updateRequest?: boolean },
   ) => Promise<void>;
   retractRequest: (entityId: string, reason: string) => Promise<void>;
+  /** Retract a decision record (D5); its request counts as open again. */
+  retractDecision: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -304,8 +306,8 @@ export function useDecisions(
     [store, incidentId, authorId, deviceId, writeRequestVersion, refresh],
   );
 
-  const retractRequest = useCallback(
-    async (entityId: string, reason: string): Promise<void> => {
+  const retractOf = useCallback(
+    (entityType: 'decision_request' | 'decision') => async (entityId: string, reason: string): Promise<void> => {
       if (!store) return;
       try {
         const records = await store.getRecordsByEntity(entityId);
@@ -314,7 +316,7 @@ export function useDecisions(
         const state = loadHlcState();
         const { record, state: nextState } = newRecord({
           entityId,
-          entityType: 'decision_request',
+          entityType,
           incidentId,
           parentIds: mat.heads.map((h) => h.id),
           functionId: mat.current?.functionId ?? null,
@@ -330,11 +332,13 @@ export function useDecisions(
         await store.addLocalRecord(record);
         await refresh();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'failed to retract decision request');
+        setError(err instanceof Error ? err.message : `failed to retract ${entityType}`);
       }
     },
     [store, incidentId, authorId, deviceId, refresh],
   );
+  const retractRequest = useMemo(() => retractOf('decision_request'), [retractOf]);
+  const retractDecision = useMemo(() => retractOf('decision'), [retractOf]);
 
   return {
     requests,
@@ -347,6 +351,7 @@ export function useDecisions(
     withdrawRequest,
     recordDecision,
     retractRequest,
+    retractDecision,
     refresh,
   };
 }

@@ -41,3 +41,45 @@ export async function seedConcurrentVersions(
   }
   return heads;
 }
+
+/**
+ * Test helper (D5): seed an entity that was created and then retracted
+ * (a put, then a retract whose parent is the put), as if pulled from the
+ * server.
+ */
+export async function seedRetracted(
+  store: LocalStore,
+  opts: {
+    entityId: string;
+    entityType: EntityType;
+    incidentId: string;
+    functionId?: string | null;
+    authorId?: string;
+    payload: unknown;
+    reason: string;
+  },
+): Promise<RecordEnvelope[]> {
+  const out: RecordEnvelope[] = [];
+  let parentIds: string[] = [];
+  for (const kind of ['put', 'retract'] as const) {
+    const { record, state } = newRecord({
+      entityId: opts.entityId,
+      entityType: opts.entityType,
+      incidentId: opts.incidentId,
+      parentIds,
+      functionId: opts.functionId ?? null,
+      authorId: opts.authorId ?? 'author-0',
+      deviceId: 'device-retract',
+      schemaVersion: 1,
+      payload: kind === 'put' ? opts.payload : { reason: opts.reason },
+      createdAtClient: new Date().toISOString(),
+      kind,
+      state: loadHlcState(),
+    });
+    saveHlcState(state, getDeviceId());
+    await store.ingestRemoteRecords([record]);
+    parentIds = [record.id];
+    out.push(record);
+  }
+  return out;
+}

@@ -14,7 +14,8 @@ import Tasks from './Tasks.tsx';
 import { LocalStore } from '../localStore.js';
 import { canPushRecord, existingVersionOf, newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
-import { seedConcurrentVersions } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m22';
 const FUNCTIONS = [
@@ -267,6 +268,42 @@ describe('Tasks (M22)', () => {
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     expect(screen.getAllByText('Prioritet').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
+  });
+
+  it('the chief retracts a task with a reason; it stays struck through (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m22-d5-retract' });
+    await seedTask(store, 'task-d5-retract', { ...taskPayload, title: 'Uppgift att återkalla' });
+    component(actorFor('chief_of_staff'), store);
+    await screen.findByText('Uppgift att återkalla');
+    fireEvent.click(screen.getByRole('button', { name: 'Återkalla' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Anledning (obligatorisk)'), { target: { value: 'Dubblett' } });
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Återkalla')!);
+    await waitFor(async () => {
+      const recs = await store.getRecordsByEntity('task-d5-retract');
+      expect(recs.find((r) => r.kind === 'retract')?.payload).toEqual({ reason: 'Dubblett' });
+    });
+    await screen.findByText('Anledning: Dubblett');
+    // A retracted task can no longer be moved or retracted.
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).toBeNull();
+    await expectRetractedShownThenHidden('Uppgift att återkalla', 'Dubblett');
+  });
+
+  it('a staff member gets no retract button on a task someone else wrote (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m22-d5-foreign' });
+    await seedRetracted(store, {
+      entityId: 'task-d5-other',
+      entityType: 'task',
+      incidentId: INCIDENT,
+      functionId: 'fn-1',
+      authorId: 'someone-else',
+      payload: { ...taskPayload, title: 'Annans återkallade' },
+      reason: 'Fel',
+    });
+    await seedTask(store, 'task-d5-foreign', { ...taskPayload, title: 'Annans uppgift' });
+    component({ ...actorFor('staff_member'), userId: 'user-staff' }, store);
+    await screen.findByText('Annans uppgift');
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).toBeNull();
   });
 
   it('a retract-vs-edit conflict stays visible with the badge (B9 fix round 1)', async () => {

@@ -18,6 +18,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
+import { retractReasonOf } from '../conflictVisibility.js';
 
 export interface LogbookProps {
   store: LocalStore | null;
@@ -69,17 +71,22 @@ export default function Logbook({
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
 
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+
   const filtered = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return entries.filter((entry) => {
-      const payload = entry.current?.payload as
+      // A conflicted retraction stays visible so it can be resolved (B9).
+      if (entry.retracted && !entry.conflict && !showRetracted) return false;
+      // Search the last put: a retracted entry stays searchable (§5.2).
+      const payload = (entry.lastPut ?? entry.current)?.payload as
         | { text?: string; category?: string }
         | undefined;
       if (filterCategory && payload?.category !== filterCategory) return false;
       if (q && !(payload?.text ?? '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [entries, searchText, filterCategory]);
+  }, [entries, searchText, filterCategory, showRetracted]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -225,6 +232,7 @@ export default function Logbook({
           <option value="contact">{t('logbook.category.contact')}</option>
           <option value="other">{t('logbook.category.other')}</option>
         </select>
+        <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
       </div>
 
       {/* Entries */}
@@ -330,15 +338,11 @@ function LogEntryRow({
                 {t(`logbook.category.${payload.category}`)}
               </span>
             )}
-            {entry.retracted && (
-              <span className="px-2 py-0.5 rounded text-xs bg-red-100 text-red-700">
-                {t('logbook.retracted')}
-              </span>
-            )}
+            {entry.retracted && <RetractedNote reason={retractReasonOf(entry.current)} />}
           </div>
           <p
             className={`text-sm text-slate-900 ${
-              entry.retracted ? 'line-through text-slate-400' : ''
+              entry.retracted ? RETRACTED_TEXT : ''
             }`}
           >
             {payload?.text ?? ''}

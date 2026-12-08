@@ -14,6 +14,8 @@ import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { member, metaWrapper } from '../testMeta.js';
+import { seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m17';
 const CHIEF: Actor = {
@@ -30,6 +32,23 @@ function makeStore(userId: string): LocalStore {
 afterEach(cleanup);
 
 describe('FactBoard (status transitions and history)', () => {
+  it('a retracted item shows its reason and the toggle hides it (D5)', async () => {
+    const store = makeStore('user-m17-d5');
+    await seedRetracted(store, {
+      entityId: 'fact-d5-retracted',
+      entityType: 'fact_item',
+      incidentId: INCIDENT,
+      payload: { text: 'Felaktigt faktum', status: 'verified' },
+      reason: 'Dubblett',
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    await expectRetractedShownThenHidden('Felaktigt faktum', 'Dubblett');
+  });
+
   it('created items land in the right column (Antar by default)', async () => {
     const store = makeStore('user-m17-1');
     render(

@@ -27,7 +27,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
 export interface ScenarioBoardProps {
   store: LocalStore | null;
@@ -99,13 +100,12 @@ export default function ScenarioBoard({
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
 
-  // B9: a retracted scenario whose retraction is in conflict stays visible.
+  // D5 (§5.2): retracted scenarios are shown struck through with the reason
+  // unless toggled off; a conflicted retraction always stays visible (B9).
+  const [showRetracted, setShowRetracted] = useShowRetracted();
   const active = useMemo(
-    () =>
-      withConflictedRetractions(scenarios, (id) =>
-        scenarios.find((x) => x.entityId === id),
-      ).filter((s) => !s.retracted),
-    [scenarios],
+    () => withRetractions(scenarios, (id) => scenarios.find((x) => x.entityId === id), showRetracted),
+    [scenarios, showRetracted],
   );
   const groups = useMemo(
     () =>
@@ -203,6 +203,7 @@ export default function ScenarioBoard({
         </button>
       </div>
       <WriteHint reason={target.blockReason} />
+      <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
 
       {/* Grid: one row per horizon, two likelihood columns */}
       {groups.length === 0 ? (
@@ -250,8 +251,9 @@ export default function ScenarioBoard({
                                   actorUserId={authorId}
                                 />
                               }
-                              canEdit={canEditEntity(actor, 'scenario', view, undefined, incidentStatus)}
-                              canRetract={canRetractEntity(actor, 'scenario', view, incidentStatus)}
+                              retractReason={view.retracted ? view.retractReason : undefined}
+                              canEdit={!view.retracted && canEditEntity(actor, 'scenario', view, undefined, incidentStatus)}
+                              canRetract={!view.retracted && canRetractEntity(actor, 'scenario', view, incidentStatus)}
                               onEdit={() => openEdit(view)}
                               onRetract={() => {
                                 setRetractFor(view.entityId);
@@ -456,6 +458,7 @@ export default function ScenarioBoard({
 
 function ScenarioCard({
   view,
+  retractReason,
   canEdit,
   canRetract,
   onEdit,
@@ -465,6 +468,8 @@ function ScenarioCard({
   actions,
 }: {
   view: ScenarioView;
+  /** Set (string or null) when the scenario is shown as retracted. */
+  retractReason?: string | null;
   actions: ReactNode;
   canEdit: boolean;
   canRetract: boolean;
@@ -479,10 +484,15 @@ function ScenarioCard({
     | undefined;
 
   return (
-    <div className="bg-white border border-slate-200 rounded p-2 shadow-sm">
+    <div
+      className={`bg-white border border-slate-200 rounded p-2 shadow-sm ${
+        retractReason !== undefined ? `opacity-70 ${RETRACTED_TEXT}` : ''
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-slate-900">{p?.title ?? ''}</p>
       </div>
+      {retractReason !== undefined && <RetractedNote reason={retractReason} />}
       {p?.description && (
         <p className="text-xs text-slate-600 mt-1 whitespace-pre-wrap">{p.description}</p>
       )}

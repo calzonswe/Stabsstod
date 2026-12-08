@@ -22,6 +22,8 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
+import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
+import { retractReasonOf } from '../conflictVisibility.js';
 
 export interface FactBoardProps {
   store: LocalStore | null;
@@ -88,14 +90,19 @@ export default function FactBoard({
     [facts],
   );
 
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+
   const visible = useMemo(
     () =>
       facts.filter((f) => {
+        // Retracted items are shown struck through unless toggled off; a
+        // conflicted retraction always stays reachable (B9).
+        if (f.retracted && !f.conflict && !showRetracted) return false;
         if (ownerFilter && f.lastPut?.authorId !== ownerFilter) return false;
         if (functionFilter && f.lastPut?.functionId !== functionFilter) return false;
         return true;
       }),
-    [facts, ownerFilter, functionFilter],
+    [facts, ownerFilter, functionFilter, showRetracted],
   );
 
   async function handleSubmit(e: FormEvent) {
@@ -246,6 +253,7 @@ export default function FactBoard({
             </option>
           ))}
         </select>
+        <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
       </div>
 
       {/* Three-column board */}
@@ -366,11 +374,12 @@ function FactCard({
     >
       <p
         className={`text-sm text-slate-900 ${
-          isRefuted || fact.retracted ? 'line-through text-slate-400' : ''
+          isRefuted || fact.retracted ? RETRACTED_TEXT : ''
         }`}
       >
         {payload?.text ?? ''}
       </p>
+      {fact.retracted && <RetractedNote reason={retractReasonOf(fact.current)} />}
       <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 flex-wrap">
         {wall && <span>{formatDateTime(new Date(wall).toISOString(), lang, tz)}</span>}
         {fact.lastPut && <span>· {userName(fact.lastPut.authorId)}</span>}

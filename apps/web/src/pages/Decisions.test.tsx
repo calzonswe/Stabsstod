@@ -14,7 +14,8 @@ import Decisions from './Decisions.tsx';
 import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
-import { seedConcurrentVersions } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m21';
 
@@ -75,6 +76,51 @@ const openRequest = {
 describe('Decisions (M21)', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('chief retracts a request with a reason; it stays struck through (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m21-d5-1' });
+    await seedRequest(store, 'req-d5-retract', { ...openRequest, question: 'Fråga att återkalla' });
+    component(actorFor('chief_of_staff'), store);
+    await screen.findByText('Fråga att återkalla');
+    fireEvent.click(screen.getByRole('button', { name: 'Återkalla' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Anledning (obligatorisk)'), { target: { value: 'Inaktuell' } });
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Återkalla')!);
+    await screen.findByText('Anledning: Inaktuell');
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Redovisa beslut' })).toBeNull();
+    await expectRetractedShownThenHidden('Fråga att återkalla', 'Inaktuell');
+  });
+
+  it('staff get no retract button on a request someone else wrote (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m21-d5-2' });
+    await seedRequest(store, 'req-d5-foreign', { ...openRequest, question: 'Annans fråga' }, 'fn-1');
+    component(actorFor('staff_member'), store);
+    await screen.findByText('Annans fråga');
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).toBeNull();
+  });
+
+  it('a retracted decision is shown struck through with its reason; the request is open again (D5)', async () => {
+    const store = new LocalStore({ userId: 'user-m21-d5-3' });
+    await seedRequest(store, 'req-d5-dec', { ...openRequest, question: 'Fråga med beslut' });
+    await seedRetracted(store, {
+      entityId: 'dec-d5-retracted',
+      entityType: 'decision',
+      incidentId: INCIDENT,
+      payload: {
+        requestId: 'req-d5-dec',
+        text: 'Felaktigt beslut',
+        decidedByUserId: 'user-dm',
+        decidedAt: new Date().toISOString(),
+        mandate: 'decision_maker',
+      },
+      reason: 'Fel ärende',
+    });
+    component(actorFor('decision_maker'), store);
+    await screen.findByText('Fråga med beslut');
+    expect(screen.getAllByText('Öppen').length).toBeGreaterThan(0);
+    await expectRetractedShownThenHidden('Felaktigt beslut', 'Fel ärende');
   });
 
   it('observer sees the request but no write buttons', async () => {

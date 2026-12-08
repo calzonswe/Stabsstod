@@ -15,6 +15,8 @@ import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { member, metaWrapper } from '../testMeta.js';
+import { seedRetracted } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m16';
 const CHIEF: Actor = {
@@ -124,6 +126,29 @@ describe('Logbook (offline-first write path)', () => {
     });
     const pending = await store.getPendingOutbox();
     expect(pending[0].record.functionId).toBe('fn-genomforande');
+  });
+
+  it('a retracted entry shows its reason, stays searchable, and the toggle hides it (D5)', async () => {
+    const store = makeLocalStore('user-m16-d5');
+    await seedRetracted(store, {
+      entityId: 'log-d5-retracted',
+      entityType: 'log_entry',
+      incidentId: INCIDENT,
+      payload: { text: 'Felaktig loggpost', category: 'info', eventTime: new Date().toISOString(), visibility: 'incident' },
+      reason: 'Fel insats',
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Felaktig loggpost');
+    // Searchable by its original text.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'felaktig' } });
+    expect(screen.getByText('Felaktig loggpost')).toBeInTheDocument();
+    // No retract button on an already retracted entry.
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).toBeNull();
+    await expectRetractedShownThenHidden('Felaktig loggpost', 'Fel insats');
   });
 
   it('retracted entry is shown struck through', async () => {

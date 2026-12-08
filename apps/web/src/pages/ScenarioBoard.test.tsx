@@ -14,6 +14,7 @@ import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, groupScenarios, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
+import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m19';
 const CHIEF: Actor = { userId: 'user-1', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] };
@@ -204,7 +205,7 @@ describe('ScenarioBoard', () => {
     });
   });
 
-  it('retracting with a reason removes the scenario from the grid', async () => {
+  it('retracting with a reason shows the scenario struck through with the reason (D5)', async () => {
     const store = makeStore('user-m19-4');
     const first = await seedScenario(store, 'scenario-retract', {
       ...baseScenario,
@@ -248,10 +249,8 @@ describe('ScenarioBoard', () => {
       expect(retract.parentIds).toContain(first.id);
     });
 
-    await waitFor(() => {
-      expect(screen.queryByText('Scenarie att ta bort')).toBeNull();
-      expect(screen.getByText('Inga scenarier än.')).toBeInTheDocument();
-    });
+    await screen.findByText('Anledning: Bedöms inte längre aktuell');
+    await expectRetractedShownThenHidden('Scenarie att ta bort', 'Bedöms inte längre aktuell');
   });
 
   it('groupScenarios keeps fixed horizon order for a full grid', () => {

@@ -31,12 +31,20 @@ import { resolvePermissions } from '../entityPermissions.js';
 import {
   canCreate,
   canEditEntity,
+  canRetractEntity,
   defaultFunctionIdFor,
   writableFunctionIds,
   writeBlockReason,
 } from '../writeContext.js';
 import { WriteHint } from '../components/WriteControls.js';
-import { withConflictedRetractions } from '../conflictVisibility.js';
+import { withRetractions } from '../conflictVisibility.js';
+import {
+  RetractDialog,
+  RetractedNote,
+  RETRACTED_TEXT,
+  ShowRetractedToggle,
+  useShowRetracted,
+} from '../components/Retracted.js';
 
 export interface TasksProps {
   store: LocalStore | null;
@@ -64,7 +72,7 @@ export default function Tasks({
   incidentStatus,
 }: TasksProps) {
   const { t } = useTranslation();
-  const { tasks, loading, error, createTask, moveTask, refresh } = useTasks(
+  const { tasks, loading, error, createTask, moveTask, retractTask, refresh } = useTasks(
     store,
     incidentId,
     authorId,
@@ -97,24 +105,34 @@ export default function Tasks({
     />
   );
 
-  const activeTasks = useMemo(
+  // D5 (§5.2): retracted tasks are shown struck through with the reason
+  // unless toggled off; a conflicted retraction always stays visible (B9).
+  const [showRetracted, setShowRetracted] = useShowRetracted();
+  const [retractFor, setRetractFor] = useState<string | null>(null);
+  const shownTasks = useMemo(
     () =>
-      // B9: a retracted task whose retraction is in conflict stays visible.
-      withConflictedRetractions(tasks, (id) => tasks.find((x) => x.entityId === id)).filter(
-        (v) => !v.retracted && v.current,
+      withRetractions(tasks, (id) => tasks.find((x) => x.entityId === id), showRetracted).filter(
+        (v) => v.current,
       ),
-    [tasks],
+    [tasks, showRetracted],
+  );
+  const activeTasks = useMemo(() => shownTasks.filter((v) => !v.retracted), [shownTasks]);
+  const retractableTask = (view: TaskView & { retracted: boolean }) =>
+    !view.retracted && canRetractEntity(actor, 'task', view, incidentStatus);
+  const retractReasons = useMemo(
+    () => new Map(shownTasks.map((v) => [v.entityId, v.retracted ? v.retractReason : undefined])),
+    [shownTasks],
   );
 
   const visible = useMemo(
     () =>
-      activeTasks.filter(
+      shownTasks.filter(
         (v) =>
           functionFilter === 'all' ||
           (v.current?.payload as TaskPayload | undefined)
             ?.assigneeFunctionId === functionFilter,
       ),
-    [activeTasks, functionFilter],
+    [shownTasks, functionFilter],
   );
 
   // New tasks (plan.md §7): the record's functionId is the writer's own
@@ -192,6 +210,7 @@ export default function Tasks({
         </div>
       </div>
       <WriteHint reason={blockReason} />
+      <ShowRetractedToggle value={showRetracted} onChange={setShowRetracted} />
 
       {/* Colour conventions — shown as legend only (plan.md §10 M22). */}
       <div className="text-xs text-slate-500">{t('tasks.legend')}</div>
@@ -219,6 +238,9 @@ export default function Tasks({
           functions={functions}
           onMove={moveTask}
           renderActions={renderActions}
+          retractReasons={retractReasons}
+          canRetract={retractableTask}
+          onRetract={setRetractFor}
         />
       ) : (
         <Stabsarbetsplan
@@ -226,6 +248,13 @@ export default function Tasks({
           functions={functions}
           byEntity={byEntity}
           renderActions={renderActions}
+          retractReasons={retractReasons}
+        />
+      )}
+      {retractFor && (
+        <RetractDialog
+          onConfirm={(reason) => retractTask(retractFor, reason)}
+          onClose={() => setRetractFor(null)}
         />
       )}
     </section>
@@ -242,9 +271,16 @@ function TaskCard({
   parentTitle,
   onMove,
   actions,
+  retractReason,
+  canRetract,
+  onRetract,
 }: {
   task: TaskView;
   actions: ReactNode;
+  /** Set (string or null) when the task is shown as retracted (D5). */
+  retractReason?: string | null;
+  canRetract: boolean;
+  onRetract: () => void;
   functions: { id: string; name: string }[];
   actor: Actor | null;
   incidentStatus?: string;
@@ -258,9 +294,11 @@ function TaskCard({
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const payload = task.current?.payload as TaskPayload;
-  const overdue = isTaskOverdue(payload, new Date());
+  const retracted = retractReason !== undefined;
+  const overdue = !retracted && isTaskOverdue(payload, new Date());
   const movableTo = TASK_STATUS_ORDER.filter(
     (s) =>
+      !retracted &&
       s !== payload.status &&
       canEditEntity(actor, 'task', task, { ...payload, status: s }, incidentStatus),
   );
@@ -269,7 +307,7 @@ function TaskCard({
     <div
       className={`border rounded p-2 space-y-1 text-sm ${
         overdue ? 'border-red-400 bg-red-50' : 'border-slate-200'
-      }`}
+      } ${retracted ? `opacity-70 ${RETRACTED_TEXT}` : ''}`}
     >
       <div className="flex items-start justify-between gap-2">
         <span className={`text-slate-900 font-medium ${overdue ? 'text-red-700' : ''}`}>
@@ -286,14 +324,25 @@ function TaskCard({
         {functionName(payload.assigneeFunctionId)}
         {payload.assigneeUserId ? ` · ${userName(payload.assigneeUserId)}` : ''}
       </div>
-      <div>{actions}</div>
+      {retracted && <RetractedNote reason={retractReason ?? null} />}
+      <div className="flex flex-wrap items-center gap-1">
+        {actions}
+        {canRetract && (
+          <button
+            onClick={onRetract}
+            className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"
+          >
+            {t('history.retract')}
+          </button>
+        )}
+      </div>
       {payload.due && (
         <div className={`text-xs ${overdue ? 'text-red-700 font-medium' : 'text-red-600'}`}>
           {t('tasks.due')}: {formatDateTime(payload.due, lang, tz)}
           {overdue && <span className="ml-1">({t('tasks.overdue')})</span>}
         </div>
       )}
-      {actor && (
+      {actor && !retracted && (
         <select
           value={payload.status}
           onChange={(e) =>
@@ -323,6 +372,9 @@ function KanbanBoard({
   functions,
   onMove,
   renderActions,
+  retractReasons,
+  canRetract,
+  onRetract,
 }: {
   tasks: TaskView[];
   actor: Actor | null;
@@ -330,6 +382,9 @@ function KanbanBoard({
   functions: { id: string; name: string }[];
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
   renderActions: (view: TaskView) => ReactNode;
+  retractReasons: Map<string, string | null | undefined>;
+  canRetract: (view: TaskView) => boolean;
+  onRetract: (entityId: string) => void;
 }) {
   const { t } = useTranslation();
   const payloads = tasks.map(
@@ -368,6 +423,9 @@ function KanbanBoard({
                   }
                   onMove={onMove}
                   actions={renderActions(view)}
+                  retractReason={retractReasons.get(view.entityId)}
+                  canRetract={canRetract(view)}
+                  onRetract={() => onRetract(view.entityId)}
                 />
               ))
           )}
@@ -384,11 +442,13 @@ function Stabsarbetsplan({
   functions,
   byEntity,
   renderActions,
+  retractReasons,
 }: {
   tasks: TaskView[];
   functions: { id: string; name: string }[];
   byEntity: Map<string, TaskView>;
   renderActions: (view: TaskView) => ReactNode;
+  retractReasons: Map<string, string | null | undefined>;
 }) {
   const { t, i18n } = useTranslation();
   const { functionName: metaFunctionName, userName } = useMemberNames();
@@ -415,18 +475,23 @@ function Stabsarbetsplan({
         <tbody>
           {tasks.map((v) => {
             const p = v.current?.payload as TaskPayload;
-            const overdue = isTaskOverdue(p, new Date());
+            const reason = retractReasons.get(v.entityId);
+            const retracted = reason !== undefined;
+            const overdue = !retracted && isTaskOverdue(p, new Date());
             const isSub = !!p.parentTaskId && byEntity.has(p.parentTaskId);
             return (
               <tr
                 key={v.entityId}
-                className={`border-b border-slate-100 ${overdue ? 'bg-red-50' : ''}`}
+                className={`border-b border-slate-100 ${overdue ? 'bg-red-50' : ''} ${
+                  retracted ? `opacity-70 ${RETRACTED_TEXT}` : ''
+                }`}
               >
                 <td className="py-1 pr-2">
                   <span className={isSub ? 'pl-4 text-slate-500' : ''}>
                     {isSub ? '↳ ' : ''}
                     {p.title}
                   </span>{' '}
+                  {retracted && <RetractedNote reason={reason ?? null} />}
                   {renderActions(v)}
                 </td>
                 <td className="py-1 pr-2 text-slate-600">
