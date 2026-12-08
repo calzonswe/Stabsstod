@@ -355,6 +355,11 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
     if (!parsed.success) {
       return reply.status(400).send({ error: 'invalid input', details: parsed.error });
     }
+    // A closed incident is read-only (plan.md M36), its function names too (D5).
+    const { rows: statusRows } = await pool.query('SELECT status FROM incidents WHERE id = $1', [id]);
+    if (statusRows[0]?.status === 'closed') {
+      return reply.status(409).send({ error: 'incident is closed' });
+    }
     await pool.query('UPDATE staff_functions SET name = $1 WHERE id = $2 AND incident_id = $3', [
       parsed.data.name,
       functionId,

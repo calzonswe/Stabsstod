@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { can, type Actor, type IncidentRole } from '@stabsstod/shared';
+import { type Actor, type IncidentRole } from '@stabsstod/shared';
 import MemberEditor from './MemberEditor.js';
 import Logbook from './Logbook.js';
 import FactBoard from './FactBoard.js';
@@ -178,11 +178,8 @@ export default function IncidentWorkspace() {
         }
       : null;
 
-  // Permission checks using can()
-  const canWriteMission = actor
-    ? can(actor, 'write', { entityType: 'mission', incidentId: id!, functionId: null }, {})
-    : false;
-
+  // Function names: chief/deputy (or admin) of an open incident — the same
+  // rule the API enforces on PATCH .../functions/:id (D5).
   const isChiefOrDeputy = incident?.role === 'chief_of_staff' || incident?.role === 'deputy_chief';
   const isAdmin = user?.role === 'admin';
 
@@ -515,7 +512,7 @@ export default function IncidentWorkspace() {
                 {functions.map((f) => (
                   <div key={f.id} className="flex items-center gap-4">
                     <span className="w-20 text-sm text-slate-600 font-medium">{f.name}</span>
-                    {isChiefOrDeputy || isAdmin || canWriteMission ? (
+                    {(isChiefOrDeputy || isAdmin) && incident.status !== 'closed' ? (
                       <input
                         type="text"
                         defaultValue={f.name}

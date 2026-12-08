@@ -22,6 +22,7 @@ const INCIDENT_ID = 'inc-redirect';
 // The incident role of the signed-in user (the API reports it in the
 // incident payload).
 let incidentRole = 'staff_member';
+let incidentStatus = 'active';
 
 function incidentResponse() {
   return {
@@ -30,7 +31,7 @@ function incidentResponse() {
       name: 'Incident M33',
       type: null,
       startedAt: new Date().toISOString(),
-      status: 'active',
+      status: incidentStatus,
       createdBy: 'user-staff',
       createdAt: new Date().toISOString(),
       role: incidentRole,
@@ -74,6 +75,7 @@ function renderWorkspace() {
 describe('Incident workspace role-specific landing (M33)', () => {
   beforeEach(() => {
     incidentRole = 'staff_member';
+    incidentStatus = 'active';
     sessionStorage.clear();
     vi.stubGlobal(
       'fetch',
@@ -137,5 +139,31 @@ describe('Incident workspace role-specific landing (M33)', () => {
     expect(screen.getByRole('heading', { name: 'Funktioner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Läge' }));
     expect(screen.queryByRole('heading', { name: 'Medlemmar' })).toBeNull();
+  });
+
+  async function openStab() {
+    sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
+    sessionStorage.setItem(`dashboard-visited-${INCIDENT_ID}`, '1');
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    fireEvent.click(screen.getByRole('button', { name: 'Stab' }));
+    await screen.findByRole('heading', { name: 'Funktioner' });
+  }
+
+  it('offers the function rename field only to chief/deputy of an open incident (D5.c)', async () => {
+    incidentRole = 'decision_maker';
+    await openStab();
+    expect(screen.queryByRole('textbox', { name: 'Funktionsnamn' })).toBeNull();
+    cleanup();
+
+    incidentRole = 'chief_of_staff';
+    await openStab();
+    expect(screen.getByRole('textbox', { name: 'Funktionsnamn' })).toBeInTheDocument();
+    cleanup();
+
+    incidentRole = 'chief_of_staff';
+    incidentStatus = 'closed';
+    await openStab();
+    expect(screen.queryByRole('textbox', { name: 'Funktionsnamn' })).toBeNull();
   });
 });

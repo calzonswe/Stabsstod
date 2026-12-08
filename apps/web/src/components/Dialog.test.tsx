@@ -72,4 +72,32 @@ describe('Dialog', () => {
     // Focus moves to an element in the document (not trapped in removed dialog).
     expect(document.activeElement).not.toBeNull();
   });
+
+  it('Escape closes only the top dialog when dialogs are stacked (D5.b)', () => {
+    const outerClose = vi.fn();
+    function Stacked() {
+      const [innerOpen, setInnerOpen] = useState(false);
+      return (
+        <I18nextProvider i18n={i18n}>
+          <Dialog title="Outer" onClose={outerClose}>
+            <button onClick={() => setInnerOpen(true)}>Open inner</button>
+            {innerOpen && (
+              <Dialog title="Inner" onClose={() => setInnerOpen(false)}>
+                <button>Inner button</button>
+              </Dialog>
+            )}
+          </Dialog>
+        </I18nextProvider>
+      );
+    }
+    render(<Stacked />);
+    fireEvent.click(screen.getByText('Open inner'));
+    expect(screen.getByRole('dialog', { name: 'Inner' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Inner' })).not.toBeInTheDocument();
+    expect(outerClose).not.toHaveBeenCalled();
+    // The next Escape closes the outer one.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(outerClose).toHaveBeenCalledTimes(1);
+  });
 });

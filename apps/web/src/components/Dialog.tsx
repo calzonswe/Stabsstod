@@ -16,6 +16,11 @@ import { useTranslation } from 'react-i18next';
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Open dialogs in opening order (D5.b). Only the top one reacts to Escape
+// and Tab, so Escape in a dialog opened from another dialog closes just the
+// inner one.
+const openDialogs: symbol[] = [];
+
 export interface DialogProps {
   title: string;
   onClose: () => void;
@@ -37,10 +42,13 @@ export function Dialog({ title, onClose, children, widthClass = 'max-w-md' }: Di
     const box = boxRef.current;
     if (!box) return;
 
+    const me = Symbol('dialog');
+    openDialogs.push(me);
     const focusables = () => Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE));
     (focusables()[0] ?? box).focus();
 
     function onKeyDown(e: KeyboardEvent) {
+      if (openDialogs[openDialogs.length - 1] !== me) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         onCloseRef.current();
@@ -65,6 +73,8 @@ export function Dialog({ title, onClose, children, widthClass = 'max-w-md' }: Di
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
+      const at = openDialogs.indexOf(me);
+      if (at >= 0) openDialogs.splice(at, 1);
       previouslyFocused?.focus();
     };
   }, []);

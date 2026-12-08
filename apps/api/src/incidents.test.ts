@@ -277,6 +277,22 @@ describe('incidents, members, functions', () => {
       });
       expect(res.statusCode).toBe(403);
     });
+
+    it('returns 409 when the incident is closed (D5)', async () => {
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+      await pool.query(`UPDATE incidents SET status = 'closed' WHERE id = $1`, [incidentId]);
+      await pool.end();
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/incidents/${incidentId}/functions/${functionId}`,
+        headers: {
+          cookie: `session=${adminToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'Efter stängning' }),
+      });
+      expect(res.statusCode).toBe(409);
+    });
   });
 
   describe('POST /api/incidents/:id/members (admin add member)', () => {
