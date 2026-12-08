@@ -1,0 +1,56 @@
+# Example: nginx in front of Stabsstöd.
+#
+# NOT run against a real nginx by the project team (see docs/reverse-proxy.md,
+# "How to verify your proxy"). Check it with the steps in that document before
+# you rely on it.
+#
+# Replace: server_name, the certificate paths, and the address after proxy_pass
+# (127.0.0.1:3000 is where the api container listens on the same machine; if
+# nginx runs on another machine, use the server's address and set BIND_ADDRESS
+# in .env accordingly).
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name stabsstod.example.internal;
+
+    ssl_certificate     /etc/nginx/certs/stabsstod.crt;   # from your internal CA
+    ssl_certificate_key /etc/nginx/certs/stabsstod.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # Must be at least MAX_UPLOAD_MB from .env (default 25), plus a little room.
+    client_max_body_size 30m;
+
+    # Live updates (Server-Sent Events): one long-lived response per open screen.
+    # Buffering must be off or updates arrive in big delayed lumps (or never).
+    location /api/events {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection '';
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        proxy_set_header Host $host;
+        # $remote_addr (not $proxy_add_x_forwarded_for): replaces anything the
+        # client sent, so nobody can fake their address to dodge the login lockout.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # Everything else: the web app, the API, map files.
+    # Do not add proxy_cache here and do not add your own Cache-Control for
+    # /sw.js or /index.html: the app already sends the right cache headers.
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+
+server {                                  # redirect plain HTTP to HTTPS
+    listen 80;
+    server_name stabsstod.example.internal;
+    return 301 https://$host$request_uri;
+}

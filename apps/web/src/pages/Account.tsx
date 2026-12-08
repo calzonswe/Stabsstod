@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Dialog } from '../components/Dialog.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { OfflineDiagnostic } from '../components/OfflineDiagnostic.js';
 
 
 interface SessionInfo {
@@ -134,6 +135,8 @@ export default function Account() {
           </table>
         )}
       </section>
+
+      <OfflineDiagnostic />
 
       <section className="mt-6 border border-red-200 rounded-lg p-4">
         <h2 className="font-semibold text-red-700">{t('account.logoutAll')}</h2>

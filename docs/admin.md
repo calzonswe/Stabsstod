@@ -1,38 +1,17 @@
 # Admin guide — Stabsstöd
 
-Covers Caddy CA trust, user/incident management, sync, backup, and day-to-day
+Covers HTTPS and offline mode, user/incident management, sync, backup, and day-to-day
 operations. Swedish is the default UI language; English is available via the
 language switch in the header.
 
-## 1. Caddy CA and HTTPS
+## 1. HTTPS and offline mode
 
-Caddy terminates TLS with `tls internal`, issuing its own root CA. Client
-devices must trust this CA for service workers (and therefore offline mode) to
-install.
+HTTPS is provided by your organisation's reverse proxy; Stabsstöd has none of its own.
+Offline mode needs devices to trust the proxy's certificate. Everything about this
+(proxy requirements, example nginx file, installing a CA certificate on each type of
+device, checking that it works) is in [reverse-proxy.md](reverse-proxy.md).
 
-### Fetching the CA certificate
-
-The CA cert is served by Caddy at:
-
-```
-https://<server-hostname>:/cadavercert
-```
-
-(Or export it from the running Caddy container: the certificate file is under
-the Caddy data path, typically `/data/caddy/authorities/local/root.crt`.)
-
-### Installing on a device
-
-- **Linux**: copy the `.crt` to `/usr/local/share/ca-certificates/` and run
-  `update-ca-certificates`.
-- **Windows**: import into "Trusted Root Certification Authorities" (certlm.msc).
-- **macOS**: add to Keychain Access and set trust to "Always Trust".
-- **iOS/Android**: install the profile/certificate and enable full trust for SSL.
-
-After install, open `https://<server-hostname>/` on the device. The service
-worker registers and the app works offline. The header shows an offline
-indicator when there is no network, and an in-app diagnostic reports
-"Offline support: active / not available — why".
+On any device, the **Konto** page shows "Offline-stöd: aktivt" or "inte tillgängligt" and the reason.
 
 ## 2. Bootstrap admin and first login
 

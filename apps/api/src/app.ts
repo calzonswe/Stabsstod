@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { STATUS_CODES } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyInstance } from 'fastify';
@@ -32,7 +32,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const config = opts.config ?? loadConfig();
   const pool = opts.pool ?? new Pool({ connectionString: config.DATABASE_URL });
 
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, trustProxy: config.TRUST_PROXY });
 
   // ---------------------------------------------------------------------------
   // Security headers (plan.md §7 / M38). Set on every response from this
@@ -97,13 +97,30 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const webAvailable = existsSync(webDist);
   if (webAvailable) {
     await app.register(async (scope) => {
-      scope.register(fastifyStatic, { root: webDist });
+      // Cache rules (docs/reverse-proxy.md): hashed files under /assets/ never
+      // change, so browsers may keep them for a year; everything else (sw.js,
+      // index.html, manifest, icons) must be re-checked every time, otherwise a
+      // device could keep running an old app after an update.
+      scope.register(fastifyStatic, {
+        root: webDist,
+        cacheControl: false,
+        setHeaders: (reply, filePath) => {
+          const isHashedAsset = filePath.startsWith(join(webDist, 'assets') + sep);
+          reply.header(
+            'Cache-Control',
+            isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+          );
+        },
+      });
       scope.setNotFoundHandler(async (req, reply) => {
         const wantsHtml =
           req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html');
         if (wantsHtml) {
           const html = await readFile(join(webDist, 'index.html'), 'utf8');
-          return reply.type('text/html; charset=utf-8').send(html);
+          return reply
+            .header('Cache-Control', 'no-cache')
+            .type('text/html; charset=utf-8')
+            .send(html);
         }
         return reply.code(404).send({
           message: 'Not Found',

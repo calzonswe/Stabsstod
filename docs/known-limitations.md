@@ -10,9 +10,10 @@ optimisation is done before tests pass.
 
 ## Service workers need HTTPS
 
-Without the Caddy CA installed on client devices, offline mode will not work.
-This is explained in the README and visible via an in-app diagnostic
-("Offline support: active / not available — why").
+Without HTTPS that devices trust (your reverse proxy's certificate), offline mode will
+not work. This is explained in docs/reverse-proxy.md and visible on the Account page
+("Offline support: active / not available — why"). The example nginx configuration has
+not been run against a real nginx by the project team.
 
 ## Map data size and glyph hosting
 

@@ -951,5 +951,13 @@
   "write.noFunction": "You are not placed in any function. Ask the administrator to add you.",
   "write.closed": "The incident is closed – read only.",
   "write.function": "Write for",
-  "write.wholeIncident": "Whole incident"
+  "write.wholeIncident": "Whole incident",
+  "offlineDiagnostic.title": "Offline support",
+  "offlineDiagnostic.checking": "Checking…",
+  "offlineDiagnostic.active": "Offline support: active",
+  "offlineDiagnostic.unavailable": "Offline support: not available",
+  "offlineDiagnostic.reason.notHttps": "The page is not HTTPS. Open the app through the secure address (https://…) and make sure this device trusts the certificate.",
+  "offlineDiagnostic.reason.noSupport": "The browser does not support offline mode. Use a current version of Chrome, Edge, Firefox or Safari.",
+  "offlineDiagnostic.reason.notRegistered": "The offline engine is not installed yet. Reload the page once and wait a few seconds.",
+  "offlineDiagnostic.reason.error": "The offline engine could not be checked"
 }

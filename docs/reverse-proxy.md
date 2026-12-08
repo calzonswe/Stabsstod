@@ -1,0 +1,177 @@
+# Reverse proxy: HTTPS in front of Stabsstöd
+
+Stabsstöd does not include its own HTTPS server. Your organisation's reverse proxy
+(a "reverse proxy" is a program, for example nginx, that receives the browsers'
+secure connections and passes them on to the app) provides HTTPS.
+
+**Why this matters:** offline mode only works on a secure page. Browsers refuse to run the
+"service worker" (the small program in the browser that keeps the app working without
+network) on plain `http://` pages, except on the machine itself (`localhost`). If the
+proxy is set up wrong, the app looks fine but offline mode silently does not work.
+
+> **Honest note:** the example nginx file in `deploy/nginx/stabsstod.conf.example` was
+> **not run against a real nginx** by the project team (the nginx image could not be
+> downloaded without your consent). The app side was tested (see the last section).
+> Please run the checks in "How to verify your proxy" once after setting it up.
+
+## The five requirements
+
+Your proxy must do all five. The binding list is also in `docs/decisions.md`.
+
+1. **HTTPS with a certificate the devices trust.** Without trust, the browser warns and
+   the service worker is refused, so offline mode is off. See "Certificates" below.
+2. **No buffering of `/api/events`, and a long read timeout (1 hour or more).** This is the
+   live-updates channel: one connection per open screen that stays open all day. A
+   proxy that collects ("buffers") the answer before passing it on makes live updates
+   arrive late or not at all. The app also sends the header `X-Accel-Buffering: no`,
+   which nginx obeys, but set it in the proxy as well.
+3. **Pass on the client address** (`X-Forwarded-For`) and the protocol
+   (`X-Forwarded-Proto`). Otherwise the app thinks everybody comes from the proxy, and the
+   login lockout (5 wrong passwords per minute) would lock out everybody at once, or the
+   audit log would show only the proxy's address. Then set `TRUST_PROXY=true` (below).
+4. **Allow request bodies of at least `MAX_UPLOAD_MB`** (default 25 MB), for photo and
+   file uploads. In nginx this is `client_max_body_size`. The example uses 30 MB.
+5. **Do not cache `/sw.js` or `/index.html` for long.** If a device keeps an old copy,
+   it keeps running an old app after an update. The app already sends
+   `Cache-Control: no-cache` for these files, so the simplest rule is: do not add any
+   caching in the proxy at all.
+
+## Certificates
+
+| Option | Good | Watch out for |
+| --- | --- | --- |
+| **Your organisation's internal CA, long validity (recommended)** | Works without internet. A certificate that lasts 2-5 years means no surprise expiry in the middle of an incident. | The CA's root certificate must be installed on every device (below), including private phones. |
+| **Public certificate (for example Let's Encrypt with DNS challenge)** | Devices already trust it, nothing to install. | It must be renewed every 60-90 days and renewal needs internet. If renewal silently fails, offline mode and logins break on the expiry date. The name must exist in public DNS. |
+
+If you think like an alarm engineer: the internal CA has fewer things that can fail on
+the worst day. Put the certificate's expiry date in a calendar with a reminder.
+
+### Installing the CA certificate on devices
+
+Ask your IT department for the **root certificate file** (`.crt` or `.cer`; the public
+part only, never the private key). Then:
+
+- **Windows:** double-click the file, choose "Install Certificate", "Local Machine",
+  "Place all certificates in the following store", "Trusted Root Certification
+  Authorities". Restart the browser.
+- **macOS:** double-click the file (opens Keychain Access), add it to "System", open it,
+  expand "Trust" and set "When using this certificate" to "Always Trust". Restart the browser.
+- **iPhone / iPad:** open the file (for example from a mail or a web link), allow the
+  profile download, install it under Settings, "Profile Downloaded". Then go to
+  Settings, General, About, "Certificate Trust Settings" and switch the certificate on.
+- **Android:** Settings, Security, "Encryption and credentials", "Install a
+  certificate", "CA certificate", pick the file. (Menu names vary a little by phone.)
+- **Linux (Chrome/Chromium use their own list):** in Chrome open
+  `chrome://settings/certificates`, tab "Authorities", import. For the system:
+  copy the file to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
+- **Firefox** (any system): Settings, Privacy and Security, "View Certificates",
+  "Authorities", import, tick "Trust this CA to identify websites".
+
+Managed company devices usually get the root certificate automatically; check with IT first.
+
+## Settings in `.env` on the Stabsstöd server
+
+Open `.env` in the project folder and set:
+
+```
+# Tell the app a proxy is in front, so it uses the real client address.
+TRUST_PROXY=true
+
+# Which network address the app listens on:
+#   127.0.0.1   the proxy runs on the SAME machine (safest; nothing else can reach the app)
+#   0.0.0.0     the proxy runs on ANOTHER machine; then use a firewall so that only
+#               the proxy machine may connect to port 3000
+BIND_ADDRESS=127.0.0.1
+```
+
+Important: with `TRUST_PROXY=true` the app believes the `X-Forwarded-For` header. So
+**only the proxy may reach port 3000**; otherwise anyone could fake their address.
+Leave `TRUST_PROXY=false` if people connect straight to the app. Apply the change with
+`docker compose up -d` in the project folder.
+
+## Example nginx configuration
+
+The file is `deploy/nginx/stabsstod.conf.example`. Copy it into nginx's configuration
+folder (often `/etc/nginx/conf.d/stabsstod.conf`), then change the server name, the
+two certificate paths, and, if nginx is on another machine, the address after `proxy_pass`.
+Test the file and reload:
+
+```
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Using another proxy (Traefik, HAProxy, Apache)? Translate the five requirements above;
+the nginx file shows what each one looks like.
+
+## How to verify your proxy
+
+Do this once after setup, and again after any proxy change. Replace `stabsstod.example.internal`
+with your address.
+
+**1. The certificate and the redirect (from a computer that trusts your CA):**
+
+```
+curl -I http://stabsstod.example.internal/
+curl -I https://stabsstod.example.internal/
+```
+
+- First command: expect `301` and a `Location: https://...` line.
+- Second command: expect `200`. If curl says "certificate problem", the computer does
+  not trust your CA yet (requirement 1).
+
+**2. Cache rules (requirement 5):**
+
+```
+curl -I https://stabsstod.example.internal/sw.js
+curl -I https://stabsstod.example.internal/
+```
+
+Both must show `Cache-Control: no-cache`. If you see `max-age=` with a big number, the
+proxy is adding its own caching: remove it.
+
+**3. Live updates are not buffered (requirement 2).** Sign in in a browser and open an
+incident. Then, in the browser's developer tools (press F12), open "Network" and click
+the request named `events`. It must stay "pending" (never finishes) and its "EventStream"
+tab must show a line every ~20 seconds. Quick check without a login: this command should
+answer `401` immediately (not hang, not `502`/`504`):
+
+```
+curl -i https://stabsstod.example.internal/api/events?incidentId=x
+```
+
+**4. The client address (requirement 3):** make 6 wrong login attempts in a row with the
+same username from one device. The 6th must say "too many login attempts" (429). Then try
+the same username from a **second device**: it must still get "wrong password" (401), not
+429. If the second device is also blocked, `TRUST_PROXY` is not `true`, or the proxy does
+not send `X-Forwarded-For`. (Wait one minute for the block to expire.)
+
+**5. Uploads (requirement 4):** attach a photo of about 20 MB to a log entry. If you see
+"413 Request Entity Too Large", raise `client_max_body_size`.
+
+**6. Offline mode on a real device:** open the app over `https://`, sign in, open
+**Konto** (Account). Under "Offline-stöd" it must say **Offline-stöd: aktivt**. If it
+says "inte tillgängligt", the reason is written under it, for example "Sidan är inte
+HTTPS" (certificate or address problem). Finally, switch off the device's Wi-Fi, reload the
+page: the app must still open.
+
+**Checklist**
+
+- [ ] `http://` redirects to `https://`
+- [ ] No certificate warning on any device that will be used
+- [ ] `/sw.js` and `/` show `Cache-Control: no-cache`
+- [ ] `events` request stays open and delivers a heartbeat
+- [ ] Second device not locked out by the first (TRUST_PROXY works)
+- [ ] 20 MB upload works
+- [ ] Konto page says "Offline-stöd: aktivt" on a phone and a computer
+- [ ] Certificate expiry date is in a calendar
+
+## What the project team did test
+
+- The app's own behaviour with automated tests: with `TRUST_PROXY=true` two different
+  `X-Forwarded-For` addresses get separate login lockout budgets; with `false` a faked
+  header is ignored; `/sw.js`, `/index.html` and page navigations send `no-cache`;
+  `/assets/*` sends `immutable`; the live-updates answer carries `X-Accel-Buffering: no`.
+- Offline mode end to end in the browser test over `http://localhost` (which counts as a
+  secure page): the service worker controls the page and the app works with the network cut.
+- **Not tested:** the example nginx file against a real nginx, and a real internal CA.

@@ -951,5 +951,13 @@
   "write.noFunction": "Du är inte placerad i någon funktion. Be administratören lägga till dig.",
   "write.closed": "Insatsen är avslutad – endast läsning.",
   "write.function": "Skriv för",
-  "write.wholeIncident": "Hela insatsen"
+  "write.wholeIncident": "Hela insatsen",
+  "offlineDiagnostic.title": "Offline-stöd",
+  "offlineDiagnostic.checking": "Kontrollerar…",
+  "offlineDiagnostic.active": "Offline-stöd: aktivt",
+  "offlineDiagnostic.unavailable": "Offline-stöd: inte tillgängligt",
+  "offlineDiagnostic.reason.notHttps": "Sidan är inte HTTPS. Öppna appen via den säkra adressen (https://…) och se till att enheten litar på certifikatet.",
+  "offlineDiagnostic.reason.noSupport": "Webbläsaren stöder inte offline. Använd en aktuell version av Chrome, Edge, Firefox eller Safari.",
+  "offlineDiagnostic.reason.notRegistered": "Offline-motorn är ännu inte installerad. Ladda om sidan en gång och vänta några sekunder.",
+  "offlineDiagnostic.reason.error": "Offline-motorn kunde inte kontrolleras"
 }

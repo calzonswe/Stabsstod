@@ -79,11 +79,13 @@ Fix it with one command, which makes the database use the password now in `.env`
 
 Wait about 15 seconds, then run `docker compose ps`; both should say `healthy`.
 
-### Behind a reverse proxy
+### Behind a reverse proxy (HTTPS)
 
-If you put a reverse proxy (for example Caddy or nginx) in front of the app, set
-`TRUST_PROXY=true` in `.env` so the app sees each user's real address, and make sure
-only the proxy can reach port 3000. Leave it `false` if users connect directly.
+Stabsstöd has no HTTPS of its own: your organisation's reverse proxy provides it, and
+offline mode only works over HTTPS (or on `localhost`). In `.env` set `TRUST_PROXY=true`
+(and `BIND_ADDRESS`, see below) when a proxy is in front. The requirements, an example
+nginx file, certificate advice and a step-by-step check are in
+[docs/reverse-proxy.md](docs/reverse-proxy.md).
 
 ### 3. First login
 
@@ -122,22 +124,20 @@ first and sync to the server when the connection returns:
 - The service worker caches the app shell; installed on the home screen, the app opens
   even when offline.
 
-### 7. Trust the Caddy CA (offline mode on devices)
+### 7. HTTPS and offline mode on devices
 
-Service workers require a secure context (HTTPS). Caddy uses `tls internal`, issuing its
-own root CA. For the PWA to install and work offline on client devices, those devices
-must trust the Caddy CA:
+Service workers (the browser's offline engine) require a secure page. Your reverse proxy
+provides HTTPS; every device must trust its certificate. If your certificate comes from
+an internal CA, install the CA's root certificate on each device. Step-by-step
+instructions for Windows, macOS, iPhone, Android and Linux are in
+[docs/reverse-proxy.md](docs/reverse-proxy.md).
 
-1. From a device on the same network, fetch the CA certificate from the Caddy instance
-   (the admin guide has the exact path: see [docs/admin.md](docs/admin.md)).
-2. Install it as a trusted root CA on the device.
-3. Open the app over `https://<server-hostname>/` — the service worker installs and
-   offline mode is available.
-4. An in-app diagnostic ("Offline support: active / not available — why") shows whether
-   the service worker is active.
+To see whether offline mode works on a device, open **Konto** (Account): the "Offline-stöd"
+box says "Offline-stöd: aktivt", or "inte tillgängligt" with the reason (for example
+"Sidan är inte HTTPS").
 
-Without the CA, the app still works over plain HTTP on `localhost`, but service workers
-—and therefore offline mode—will not install.
+Over plain HTTP on `localhost` the app works and offline mode works too, because
+browsers treat `localhost` as secure. From any other address, plain HTTP means no offline mode.
 
 ### 8. Backup and restore
 
