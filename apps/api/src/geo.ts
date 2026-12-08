@@ -62,6 +62,8 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
     }
 
     const q = parsed.data.q;
+    // "starts with q" pattern, with LIKE wildcards in the user's text escaped.
+    const prefix = q.replace(/[\\%_]/g, (c) => `\\${c}`) + '%';
 
     // Search places by name similarity.
     const placeRows = await pool.query<{
@@ -74,14 +76,18 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
       lan: string | null;
       bbox: string | null;
       sim: string;
+      rank: number;
+      population: number | null;
     }>(
-      `SELECT id, name, kind, lat, lon, kommun, lan, bbox,
-              similarity(name, $1) AS sim
+      `SELECT id, name, kind, lat, lon, kommun, lan, bbox, population,
+              similarity(name, $1) AS sim,
+              CASE WHEN lower(name) = lower($1) THEN 0
+                   WHEN name ILIKE $3 THEN 1 ELSE 2 END AS rank
        FROM places
-       WHERE name % $1
-       ORDER BY sim DESC, name
+       WHERE name % $1 OR name ILIKE $3
+       ORDER BY rank, sim DESC, population DESC NULLS LAST, name
        LIMIT $2`,
-      [q, SEARCH_LIMIT],
+      [q, SEARCH_LIMIT, prefix],
     );
 
     // Search admin areas by name similarity.
@@ -91,18 +97,25 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
       kind: string;
       geojson: unknown;
       sim: string;
+      rank: number;
     }>(
       `SELECT id, name, kind, geojson,
-              similarity(name, $1) AS sim
+              similarity(name, $1) AS sim,
+              CASE WHEN lower(name) = lower($1) THEN 0
+                   WHEN name ILIKE $3 THEN 1 ELSE 2 END AS rank
        FROM admin_areas
-       WHERE name % $1
-       ORDER BY sim DESC, name
+       WHERE name % $1 OR name ILIKE $3
+       ORDER BY rank, sim DESC, name
        LIMIT $2`,
-      [q, SEARCH_LIMIT],
+      [q, SEARCH_LIMIT, prefix],
     );
 
-    const results: GeoResult[] = [
+    type Ranked = GeoResult & { _rank: number; _sim: number; _pop: number };
+    const results: Ranked[] = [
       ...placeRows.rows.map((r) => ({
+        _rank: r.rank,
+        _sim: Number(r.sim),
+        _pop: r.population ?? 0,
         id: r.id,
         type: 'place' as const,
         name: r.name,
@@ -114,6 +127,9 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
         bbox: r.bbox,
       })),
       ...areaRows.rows.map((r) => ({
+        _rank: r.rank,
+        _sim: Number(r.sim),
+        _pop: 0,
         id: r.id,
         type: 'area' as const,
         name: r.name,
@@ -122,10 +138,23 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
       })),
     ];
 
-    // Combined sort by similarity (desc), then name.
-    results.sort((a, b) => b.name.localeCompare(a.name) || 0);
+    // Combined order: exact match, then prefix match, then trigram similarity
+    // (desc), then population (desc, when known), then name.
+    results.sort(
+      (a, b) =>
+        a._rank - b._rank ||
+        b._sim - a._sim ||
+        b._pop - a._pop ||
+        a.name.localeCompare(b.name, 'sv'),
+    );
 
-    return reply.send({ results, query: q });
+    return reply.send({
+      results: results.slice(0, SEARCH_LIMIT).map(({ _rank, _sim, _pop, ...r }) => {
+        void _rank; void _sim; void _pop;
+        return r;
+      }),
+      query: q,
+    });
   });
 
   // ---------------------------------------------------------------------------

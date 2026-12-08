@@ -35,7 +35,7 @@ COPY --from=build /app/apps/web/dist ./web
 COPY --from=build /app/drizzle ./drizzle
 COPY apps/api/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Writable data dirs owned by the unprivileged user (new volumes inherit this).
-RUN mkdir -p /data/attachments /app/data/maps && chown node:node /data/attachments
+RUN mkdir -p /data/attachments /app/data/maps /app/data/places && chown node:node /data/attachments
 USER node
 EXPOSE 3000
 ENTRYPOINT ["docker-entrypoint.sh"]

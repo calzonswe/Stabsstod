@@ -345,3 +345,19 @@ at run time. Rejected: staying on `tsx` (a development tool, whole toolchain in 
 by root makes the container stop at start with a clear message and the exact one-time
 command (`chown` only, no data is touched). Rejected: starting as root and changing
 ownership automatically (the container would run privileged code at every start).
+
+## C3: Offline place and kommun/län search data
+
+- **Chosen (owner decision D2):** OpenStreetMap Sweden extract (Geofabrik), converted on a
+  connected machine by `scripts/prepare-places.sh` to two GeoJSON files in `data/places/`.
+- **Rejected:** Lantmäteriet/SCB boundaries + OSM places (two sources, two licences);
+  places from the PMTiles layer (no polygons, new decoding dependency).
+- The importer (`dist/import-places.js`) reads plain GeoJSON, so the source can change
+  later without app changes. It upserts (migration 0008 adds unique keys, deduplicating
+  existing rows first) and fills each place's kommun/län by point-in-polygon in Node
+  (no PostGIS).
+- Search order: exact match, prefix match, trigram similarity, population.
+- Files are parsed with `JSON.parse` (limit 200 MB each); streaming was judged unnecessary
+  for a Sweden extract.
+- `markAsAffected` already writes through the outbox (fixed in B11, covered by
+  `GeoSearch.test.tsx`), so no change was needed here.

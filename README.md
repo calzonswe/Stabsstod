@@ -221,16 +221,25 @@ On a connected machine:
 ```
 docker compose build                  # builds stabsstod/api:latest
 scripts/fetch-map.sh                  # downloads data/maps/ (a few GB)
+scripts/prepare-places.sh             # downloads Sweden from OpenStreetMap (~700 MB) and
+                                      # makes data/places/places.geojson + areas.geojson
 docker save stabsstod/api:latest postgres:16 -o stabsstod-images.tar
 ```
 
-Move the repo, `stabsstod-images.tar`, `data/maps/`, and `.env` to the target. On the
-target (no internet needed):
+Move the repo, `stabsstod-images.tar`, `data/maps/`, `data/places/`, and `.env` to the
+target. On the target (no internet needed):
 
 ```
 docker load -i stabsstod-images.tar
 docker compose up -d                  # no --build: images are already present
+docker compose run --rm api node dist/import-places.js \
+  /app/data/places/places.geojson /app/data/places/areas.geojson
 ```
+
+The last command fills the place search ("Norrtälje", kommun and län). It prints
+`imported N places, M areas, skipped K`. Without it, place search finds nothing. It is
+safe to run again (for example after you copy newer files): nothing is duplicated.
+Each file may be at most 200 MB; a Sweden extract is far smaller.
 
 ### Password policy
 

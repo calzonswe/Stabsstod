@@ -6,7 +6,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint --config ../../eslint.config.js .",
     "test": "vitest run",
-    "build": "esbuild src/index.ts src/migrate.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --packages=external --alias:@stabsstod/shared=../../packages/shared/src/index.ts",
+    "build": "esbuild src/index.ts src/migrate.ts src/import-places.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --packages=external --alias:@stabsstod/shared=../../packages/shared/src/index.ts",
     "start": "tsx src/index.ts",
     "start:prod": "node dist/migrate.js && node dist/index.js",
     "format": "prettier --write src"

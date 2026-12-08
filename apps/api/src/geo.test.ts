@@ -194,3 +194,65 @@ describe('GET /api/geo/area/:id', () => {
     }
   });
 });
+
+describe('search ordering', () => {
+  let app: Awaited<ReturnType<typeof appWithDb>>;
+  let token: string;
+
+  beforeAll(async () => {
+    const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+    await applyMigrations(pool);
+    const hashStr = await hash('geo123');
+    await pool.query(
+      `INSERT INTO users (id, username, role, must_change_password, disabled, preferred_language, password_hash)
+       VALUES ($1, $2, 'user', false, false, 'sv', $3)
+       ON CONFLICT (username) DO UPDATE SET role = EXCLUDED.role, password_hash = EXCLUDED.password_hash, disabled = false`,
+      ['user-c3-geo-3', 'c3geo3', hashStr],
+    );
+    await pool.query(
+      `INSERT INTO places (id, name, kind, lat, lon, population) VALUES
+       ('c3-vagen', 'Norrtäljevägen', 'street', 59.75, 18.70, NULL),
+       ('c3-town', 'Norrtälje', 'town', 59.757, 18.704, 20000)
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await pool.query(
+      `INSERT INTO admin_areas (id, name, kind, geojson) VALUES
+       ('c3-kommun', 'Norrtälje', 'kommun',
+        '{"type":"Polygon","coordinates":[[[18.5,59.6],[19.0,59.6],[19.0,60.0],[18.5,60.0],[18.5,59.6]]]}')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await pool.end();
+    app = await appWithDb();
+    token = await loginAs(app, 'c3geo3', 'geo123');
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('puts the exact match before the longer name that merely starts with it', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/geo/search?q=' + encodeURIComponent('Norrtälje'),
+      headers: { cookie: `session=${token}` },
+    });
+    const names = (res.json() as { results: Array<{ name: string; type: string }> }).results.map(
+      (r) => `${r.type}:${r.name}`,
+    );
+    expect(names).toContain('place:Norrtälje');
+    expect(names).toContain('area:Norrtälje');
+    expect(names).toContain('place:Norrtäljevägen');
+    expect(names.indexOf('place:Norrtälje')).toBeLessThan(names.indexOf('place:Norrtäljevägen'));
+    expect(names.indexOf('area:Norrtälje')).toBeLessThan(names.indexOf('place:Norrtäljevägen'));
+  });
+
+  it('finds a place from a typed prefix too short for trigram matching', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/geo/search?q=Norrt',
+      headers: { cookie: `session=${token}` },
+    });
+    const names = (res.json() as { results: Array<{ name: string }> }).results.map((r) => r.name);
+    expect(names).toContain('Norrtälje');
+  });
+});

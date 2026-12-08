@@ -101,7 +101,26 @@ Set on every API response (static assets too):
 | `Referrer-Policy` | `no-referrer` |
 | `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'` |
 
-## 9. Not in v1
+## 9. Place and kommun/län search data
+
+The map's search box finds towns, villages, kommuner and län only after you load data
+into the app. The data comes from OpenStreetMap (decision D2) and is prepared once on a
+machine with internet:
+
+1. On the connected machine, in the repo folder: `scripts/prepare-places.sh`. It downloads
+   Sweden (~700 MB) and converts it inside a temporary Docker container. Result:
+   `data/places/places.geojson` and `data/places/areas.geojson`.
+2. Copy the folder `data/places/` to the app machine (same place in the repo).
+3. On the app machine:
+   `docker compose run --rm api node dist/import-places.js /app/data/places/places.geojson /app/data/places/areas.geojson`
+   It prints `imported N places, M areas, skipped K (...)`. Skipped items are features
+   without a name or with a broken shape; a few are normal.
+4. To refresh later, repeat 1-3. Re-importing updates existing rows and adds new ones;
+   it never creates duplicates and never touches incident data.
+
+Limit: each file is read into memory, so keep each under 200 MB.
+
+## 10. Not in v1
 
 SSO, chat, need-to-know partitioning, multi-organisation, native apps, server
 clustering, server-side PDF rendering. Address-level search may be too heavy;
