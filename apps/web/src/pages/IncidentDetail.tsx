@@ -452,6 +452,7 @@ export default function IncidentWorkspace() {
               authorId={user?.id ?? ''}
               actor={actor}
               functions={functions}
+              incidentStatus={incident.status}
             />
             <Shifts
               store={localStore}
@@ -459,6 +460,7 @@ export default function IncidentWorkspace() {
               authorId={user?.id ?? ''}
               actor={actor}
               functions={functions}
+              incidentStatus={incident.status}
               members={members}
             />
             <Actors
@@ -466,6 +468,8 @@ export default function IncidentWorkspace() {
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
             />
             <Resources
               store={localStore}
@@ -473,6 +477,7 @@ export default function IncidentWorkspace() {
               authorId={user?.id ?? ''}
               actor={actor}
               functions={functions}
+              incidentStatus={incident.status}
               members={members}
             />
             <Attachments

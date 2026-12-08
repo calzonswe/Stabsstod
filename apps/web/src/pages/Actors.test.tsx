@@ -25,6 +25,7 @@ import Actors from './Actors.tsx';
 import { LocalStore } from '../localStore.js';
 import {
   ActorStatus,
+  canPushRecord,
   type Actor,
   type ActorPayload,
   newRecord,
@@ -287,5 +288,39 @@ describe('Actors (M26)', () => {
     fireEvent.click(badge);
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
+  });
+});
+
+describe('Actors write path (B11)', () => {
+  afterEach(cleanup);
+
+  it('staff in two functions pick the function; the record is accepted by the server', async () => {
+    const store = new LocalStore({ userId: 'user-b11-a1' });
+    const staff = actorFor('user-1', 'staff_member', ['fn-1', 'fn-2']);
+    component(staff, store);
+    fireEvent.change(await screen.findByTestId('function-picker'), { target: { value: 'fn-2' } });
+    fireEvent.change(screen.getByTestId('actor-name'), { target: { value: 'Kommunen' } });
+    fireEvent.change(screen.getByTestId('actor-type'), { target: { value: 'Organisation' } });
+    fireEvent.change(screen.getByTestId('actor-role'), { target: { value: 'Stöd' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-2');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('a former author who left the function may not retract (server: write rule applies to the retract too)', async () => {
+    const store = new LocalStore({ userId: 'user-b11-a2' });
+    await seedActor(store, 'actor-x', 'Polisen', ActorStatus.involved, 'fn-1', { authorId: 'user-1' });
+    component(actorFor('user-1', 'staff_member', ['fn-2']), store);
+    await screen.findByTestId('actor-card-actor-x');
+    expect(within(screen.getByTestId('actor-card-actor-x')).queryByRole('button', { name: 'Ta bort' })).toBeNull();
+  });
+
+  it('staff without a function: hint, no create form', async () => {
+    const store = new LocalStore({ userId: 'user-b11-a3' });
+    component(actorFor('user-1', 'staff_member', []), store);
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+    expect(screen.queryByTestId('actor-name')).toBeNull();
   });
 });

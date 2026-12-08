@@ -432,3 +432,31 @@ describe('Briefings (M24)', () => {
     expect(screen.getAllByText('Gjort').length).toBeGreaterThan(0);
   });
 });
+
+describe('Briefings write path (B11)', () => {
+  afterEach(cleanup);
+
+  it('staff without a function get the "not placed in a function" hint', async () => {
+    const store = new LocalStore({ userId: 'user-b11-b1' });
+    component(actorFor('staff_member', []), store);
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+  });
+
+  it('chief on a closed incident: no schedule form', async () => {
+    const store = new LocalStore({ userId: 'user-b11-b2' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Briefings
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-1"
+          actor={actorFor('chief_of_staff', [])}
+          functions={FUNCTIONS}
+          incidentStatus="closed"
+        />
+      </I18nextProvider>,
+    );
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('avslutad');
+    expect(screen.queryByRole('heading', { name: 'Schemalägg stabsorientering' })).toBeNull();
+  });
+});

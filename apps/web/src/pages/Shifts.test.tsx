@@ -450,3 +450,24 @@ describe('Shifts (M25)', () => {
     expect(screen.getAllByText('Slut').length).toBeGreaterThan(0);
   });
 });
+
+describe('Shifts write path (B11)', () => {
+  afterEach(cleanup);
+
+  it("staff may not retract another author's handover note in their function", async () => {
+    const store = new LocalStore({ userId: 'user-b11-sh1' });
+    await seed(store, 'note-b11', 'handover_note', { fromUserId: 'user-x', text: 'Annans notering' }, 'fn-1', {
+      authorId: 'user-x',
+    });
+    component(actorFor('user-staff', 'staff_member'), store);
+    await screen.findByText('Annans notering');
+    expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull();
+  });
+
+  it('staff without a function: hint, no note form', async () => {
+    const store = new LocalStore({ userId: 'user-b11-sh2' });
+    component(actorFor('user-staff', 'staff_member', []), store);
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+    expect(screen.queryByTestId('note-text-fn-1')).toBeNull();
+  });
+});

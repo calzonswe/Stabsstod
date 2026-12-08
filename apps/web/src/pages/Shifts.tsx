@@ -20,7 +20,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  can,
   collectShiftWarnings,
   onDutyNow,
   type Actor,
@@ -41,6 +40,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate, canRetractEntity, entityOf, writeBlockReason } from '../writeContext.js';
+import { WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const VERSIONED_TYPES = ['shift', 'handover_note'] as const;
@@ -60,6 +61,8 @@ export interface ShiftsProps {
   actor: Actor | null;
   functions: { id: string; name: string }[];
   members: MemberRef[];
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 // The six incident roles a person holds while on the shift.
@@ -101,6 +104,7 @@ export default function Shifts({
   actor,
   functions,
   members,
+  incidentStatus,
 }: ShiftsProps) {
   const { t } = useTranslation();
   useDisplayTimeZone(); // re-render when the display zone changes
@@ -143,21 +147,21 @@ export default function Shifts({
       <EntityActions
         entity={v}
         fieldLabels={kind === 'shift' ? shiftLabels : noteLabels}
-        {...resolvePermissions(actor, v)}
+        {...resolvePermissions(actor, v, { incidentStatus })}
         store={store}
         actorUserId={authorId}
       />
     );
   };
 
-  const canSchedule = actor
-    ? can(
-        actor,
-        'write',
-        { entityType: 'shift', incidentId, functionId: null },
-        {},
-      )
-    : false;
+  // Same checks as the server's push (B11), incl. closed incident.
+  const canSchedule = canCreate(
+    actor,
+    { entityType: 'shift', functionId: null, payload: {}, kind: 'put' },
+    incidentStatus,
+  );
+  // Why this user can write no handover note at all (no function, …).
+  const noteBlock = writeBlockReason(actor, 'handover_note', incidentStatus);
 
   // Live "now" (refreshed every 30 s).
   const [now, setNow] = useState(() => new Date().toISOString());
@@ -222,6 +226,7 @@ export default function Shifts({
   return (
     <div className="space-y-6">
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
+      <WriteHint reason={noteBlock} />
 
       {/* On duty now */}
       <section
@@ -341,18 +346,11 @@ export default function Shifts({
 
       {/* Handover notes per function */}
       {functions.map((fn) => {
-        const mayWriteNote = actor
-          ? can(
-              actor,
-              'write',
-              {
-                entityType: 'handover_note',
-                incidentId,
-                functionId: fn.id,
-              },
-              {},
-            )
-          : false;
+        const mayWriteNote = canCreate(
+          actor,
+          { entityType: 'handover_note', functionId: fn.id, payload: {}, kind: 'put' },
+          incidentStatus,
+        );
         const fnNotes = withConflictedRetractions(notes, (id) => versions.get(id))
           .filter(
             (n) => !n.retracted && n.current && n.functionId === fn.id,
@@ -392,21 +390,12 @@ export default function Shifts({
                         : id
                     }
                     nameOf={nameOf}
-                    canRetract={
-                      actor
-                        ? can(
-                            actor,
-                            'retract',
-                            {
-                              entityType: 'handover_note',
-                              incidentId,
-                              functionId: fn.id,
-                              authorId: n.current!.authorId,
-                            },
-                            {},
-                          )
-                        : false
-                    }
+                    canRetract={canRetractEntity(
+                      actor,
+                      'handover_note',
+                      versions.get(n.entityId) ?? entityOf(n),
+                      incidentStatus,
+                    )}
                     onRetract={retractNote}
                     actions={actionsFor(n.entityId, 'note')}
                   />

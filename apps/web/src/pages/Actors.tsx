@@ -21,7 +21,6 @@ import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActorStatus,
-  can,
   type Actor,
   type ActorPayload,
 } from '@stabsstod/shared';
@@ -32,6 +31,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const ACTOR_TYPES = ['actor'] as const;
@@ -41,6 +42,10 @@ export interface ActorsProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 const STATUS_ORDER: ActorPayload['status'][] = [
@@ -72,6 +77,8 @@ export default function Actors({
   incidentId,
   authorId,
   actor,
+  incidentStatus,
+  functions,
 }: ActorsProps) {
   const { t } = useTranslation();
   const {
@@ -103,16 +110,9 @@ export default function Actors({
   const [statusFilter, setStatusFilter] = useState('');
 
   // The record's functionId is the author's own function (chief/deputy →
-  // null); that is what can() gates on below.
-  const myFunctionId = actor?.functionIds[0] ?? null;
-  const canCreate = actor
-    ? can(
-        actor,
-        'write',
-        { entityType: 'actor', incidentId, functionId: myFunctionId },
-        {},
-      )
-    : false;
+  // whole incident, or a picked function). B11: decided with the same check
+  // the server runs on push.
+  const target = useWriteTarget(actor, 'actor', incidentStatus);
 
   const live = useMemo(
     () =>
@@ -153,8 +153,17 @@ export default function Actors({
 
   return (
     <div className="space-y-4">
-      {canCreate && actor && (
-        <CreateActorForm onCreated={(draft) => createActor(draft, myFunctionId)} />
+      <WriteHint reason={target.blockReason} />
+      {target.canWrite && (
+        <>
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
+          />
+          <CreateActorForm onCreated={(draft) => createActor(draft, target.functionId)} />
+        </>
       )}
 
       {/* Filters */}
@@ -194,35 +203,19 @@ export default function Actors({
               key={view.entityId}
               view={view}
               payload={payload}
-              canMaintain={
-                actor
-                  ? can(
-                      actor,
-                      'write',
-                      {
-                        entityType: 'actor',
-                        incidentId,
-                        functionId: view.functionId,
-                      },
-                      {},
-                    )
-                  : false
-              }
-              canRetract={
-                actor
-                  ? can(
-                      actor,
-                      'retract',
-                      {
-                        entityType: 'actor',
-                        incidentId,
-                        functionId: view.functionId,
-                        authorId: view.current!.authorId,
-                      },
-                      {},
-                    )
-                  : false
-              }
+              canMaintain={canEditEntity(
+                actor,
+                'actor',
+                versions.get(view.entityId) ?? entityOf(view),
+                undefined,
+                incidentStatus,
+              )}
+              canRetract={canRetractEntity(
+                actor,
+                'actor',
+                versions.get(view.entityId) ?? entityOf(view),
+                incidentStatus,
+              )}
               others={live.filter((a) => a.view.entityId !== view.entityId)}
               nameOf={nameOf}
               onSetStatus={(s) => setStatus(view.entityId, s)}
@@ -235,7 +228,7 @@ export default function Actors({
                   <EntityActions
                     entity={v}
                     fieldLabels={fieldLabels}
-                    {...resolvePermissions(actor, v)}
+                    {...resolvePermissions(actor, v, { incidentStatus })}
                     store={store}
                     actorUserId={authorId}
                   />

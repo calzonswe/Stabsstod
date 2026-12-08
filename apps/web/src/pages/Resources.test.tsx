@@ -17,6 +17,7 @@ import i18n from '../i18n.ts';
 import Resources from './Resources.tsx';
 import { LocalStore } from '../localStore.js';
 import {
+  canPushRecord,
   type Actor,
   type ResourcePayload,
   newRecord,
@@ -416,5 +417,38 @@ describe('Resources (M27)', () => {
     expect(screen.getAllByText('Antal').length).toBeGreaterThan(0);
     // Member of another function: may not resolve.
     expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
+  });
+});
+
+describe('Resources write path (B11)', () => {
+  afterEach(cleanup);
+
+  it('staff in two functions pick the function; the record is accepted by the server', async () => {
+    const store = new LocalStore({ userId: 'user-b11-r1' });
+    const staff = actorFor('user-1', 'staff_member', ['fn-1', 'fn-2']);
+    component(staff, store);
+    fireEvent.change(await screen.findByTestId('function-picker'), { target: { value: 'fn-2' } });
+    fireEvent.change(screen.getByTestId('resource-name'), { target: { value: 'Pump' } });
+    fireEvent.change(screen.getByTestId('resource-quantity'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-2');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it("a former author who left the function may not retract", async () => {
+    const store = new LocalStore({ userId: 'user-b11-r2' });
+    await seedResource(store, 'res-x', 'Bil', 'vehicle', 1, 'available', 'fn-1', { authorId: 'user-1' });
+    component(actorFor('user-1', 'staff_member', ['fn-2']), store);
+    await screen.findByText('Bil');
+    expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull();
+  });
+
+  it('observers get the hint and no create form', async () => {
+    const store = new LocalStore({ userId: 'user-b11-r3' });
+    component(actorFor('user-9', 'observer', []), store);
+    expect(await screen.findByTestId('write-hint')).toHaveTextContent('behörighet');
+    expect(screen.queryByTestId('resource-name')).toBeNull();
   });
 });

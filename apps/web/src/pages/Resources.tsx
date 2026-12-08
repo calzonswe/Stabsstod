@@ -20,7 +20,7 @@ import {
   ResourceType,
   RESOURCE_STATUS_ORDER,
   RESOURCE_TYPE_ORDER,
-  can,
+  type RecordEnvelope,
   type Actor,
   type ResourcePayload,
 } from '@stabsstod/shared';
@@ -31,6 +31,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const RESOURCE_TYPES = ['resource'] as const;
@@ -48,6 +50,8 @@ export interface ResourcesProps {
     role: string;
     functionIds: string[];
   }[];
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 function resourceTypeLabel(type: ResourcePayload['type'], t: (key: string) => string): string {
@@ -65,6 +69,7 @@ export default function Resources({
   actor,
   functions,
   members,
+  incidentStatus,
 }: ResourcesProps) {
   const { t } = useTranslation();
   const {
@@ -90,16 +95,10 @@ export default function Resources({
     [t],
   );
 
-  // The record's functionId is the author's own function (chief/deputy → null).
-  const myFunctionId = actor?.functionIds[0] ?? null;
-  const canCreate = actor
-    ? can(
-        actor,
-        'write',
-        { entityType: 'resource', incidentId, functionId: myFunctionId },
-        {},
-      )
-    : false;
+  // The record's functionId is the author's own function (chief/deputy →
+  // whole incident, or a picked function). B11: decided with the same check
+  // the server runs on push.
+  const target = useWriteTarget(actor, 'resource', incidentStatus);
 
   const live = useMemo(
     () =>
@@ -110,37 +109,8 @@ export default function Resources({
     [resources, versions],
   );
 
-  const canMaintain = (view: { functionId: string | null }): boolean =>
-    actor
-      ? can(
-          actor,
-          'write',
-          {
-            entityType: 'resource',
-            incidentId,
-            functionId: view.functionId,
-          },
-          {},
-        )
-      : false;
-
-  const canRetractRes = (view: {
-    functionId: string | null;
-    authorId?: string;
-  }): boolean =>
-    actor
-      ? can(
-          actor,
-          'retract',
-          {
-            entityType: 'resource',
-            incidentId,
-            functionId: view.functionId,
-            authorId: view.authorId,
-          },
-          {},
-        )
-      : false;
+  const entityFor = (view: { entityId: string; current: RecordEnvelope | null }) =>
+    versions.get(view.entityId) ?? entityOf(view);
 
   // ------------------------------------------------------------------
   // Staffing overview: functions vs members on duty
@@ -199,10 +169,19 @@ export default function Resources({
 
   const content = (
     <div className="space-y-4">
-      {canCreate && (
-        <CreateResourceForm
-          onCreated={(draft) => createResource(draft, myFunctionId)}
-        />
+      <WriteHint reason={target.blockReason} />
+      {target.canWrite && (
+        <>
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
+          />
+          <CreateResourceForm
+            onCreated={(draft) => createResource(draft, target.functionId)}
+          />
+        </>
       )}
 
       {/* Resource table */}
@@ -230,11 +209,19 @@ export default function Resources({
                 <ResourceRow
                   key={resource.entityId}
                   resource={resource}
-                  canMaintain={canMaintain(resource)}
-                  canRetract={canRetractRes({
-                    functionId: resource.functionId,
-                    authorId: resource.current!.authorId,
-                  })}
+                  canMaintain={canEditEntity(
+                    actor,
+                    'resource',
+                    entityFor(resource),
+                    undefined,
+                    incidentStatus,
+                  )}
+                  canRetract={canRetractEntity(
+                    actor,
+                    'resource',
+                    entityFor(resource),
+                    incidentStatus,
+                  )}
                   onRetract={retractResource}
                   t={t}
                   actions={(() => {
@@ -243,7 +230,7 @@ export default function Resources({
                       <EntityActions
                         entity={v}
                         fieldLabels={fieldLabels}
-                        {...resolvePermissions(actor, v)}
+                        {...resolvePermissions(actor, v, { incidentStatus })}
                         store={store}
                         actorUserId={authorId}
                       />

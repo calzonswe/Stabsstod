@@ -22,7 +22,6 @@ import type { FormEvent as ReactFormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BriefingStatus,
-  can,
   getTemplate,
   nextBriefingTime,
   type Actor,
@@ -42,6 +41,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate, writeBlockReason } from '../writeContext.js';
+import { WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 const REPORT_TYPES = ['briefing_report'] as const;
@@ -52,6 +53,8 @@ export interface BriefingsProps {
   authorId: string;
   actor: Actor | null;
   functions: { id: string; name: string }[];
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 const KIND_TEMPLATE: Record<BriefingPayload['kind'], string | null> = {
@@ -122,6 +125,7 @@ export default function Briefings({
   authorId,
   actor,
   functions,
+  incidentStatus,
 }: BriefingsProps) {
   const { t, i18n } = useTranslation();
   useDisplayTimeZone(); // re-render when the display zone changes
@@ -166,20 +170,20 @@ export default function Briefings({
     <EntityActions
       entity={entity}
       fieldLabels={kind === 'briefing' ? briefingLabels : reportLabels}
-      {...resolvePermissions(actor, entity)}
+      {...resolvePermissions(actor, entity, { incidentStatus })}
       store={store}
       actorUserId={authorId}
     />
   );
 
-  const canSchedule = actor
-    ? can(
-        actor,
-        'write',
-        { entityType: 'briefing', incidentId, functionId: null },
-        {},
-      )
-    : false;
+  // Same check as the server's push (B11), incl. closed incident.
+  const canSchedule = canCreate(
+    actor,
+    { entityType: 'briefing', functionId: null, payload: {}, kind: 'put' },
+    incidentStatus,
+  );
+  // Why this user can write no report at all (no function, observer, closed).
+  const reportBlock = writeBlockReason(actor, 'briefing_report', incidentStatus);
 
   // Live "now" for the countdown (refreshed every 30 s).
   const [now, setNow] = useState(() => new Date().toISOString());
@@ -224,6 +228,7 @@ export default function Briefings({
   return (
     <div className="space-y-6">
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
+      <WriteHint reason={reportBlock} />
 
       {/* Countdown to the next planned briefing. */}
       {next && (
@@ -268,7 +273,7 @@ export default function Briefings({
             canManage={canSchedule}
             functions={functions}
             actor={actor}
-            incidentId={incidentId}
+            incidentStatus={incidentStatus}
             reports={withConflictedRetractions(reports, (id) => reportVersions.get(id))}
             onEdit={editBriefing}
             onRetract={retractBriefing}
@@ -506,7 +511,7 @@ interface BriefingCardProps {
   canManage: boolean;
   functions: { id: string; name: string }[];
   actor: Actor | null;
-  incidentId: string;
+  incidentStatus?: string;
   reports: ReportView[];
   onEdit: (entityId: string, draft: BriefingDraft) => Promise<void>;
   onRetract: (entityId: string, reason: string) => Promise<void>;
@@ -526,7 +531,7 @@ function BriefingCard({
   canManage,
   functions,
   actor,
-  incidentId,
+  incidentStatus,
   reports,
   onEdit,
   onRetract,
@@ -773,15 +778,10 @@ function BriefingCard({
       {actor &&
         myFunctionIds.map((fnId) => {
           const fn = functions.find((f) => f.id === fnId);
-          const mayWrite = can(
+          const mayWrite = canCreate(
             actor,
-            'write',
-            {
-              entityType: 'briefing_report',
-              incidentId,
-              functionId: fnId,
-            },
-            {},
+            { entityType: 'briefing_report', functionId: fnId, payload: {}, kind: 'put' },
+            incidentStatus,
           );
           if (!mayWrite || !fn) return null;
           const existing = reportFor(fnId);

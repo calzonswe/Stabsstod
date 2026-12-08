@@ -99,6 +99,15 @@ export interface EntityLike {
 }
 
 /**
+ * Fallback EntityLike for list views that carry only the current record
+ * (before the full version history has loaded): the current record stands
+ * in for the first put.
+ */
+export function entityOf(view: { current: RecordEnvelope | null }): EntityLike {
+  return { current: view.current, history: view.current ? [view.current] : [] };
+}
+
+/**
  * May the actor write a new version of an existing entity? The version keeps
  * the entity's functionId (that is what the hooks write); `payload` lets
  * status-gated types (task) be checked against the new status.
