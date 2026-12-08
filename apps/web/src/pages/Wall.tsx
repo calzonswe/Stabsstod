@@ -393,7 +393,7 @@ function SituationView({ data }: { data: SitrepSectionData }) {
                         : 'text-slate-400'
                   }`}
                 >
-                  [{f.status}]
+                  [{t(`facts.status.${f.status}`, { defaultValue: f.status })}]
                 </span>
                 <p className="text-xl text-white mt-2 leading-relaxed">{f.text}</p>
               </div>

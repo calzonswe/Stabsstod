@@ -277,7 +277,7 @@ export default function IncidentWorkspace() {
                     : 'bg-slate-100 text-slate-700'
               }`}
             >
-              {incident.status}
+              {t(`incidents.status.${incident.status}`, { defaultValue: incident.status })}
             </span>
           </div>
           <div className="flex flex-col lg:flex-row items-center gap-3 text-sm">
@@ -519,7 +519,7 @@ export default function IncidentWorkspace() {
                 <input
                   type="text"
                   defaultValue={f.name}
-                  aria-label={t('incidents.function.name', { defaultValue: 'Funktionsnamn' })}
+                  aria-label={t('incidents.function.name')}
                   onBlur={(e) => e.target.value !== f.name && renameFunction(f.id, e.target.value)}
                   className="flex-1 px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
                 />

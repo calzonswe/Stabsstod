@@ -170,7 +170,7 @@ export default function Users() {
                         : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {u.role}
+                    {u.role === 'admin' ? t('users.create.roleAdmin') : t('users.create.roleUser')}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-sm">

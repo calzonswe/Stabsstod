@@ -130,7 +130,7 @@ export default function Incidents() {
                     <span
                       className={`px-2 py-1 rounded-full text-xs font-semibold ${statusBadge(inc.status)}`}
                     >
-                      {inc.status}
+                      {t(`incidents.status.${inc.status}`, { defaultValue: inc.status })}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-slate-600">
@@ -138,7 +138,7 @@ export default function Incidents() {
                       ? formatDateTime(inc.startedAt, lang, tz)
                       : t('incidents.col.unspecified')}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-600">{inc.role}</td>
+                  <td className="px-4 py-3 text-sm text-slate-600">{t(`shifts.role.${inc.role}`, { defaultValue: inc.role })}</td>
                   <td className="px-4 py-3 text-sm">
                     <div className="flex gap-3">
                       <Link

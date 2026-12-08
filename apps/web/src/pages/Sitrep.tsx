@@ -300,7 +300,7 @@ export function Sitrep({
               {data.facts.map((f) => (
                 <li key={f.text}>
                   <span className={`font-bold ${f.status === 'verified' ? 'text-green-700' : f.status === 'assumption' ? 'text-amber-700' : 'text-slate-700'}`}>
-                    [{f.status}]
+                    [{t(`facts.status.${f.status}`, { defaultValue: f.status })}]
                   </span>{' '}{f.text}
                 </li>
               ))}
@@ -379,7 +379,7 @@ export function Sitrep({
                   {r.quantity != null && (
                     <span className="text-xs text-slate-500 ml-2">({r.quantity} {r.unit || ''})</span>
                   )}
-                  <span className="text-xs text-slate-500 ml-2">[{r.status}]</span>
+                  <span className="text-xs text-slate-500 ml-2">[{t(`resources.status.${r.status}`, { defaultValue: r.status })}]</span>
                 </li>
               ))}
             </ul>
@@ -410,7 +410,7 @@ export function Sitrep({
               {data.map.map((m, i) => (
                 <li key={i}>
                   <strong>{m.label}</strong>
-                  <span className="text-xs text-slate-500 ml-2">[{m.layer} · {m.severity}]</span>
+                  <span className="text-xs text-slate-500 ml-2">[{t(`map.layer.${m.layer}`, { defaultValue: m.layer })} · {t(`map.severity.${m.severity}`, { defaultValue: m.severity })}]</span>
                 </li>
               ))}
             </ul>

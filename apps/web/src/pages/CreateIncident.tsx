@@ -154,7 +154,7 @@ export default function CreateIncident() {
                 type="text"
                 value={type}
                 onChange={(e) => setType(e.target.value)}
-                placeholder="storm, fire, …"
+                placeholder={t('incidents.form.typePlaceholder')}
                 className="w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
               />
             </div>
@@ -200,7 +200,8 @@ export default function CreateIncident() {
                   />
                   <div>
                     <div className="text-sm font-medium text-slate-900">
-                      {p.name} ({p.functionCount} {t('incidents.form.functions')})
+                      {t(`incidents.preset.${p.id}`, { defaultValue: p.name })} ({p.functionCount}{' '}
+                      {t('incidents.form.functions')})
                     </div>
                     <div className="text-xs text-slate-500">
                       {t('incidents.form.copiedIntoStaffFunctions')}
