@@ -93,6 +93,8 @@ describe('parsePopulation', () => {
     expect(parsePopulation('12 345')).toBe(12345);
     expect(parsePopulation('12,345')).toBe(12345);
     expect(parsePopulation('ca 500')).toBe(500);
+    expect(parsePopulation('1 200 (2010)')).toBe(1200);
+    expect(parsePopulation('12345')).toBe(12345);
     expect(parsePopulation('')).toBeNull();
     expect(parsePopulation(undefined)).toBeNull();
   });
@@ -145,6 +147,8 @@ describe('migration 0008 dedupe', () => {
     } finally {
       await pool.query(`DELETE FROM places WHERE name = 'C3dup'`);
       await pool.query(`DELETE FROM admin_areas WHERE name = 'C3dup'`);
+      await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS places_key_uniq ON places (name, kind, lat, lon)');
+      await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS admin_areas_key_uniq ON admin_areas (name, kind)');
       await pool.end();
     }
   });

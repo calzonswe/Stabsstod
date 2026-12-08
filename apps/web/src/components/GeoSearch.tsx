@@ -127,7 +127,7 @@ export default function GeoSearch(props: GeoSearchProps) {
         },
         severity: 'warning',
         validity: 'now',
-        description: t('geo.affectedDescription', { name: result.name, kind: result.kind }),
+        description: t('geo.affectedDescription', { name: result.name, kind: t(`geo.kind.${result.kind}`, { defaultValue: result.kind }) }),
       };
       if (!store || !canWrite) return;
       const deviceId = getDeviceId();

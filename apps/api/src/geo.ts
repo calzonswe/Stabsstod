@@ -81,7 +81,7 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
     }>(
       `SELECT id, name, kind, lat, lon, kommun, lan, bbox, population,
               similarity(name, $1) AS sim,
-              CASE WHEN lower(name) = lower($1) OR lower(regexp_replace(name, 's? (kommun|län)$', '')) = lower($1) THEN 0
+              CASE WHEN lower(name) = lower($1) OR lower(regexp_replace(name, '( kommun|s län| län)$', '')) = lower($1) THEN 0
                    WHEN name ILIKE $3 THEN 1 ELSE 2 END AS rank
        FROM places
        WHERE name % $1 OR name ILIKE $3
@@ -101,7 +101,7 @@ export function registerGeo(app: FastifyInstance, pool: Pool) {
     }>(
       `SELECT id, name, kind, geojson,
               similarity(name, $1) AS sim,
-              CASE WHEN lower(name) = lower($1) OR lower(regexp_replace(name, 's? (kommun|län)$', '')) = lower($1) THEN 0
+              CASE WHEN lower(name) = lower($1) OR lower(regexp_replace(name, '( kommun|s län| län)$', '')) = lower($1) THEN 0
                    WHEN name ILIKE $3 THEN 1 ELSE 2 END AS rank
        FROM admin_areas
        WHERE name % $1 OR name ILIKE $3

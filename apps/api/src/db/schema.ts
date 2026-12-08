@@ -141,18 +141,19 @@ export const records = pgTable(
 export const places = pgTable('places', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  kind: text('kind').notNull(), // place | commune | county | street | address
+  kind: text('kind').notNull(), // city | town | village | hamlet | suburb | locality (older: place | street)
   lat: doublePrecision('lat').notNull(),
   lon: doublePrecision('lon').notNull(),
   kommun: text('kommun'),
   lan: text('lan'),
   bbox: text('bbox'), // "minLon,minLat,maxLon,maxLat"
+  population: integer('population'),
 });
 
 export const adminAreas = pgTable('admin_areas', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  kind: text('kind').notNull(), // county | municipality
+  kind: text('kind').notNull(), // kommun | lan (older: municipality | county)
   geojson: jsonb('geojson').notNull(), // GeoJSON Polygon/MultiPolygon geometry
 });
 

@@ -55,13 +55,16 @@ function readCollection(path: string): Feature[] {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
-/** OSM population is free text: "12 345", "12,345", "ca 500". Keep the digits. */
+/**
+ * OSM population is free text: "12 345", "12,345", "ca 500", "1 200 (2010)".
+ * Takes the FIRST number; space/comma/dot groups of exactly 3 digits are thousands.
+ */
 export function parsePopulation(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
   if (typeof v !== 'string') return null;
-  const digits = v.replace(/\D/g, '');
-  if (digits === '') return null;
-  const n = Number(digits);
+  const m = /\d{1,3}(?:[ ,.\u00a0]\d{3}(?!\d))+|\d+/.exec(v);
+  if (!m) return null;
+  const n = Number(m[0].replace(/\D/g, ''));
   return Number.isSafeInteger(n) && n > 0 && n < 2_147_483_647 ? n : null;
 }
 

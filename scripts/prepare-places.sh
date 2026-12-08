@@ -70,7 +70,8 @@ attributes=name
 INI
 
 # Pre-flight: the chosen image must contain GDAL's OSM driver.
-if ! docker run --rm "$GDAL_IMAGE" ogrinfo --formats 2>/dev/null | grep -q 'OSM'; then
+FORMATS="$(docker run --rm "$GDAL_IMAGE" ogrinfo --formats 2>/dev/null || true)"
+if ! grep -q 'OSM' <<<"$FORMATS"; then
   echo "The image $GDAL_IMAGE has no OSM driver." >&2
   echo "Try another one, e.g.: GDAL_IMAGE=ghcr.io/osgeo/gdal:ubuntu-full-latest $0" >&2
   exit 1
