@@ -23,6 +23,15 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /resilience\.test\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // Kills the api / db container, which would disturb every other test
+      // sharing the stack: runs only after the main project has finished.
+      name: 'resilience',
+      testMatch: /resilience\.test\.ts/,
+      dependencies: ['chromium'],
       use: { ...devices['Desktop Chrome'] },
     },
   ],

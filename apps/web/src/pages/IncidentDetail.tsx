@@ -140,7 +140,17 @@ export default function IncidentWorkspace() {
       // Keep the shared names (IncidentMetaContext) in step after edits.
       void meta?.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed to load incident');
+      // Offline or server down (fetch itself failed): fall back to the copy
+      // the shared incident context cached for this user, so a reload with no
+      // network still opens the workspace (E1). HTTP errors are not masked.
+      if (err instanceof TypeError && meta?.hasData && meta.incident) {
+        console.warn('Could not load the incident; using the cached copy:', err);
+        setIncident(meta.incident as unknown as IncidentDetail);
+        setFunctions(meta.functions);
+        setMembers(meta.members as unknown as MemberRow[]);
+      } else {
+        setError(err instanceof Error ? err.message : 'failed to load incident');
+      }
     } finally {
       setLoading(false);
     }

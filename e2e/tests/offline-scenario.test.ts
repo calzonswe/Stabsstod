@@ -411,3 +411,91 @@ test('offline edits converge and the append-only history is complete', async ({
     expect(decisionRows[0].payload.question).toBe(QUESTION);
   }
 });
+
+// =============================================================================
+// E1 — offline in a real browser (Definition of Done #4)
+//
+// The service worker controls the page; the network goes away; a reload still
+// shows the workspace; three entries are written; the header badge says
+// "Offline – 3 sparade lokalt"; when the network returns the badge says
+// "Synkad" within 10 s and a second user sees all three entries.
+// =============================================================================
+import {
+  PASSWORD as E1_PASSWORD,
+  createFixture,
+  loginAs as e1LoginAs,
+  openIncidentWorkspace as e1Open,
+  outboxCount,
+  pullAll,
+  writeLogEntry,
+} from '../lib/helpers.js';
+
+test('E1: workspace survives a reload offline; 3 offline entries sync and a second user sees them', async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const sfx = Date.now();
+  const { incidentId, userA } = await createFixture(
+    page,
+    `e1-off-a-${sfx}`,
+    `e1-off-b-${sfx}`,
+    `E1 offline ${sfx}`,
+  );
+  const texts = [1, 2, 3].map((n) => `E1-offline-${n}-${sfx}`);
+
+  const ctxA = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  await e1LoginAs(pageA, `e1-off-a-${sfx}`, E1_PASSWORD);
+  await e1Open(pageA, incidentId);
+
+  // 1. The service worker is installed and controls the page.
+  await pageA.evaluate(() => navigator.serviceWorker.ready);
+  await pageA.reload();
+  await expect
+    .poll(() => pageA.evaluate(() => navigator.serviceWorker.controller !== null), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+  await expect(pageA.getByRole('button', { name: 'Läge' })).toBeVisible({ timeout: 15_000 });
+  // Let the initial pull finish so the badge is settled before going offline.
+  await expect(pageA.getByText('Synkad', { exact: true })).toBeVisible({ timeout: 15_000 });
+
+  // 2. Offline, then reload: the workspace still renders.
+  await ctxA.setOffline(true);
+  await pageA.waitForFunction(() => navigator.onLine === false, undefined, { timeout: 10_000 });
+  await pageA.reload();
+  await expect(pageA.getByRole('button', { name: 'Läge' })).toBeVisible({ timeout: 20_000 });
+
+  // 3. Three entries while offline.
+  await pageA.getByRole('button', { name: 'Logg', exact: true }).click();
+  for (const text of texts) await writeLogEntry(pageA, text);
+
+  // 4. The badge shows the local-only count.
+  await expect(pageA.getByText('Offline – 3 sparade lokalt')).toBeVisible({ timeout: 10_000 });
+
+  // 5. Network back: "Synkad" within 10 s, outbox drained.
+  await ctxA.setOffline(false);
+  await pageA.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pageA.getByText('Synkad', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => outboxCount(pageA, userA), { timeout: 10_000 }).toBe(0);
+
+  // 6. The server has all three...
+  const onServer = (await pullAll(page, incidentId)).filter((r) =>
+    texts.includes(String(r.payload.text)),
+  );
+  expect(onServer).toHaveLength(3);
+
+  // ...and a second user (separate device) sees them in the UI.
+  const ctxB = await browser.newContext();
+  const pageB = await ctxB.newPage();
+  await e1LoginAs(pageB, `e1-off-b-${sfx}`, E1_PASSWORD);
+  await e1Open(pageB, incidentId);
+  await pageB.getByRole('button', { name: 'Logg', exact: true }).click();
+  for (const text of texts) {
+    await expect(pageB.getByText(text).first()).toBeVisible({ timeout: 15_000 });
+  }
+
+  await ctxA.close();
+  await ctxB.close();
+});

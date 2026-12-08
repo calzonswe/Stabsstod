@@ -7,6 +7,7 @@ services:
     environment:
       POSTGRES_PASSWORD: e2e-db-password
       POSTGRES_DB: stabsstod_e2e
+    restart: unless-stopped
     volumes: [e2e_pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
@@ -15,6 +16,7 @@ services:
   api:
     init: true
     image: stabsstod/api:latest
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://postgres:e2e-db-password@db:5432/stabsstod_e2e
       POSTGRES_PASSWORD: e2e-db-password
@@ -27,6 +29,20 @@ services:
       ATTACHMENTS_DIR: /data/attachments
       MAPS_DIR: /app/data/maps
     depends_on: { db: { condition: service_healthy } }
+    # Same healthcheck as the live stack (docker-compose.yml); the resilience
+    # test waits for "healthy" after a kill.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     ports: ['127.0.0.1:${E2E_PORT:-3101}:3000']
     volumes:
       - e2e_attachments:/data/attachments

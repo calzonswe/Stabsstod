@@ -319,7 +319,13 @@ export class SyncEngine {
   }
 
   async syncOnce(): Promise<void> {
-    if (!this.running || !navigator.onLine || this.unauthorized) return;
+    if (!this.running || this.unauthorized) return;
+    if (!navigator.onLine) {
+      // Offline: nothing to push, but the status must still follow local
+      // writes (E1: the badge claimed "Synkad" with unsynced entries).
+      await this.updateCounts();
+      return;
+    }
     if (this.syncPromise) {
       // A trigger was lost if we returned here without remembering it:
       // its pull may already have run before the triggering records were

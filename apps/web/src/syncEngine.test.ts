@@ -694,6 +694,22 @@ describe('SyncEngine — triggers', () => {
     });
   });
 
+  it('shows "offline" with the pending count after a local write while the browser is offline (E1)', async () => {
+    await engine.start();
+    await engine.settle();
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await store.addLocalRecord(makeRecord({ id: 'rec-off-1', authorId: 'usera' }));
+      await vi.waitFor(
+        () => expect(engine.getStatus()).toMatchObject({ state: 'offline', pendingCount: 1 }),
+        { timeout: 1000 },
+      );
+      expect(fakeAPI.records.has('rec-off-1')).toBe(false);
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+
   it('retries periodically while records are pending', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
