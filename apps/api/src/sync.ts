@@ -245,12 +245,17 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       // ordinary ids.
       const client = await pool.connect();
       let result: PushResult;
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
           `${incidentId}:${record.entityId}`,
         ]);
         result = await (async (): Promise<PushResult> => {
+        // Idempotency re-check under the lock: a concurrent retry of the same
+        // record id must answer 'duplicate', not hit the primary key.
+        const dup = await client.query('SELECT 1 FROM records WHERE id = $1', [record.id]);
+        if ((dup.rowCount ?? 0) > 0) return { status: 'duplicate' };
         // An entity's type never changes (B11 fix round 5): reject any put or
         // retract whose entityType differs from the type already stored for
         // this entityId — before any permission check, so a type with its own
@@ -367,10 +372,11 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         })();
         await client.query(result.status === 'accepted' ? 'COMMIT' : 'ROLLBACK');
       } catch (err) {
+        broken = err instanceof Error ? err : new Error(String(err));
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
       } finally {
-        client.release();
+        client.release(broken);
       }
       results.push(result);
       if (result.status === 'accepted' && (!maxSeq || result.serverSeq > maxSeq)) {

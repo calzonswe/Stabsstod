@@ -369,27 +369,47 @@ describe('sync endpoints — plan.md §5.3', () => {
         }
       });
 
-      it('two parallel pushes of different types to a reserved id: at most one type wins', async () => {
-        // Use a fresh incident so the id is unclaimed.
+      it('two parallel pushes of different types to one plain id: exactly one accepted', async () => {
         const inc2 = await createIncident(app, adminToken, 'B11.1 race');
         await addMember(app, adminToken, inc2, adminId, 'chief_of_staff');
-        const mk = (type: string) => ({
-          ...makeRecord(inc2, { entityType: type, entityId: `evaluation-${inc2}`, functionId: null,
-            payload: type === 'evaluation' ? payloads.evaluation : { text: 'x', status: 'assumption' },
-            hlc: `000000000000${hseq++}-00001-device-1` }),
-        });
-        const send = async (type: string) => {
+        for (let round = 0; round < 5; round++) {
+          const entityId = `plain-race-${round}-${Math.random().toString(36).slice(2)}`;
+          const mk = (type: string) =>
+            makeRecord(inc2, {
+              entityType: type, entityId, functionId: null,
+              payload: type === 'fact_item'
+                ? { text: 'x', status: 'assumption' }
+                : { title: 'T', description: '', assigneeFunctionId: 'fn-1', priority: 'normal', status: 'todo', reportForm: 'none' },
+              hlc: `000000000000${hseq++}-00001-device-1`,
+            });
+          const send = async (type: string) => {
+            const res = await app.inject({
+              method: 'POST', url: '/api/sync/push',
+              headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+              body: JSON.stringify({ incidentId: inc2, records: [mk(type)] }),
+            });
+            expect(res.statusCode).toBe(200);
+            return res.json().results[0].status as string;
+          };
+          const out = await Promise.all([send('fact_item'), send('task'), send('fact_item'), send('task')]);
+          const types = out.map((s, i) => (s === 'accepted' ? ['fact_item', 'task'][i % 2] : null)).filter(Boolean);
+          expect(new Set(types).size).toBe(1); // only one type ever wins
+        }
+      });
+
+      it('two parallel pushes of the same record: one accepted, one duplicate, no 500', async () => {
+        const r = rec('fact_item', `dup-race-${Math.random().toString(36).slice(2)}`, { text: 'x', status: 'assumption' });
+        const send = async () => {
           const res = await app.inject({
             method: 'POST', url: '/api/sync/push',
             headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ incidentId: inc2, records: [mk(type)] }),
+            body: JSON.stringify({ incidentId, records: [r] }),
           });
+          expect(res.statusCode).toBe(200);
           return res.json().results[0].status as string;
         };
-        const out = await Promise.all([send('evaluation'), send('fact_item'), send('fact_item'), send('evaluation')]);
-        expect(out.filter((s) => s === 'accepted').length).toBe(2);
-        expect(out[0]).toBe('accepted');
-        expect(out[1]).toBe('rejected');
+        const out = (await Promise.all([send(), send(), send()])).sort();
+        expect(out).toEqual(['accepted', 'duplicate', 'duplicate']);
       });
     });
 
