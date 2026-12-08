@@ -7,12 +7,15 @@
 //   - Backoff: exponential (1 s → 30 s) on network errors
 //   - Online/offline + visibility-change triggers
 //   - Rejected records stay in outbox with reason, shown in "Sync problems"
+//   - Attachment bytes queued in Dexie `blobs` are uploaded after every
+//     successful sync, with their own backoff (B12 fix round 1, blobUpload.ts)
 //
 // All writes go first to local Dexie (LocalStore). The sync engine reconciles
 // local outbox with the server and pulls new records down.
 
 import { LocalStore, type OutboxEntry } from './localStore.js';
 import type { RecordEnvelope } from '@stabsstod/shared';
+import { uploadPendingBlobs } from './sync/blobUpload.js';
 
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'problems' | 'error';
 
@@ -102,6 +105,14 @@ export class SyncEngine {
   }
 
   static PERIODIC_MS = 20_000;
+  // Attachment upload queue: one run at a time; a trigger during a run
+  // causes one follow-up run. Transient failures retry 5 s → 5 min.
+  static UPLOAD_RETRY_INITIAL_MS = 5_000;
+  static UPLOAD_RETRY_MAX_MS = 300_000;
+  private uploadPromise: Promise<void> | null = null;
+  private uploadAgain = false;
+  private uploadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private uploadBackoffMs = SyncEngine.UPLOAD_RETRY_INITIAL_MS;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryBackoffMs = INITIAL_BACKOFF_MS;
@@ -155,6 +166,45 @@ export class SyncEngine {
     if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.clearRetry();
+    if (this.uploadRetryTimer !== null) clearTimeout(this.uploadRetryTimer);
+    this.uploadRetryTimer = null;
+  }
+
+  /** Start (or queue) an upload run of this incident's pending attachment bytes. */
+  kickUploads(): void {
+    if (!this.running || this.unauthorized) return;
+    if (this.uploadPromise) {
+      this.uploadAgain = true;
+      return;
+    }
+    this.uploadAgain = false;
+    if (this.uploadRetryTimer !== null) clearTimeout(this.uploadRetryTimer);
+    this.uploadRetryTimer = null;
+    this.uploadPromise = (async () => {
+      try {
+        const r = await uploadPendingBlobs(this.store, this.incidentId, { baseUrl: this.baseUrl });
+        if (r.transientFailures > 0 && this.running) {
+          const delay = this.uploadBackoffMs;
+          this.uploadBackoffMs = Math.min(this.uploadBackoffMs * 2, SyncEngine.UPLOAD_RETRY_MAX_MS);
+          this.uploadRetryTimer = setTimeout(() => {
+            this.uploadRetryTimer = null;
+            this.kickUploads();
+          }, delay);
+        } else {
+          this.uploadBackoffMs = SyncEngine.UPLOAD_RETRY_INITIAL_MS;
+        }
+      } catch (err) {
+        console.error('Attachment upload run failed:', err);
+      } finally {
+        this.uploadPromise = null;
+        if (this.uploadAgain && this.running) this.kickUploads();
+      }
+    })();
+  }
+
+  /** Resolve when no upload run is in flight (tests). */
+  async settleUploads(): Promise<void> {
+    while (this.uploadPromise) await this.uploadPromise;
   }
 
   /** Call after a successful re-login: lifts the 401 stop and syncs. */
@@ -237,6 +287,7 @@ export class SyncEngine {
         this.retryBackoffMs = INITIAL_BACKOFF_MS;
         this.clearRetry();
         await this.updateCounts();
+        this.kickUploads();
       } catch (err) {
         if (err instanceof UnauthorizedError) {
           // Session expired: keep the outbox as is, stop retrying until the

@@ -40,7 +40,7 @@ class MockEventSource {
   outbox = makeMockTable();
   entities = makeMockTable();
   meta = makeMockTable();
-  blobs = makeMockTable();
+  blobs = makeMockTable('hash');
   version() {
     return this;
   }
@@ -55,13 +55,17 @@ class MockEventSource {
   }
 };
 
-function makeMockTable() {
+function makeMockTable(keyField?: string) {
   const data = new Map<string, any>();
   return {
     async put(keyOrRecord: any, value?: any) {
       if (value === undefined) {
         const key =
-          keyOrRecord.id ?? keyOrRecord.entityId ?? keyOrRecord.incidentId ?? keyOrRecord.hash;
+          (keyField ? keyOrRecord[keyField] : undefined) ??
+          keyOrRecord.id ??
+          keyOrRecord.entityId ??
+          keyOrRecord.incidentId ??
+          keyOrRecord.hash;
         if (key !== undefined) data.set(key, keyOrRecord);
       } else {
         data.set(keyOrRecord, value);

@@ -14,7 +14,13 @@ import { useTranslation } from 'react-i18next';
 import type { Actor, AttachmentPayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
-import { useAttachments, type AttachmentView } from '../hooks/useAttachments.js';
+import {
+  useAttachments,
+  AttachmentDownloadError,
+  AttachmentTooLargeError,
+  type AttachmentView,
+} from '../hooks/useAttachments.js';
+import { cachedUploadLimitMb } from '../uploadLimit.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
@@ -88,6 +94,8 @@ export default function Attachments({
   const [linkedEntityIds, setLinkedEntityIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // Download/preview problems (shown above the table, also to observers).
+  const [downloadErr, setDownloadErr] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
@@ -142,7 +150,16 @@ export default function Attachments({
     setBusy(true);
     setErr('');
     try {
-      const hash = await addAttachment(file, linkedEntityIds, myFunctionId);
+      let hash: string | null;
+      try {
+        hash = await addAttachment(file, linkedEntityIds, myFunctionId);
+      } catch (e) {
+        if (e instanceof AttachmentTooLargeError) {
+          setErr(t('attachments.error.tooLarge', { max: e.maxMb }));
+          return;
+        }
+        throw e;
+      }
       if (hash) {
         setFile(null);
         setLinkedEntityIds([]);
@@ -155,21 +172,43 @@ export default function Attachments({
     } finally {
       setBusy(false);
     }
-  }, [file, linkedEntityIds, myFunctionId, addAttachment]);
+  }, [file, linkedEntityIds, myFunctionId, addAttachment, t]);
+
+  /** Local copy or the server; a translated message when neither works. */
+  const fetchBytes = useCallback(
+    async (hash: string): Promise<ArrayBuffer | undefined> => {
+      setDownloadErr('');
+      try {
+        return await getAttachmentBytes(hash);
+      } catch (e) {
+        if (e instanceof AttachmentDownloadError) {
+          setDownloadErr(
+            t(e.status === 404 ? 'attachments.error.notOnServer' : 'attachments.error.download'),
+          );
+          return undefined;
+        }
+        throw e;
+      }
+    },
+    [getAttachmentBytes, t],
+  );
 
   const handleDownload = useCallback(
-    async (hash: string) => {
-      const bytes = await getAttachmentBytes(hash);
+    async (payload: AttachmentPayload) => {
+      const bytes = await fetchBytes(payload.hash);
       if (!bytes) return;
-      const blob = new Blob([bytes]);
+      const blob = new Blob([bytes], { type: payload.mime || 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'attachment';
+      a.download = payload.filename || 'attachment';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      // Revoke after the browser has picked the download up.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
-    [getAttachmentBytes],
+    [fetchBytes],
   );
 
   const handleRetract = useCallback(async () => {
@@ -269,6 +308,11 @@ export default function Attachments({
       )}
 
       {/* Attachment list */}
+      {downloadErr && (
+        <div role="alert" className="text-sm text-red-700">
+          {downloadErr}
+        </div>
+      )}
       {live.length === 0 ? (
         <div className="text-sm text-slate-500">{t('attachments.empty')}</div>
       ) : (
@@ -321,18 +365,16 @@ export default function Attachments({
                       className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
                         uploadStatus === 'pending'
                           ? 'bg-amber-100 text-amber-700'
-                          : uploadStatus === 'uploading'
-                            ? 'bg-blue-100 text-blue-700'
-                            : uploadStatus === 'uploaded'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-slate-100 text-slate-700'
+                          : uploadStatus === 'uploaded'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-red-100 text-red-700'
                       }`}
                     >
                       {t(`attachments.status.${uploadStatus}`)}
                     </span>
-                    {upload?.error && (
-                      <div className="text-xs text-red-600 mt-1">
-                        {upload.error}
+                    {upload?.failure && (
+                      <div className="text-xs text-red-600 mt-1" data-testid={`attachment-failure-${hash}`}>
+                        {t(`attachments.error.${upload.failure}`, { max: cachedUploadLimitMb() })}
                       </div>
                     )}
                   </td>
@@ -340,7 +382,7 @@ export default function Attachments({
                     <div className="flex gap-1">
                       <button
                         type="button"
-                        onClick={() => void handleDownload(hash)}
+                        onClick={() => void handleDownload(payload)}
                         data-testid={`attachment-download-${hash}`}
                         className="text-xs bg-slate-700 text-white rounded px-2 py-0.5"
                       >
@@ -350,9 +392,9 @@ export default function Attachments({
                         <button
                           type="button"
                           onClick={() => {
-                            void getAttachmentBytes(hash).then((bytes) => {
+                            void fetchBytes(hash).then((bytes) => {
                               if (!bytes) return;
-                              const blob = new Blob([bytes]);
+                              const blob = new Blob([bytes], { type: payload.mime });
                               const url = URL.createObjectURL(blob);
                               window.open(url, '_blank');
                             });

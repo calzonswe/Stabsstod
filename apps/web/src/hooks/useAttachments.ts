@@ -2,9 +2,13 @@
 //
 // Attachments: files attached to any entity. The client computes sha256
 // (crypto.subtle), queues the bytes in Dexie `blobs`, and creates a normal
-// synced `attachment` record. Bytes are uploaded to POST /api/attachments
-// (raw bytes, ?incidentId=&hash=) when the connection is available; the UI shows "waiting to upload" until
-// the upload succeeds.
+// synced `attachment` record. The sync engine uploads queued bytes to
+// POST /api/attachments (raw bytes, ?incidentId=&hash=) whenever it has
+// synced (sync/blobUpload.ts). The upload status shown here is derived from
+// Dexie, so it survives a reload: a queued blob is "waiting to upload", a
+// blob with a stored failure (413/403/400) is "failed" with the reason, and
+// no blob means uploaded. Downloads use the local copy if there is one,
+// otherwise GET /api/attachments/:hash.
 //
 // Writes go to local Dexie first, then sync (append-only record model).
 
@@ -14,7 +18,9 @@ import {
   type RecordEnvelope,
   type AttachmentPayload,
 } from '@stabsstod/shared';
-import type { LocalStore } from '../localStore.js';
+import type { BlobUploadFailure, LocalStore } from '../localStore.js';
+import { pendingBlobsForIncident, uploadPendingBlobs } from '../sync/blobUpload.js';
+import { refreshUploadLimitMb } from '../uploadLimit.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 export interface AttachmentView {
@@ -26,8 +32,26 @@ export interface AttachmentView {
 
 export interface UploadStatus {
   hash: string;
-  status: 'pending' | 'uploading' | 'uploaded' | 'failed';
-  error?: string;
+  status: 'pending' | 'failed';
+  /** Set when status is 'failed': why the server refused the bytes. */
+  failure?: BlobUploadFailure;
+}
+
+/** The file is larger than the server accepts; nothing was created. */
+export class AttachmentTooLargeError extends Error {
+  constructor(readonly maxMb: number) {
+    super(`file too large: max ${maxMb} MB`);
+    this.name = 'AttachmentTooLargeError';
+  }
+}
+
+/** The bytes are neither local nor obtainable from the server. */
+export class AttachmentDownloadError extends Error {
+  /** HTTP status, or null for a network error (offline). */
+  constructor(readonly status: number | null) {
+    super(status === null ? 'download failed: offline' : `download failed: HTTP ${status}`);
+    this.name = 'AttachmentDownloadError';
+  }
 }
 
 export interface UseAttachmentsResult {
@@ -39,7 +63,8 @@ export interface UseAttachmentsResult {
     file: File,
     linkedEntityIds: string[],
     functionId: string | null,
-  ) => Promise<string | null>; // returns the attachment hash
+  ) => Promise<string | null>; // returns the attachment hash; throws AttachmentTooLargeError
+  /** Local copy, else the server. Throws AttachmentDownloadError. */
   getAttachmentBytes: (hash: string) => Promise<ArrayBuffer | undefined>;
   uploadPending: () => Promise<void>;
   retractAttachment: (entityId: string, reason: string) => Promise<void>;
@@ -98,6 +123,17 @@ export function useAttachments(
           ),
       );
       setAttachments(views);
+      const queued = await pendingBlobsForIncident(store, incidentId);
+      setUploads(
+        new Map(
+          queued.map((b): [string, UploadStatus] => [
+            b.hash,
+            b.failure
+              ? { hash: b.hash, status: 'failed', failure: b.failure }
+              : { hash: b.hash, status: 'pending' },
+          ]),
+        ),
+      );
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to load attachments');
@@ -121,63 +157,16 @@ export function useAttachments(
   // can be referenced from addAttachment's callback deps).
   // ---------------------------------------------------------------------------
 
+  // Manual retry ("Försök igen"): also retries items with a stored failure.
   const uploadPending = useCallback(async (): Promise<void> => {
     if (!store) return;
     try {
-      const pendingEntries = [...uploads.entries()].filter(
-        ([, s]) => s.status === 'pending' || s.status === 'failed',
-      );
-      for (const [hash] of pendingEntries) {
-        const status = uploads.get(hash);
-        if (!status || status.status === 'uploading') continue;
-
-        const data = await store.getBlob(hash);
-        if (!data) continue;
-
-        setUploads((m) => {
-          const next = new Map(m);
-          next.set(hash, { hash, status: 'uploading' });
-          return next;
-        });
-
-        try {
-          // B12: the raw bytes as the body; which incident and the sha256
-          // go in the query string. The server checks membership + write
-          // permission, streams to disk and verifies the hash.
-          const qs = new URLSearchParams({ incidentId, hash });
-          const res = await globalThis.fetch(`/api/attachments?${qs.toString()}`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/octet-stream' },
-            body: data, // ArrayBuffer from the Dexie blob queue, sent as-is
-          });
-
-          if (!res.ok) {
-            throw new Error(`upload failed: HTTP ${res.status}`);
-          }
-
-          setUploads((m) => {
-            const next = new Map(m);
-            next.set(hash, { hash, status: 'uploaded' });
-            return next;
-          });
-          await store.removeBlob(hash);
-        } catch (err) {
-          setUploads((m) => {
-            const next = new Map(m);
-            next.set(hash, {
-              hash,
-              status: 'failed',
-              error: err instanceof Error ? err.message : 'upload failed',
-            });
-            return next;
-          });
-        }
-      }
+      await uploadPendingBlobs(store, incidentId, { includeFailed: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'upload failed');
+      console.error('Attachment upload failed:', err);
     }
-  }, [store, uploads, incidentId]);
+    await refresh();
+  }, [store, incidentId, refresh]);
 
   // ---------------------------------------------------------------------------
   // Add attachment: compute hash, queue bytes, create record
@@ -190,19 +179,19 @@ export function useAttachments(
       functionId: string | null,
     ): Promise<string | null> => {
       if (!store) return null;
+      // Refuse a file the server would refuse (413) before anything is
+      // created: otherwise its record would sync to everyone while its
+      // bytes could never arrive.
+      const maxMb = await refreshUploadLimitMb();
+      if (file.size > maxMb * 1024 * 1024) {
+        throw new AttachmentTooLargeError(maxMb);
+      }
       try {
         const arrayBuffer = await file.arrayBuffer();
         const hash = await sha256(arrayBuffer);
 
-        // Queue the bytes in Dexie blobs.
-        await store.addBlob(hash, arrayBuffer);
-
-        // Track upload as pending.
-        setUploads((m) => {
-          const next = new Map(m);
-          next.set(hash, { hash, status: 'pending' });
-          return next;
-        });
+        // Queue the bytes in Dexie blobs (uploaded by the sync engine).
+        await store.addBlob(hash, arrayBuffer, incidentId);
 
         // Create the attachment record (goes to local store + outbox).
         const state = loadHlcState();
@@ -236,7 +225,7 @@ export function useAttachments(
         return null;
       }
     },
-    [store, incidentId, authorId, deviceId, sha256, refresh, uploadPending],
+    [store, incidentId, authorId, deviceId, refresh],
   );
 
   // ---------------------------------------------------------------------------
@@ -245,8 +234,17 @@ export function useAttachments(
 
   const getAttachmentBytes = useCallback(
     async (hash: string): Promise<ArrayBuffer | undefined> => {
-      if (!store) return undefined;
-      return store.getBlob(hash);
+      const local = store ? await store.getBlob(hash) : undefined;
+      if (local) return local;
+      let res: Response;
+      try {
+        res = await globalThis.fetch(`/api/attachments/${hash}`, { credentials: 'include' });
+      } catch (err) {
+        console.warn('Attachment download failed (network):', err);
+        throw new AttachmentDownloadError(null);
+      }
+      if (!res.ok) throw new AttachmentDownloadError(res.status);
+      return res.arrayBuffer();
     },
     [store],
   );

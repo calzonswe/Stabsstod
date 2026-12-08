@@ -5,9 +5,13 @@
 
 class MockTable {
   private data = new Map<string, any>();
+  // keyField: the table's primary key path when it is not one of the
+  // fallbacks below in order (blobs rows also carry an incidentId).
+  constructor(private keyField?: string) {}
   async put(keyOrRecord: any, value?: any) {
     if (value === undefined) {
       const key =
+        (this.keyField ? keyOrRecord[this.keyField] : undefined) ??
         keyOrRecord.key ??
         keyOrRecord.id ??
         keyOrRecord.entityId ??
@@ -84,7 +88,7 @@ class MockDexie {
   outbox = new MockTable();
   entities = new MockTable();
   meta = new MockTable();
-  blobs = new MockTable();
+  blobs = new MockTable('hash');
   readNotifications = new MockTable();
   version(): any {
     return this;

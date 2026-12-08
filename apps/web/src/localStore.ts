@@ -43,6 +43,23 @@ export interface MaterializedEntity {
   retracted: boolean;
 }
 
+/** Why a queued upload will not be retried automatically (B12 fix round 1). */
+export type BlobUploadFailure = 'tooLarge' | 'forbidden' | 'rejected';
+
+/**
+ * Attachment bytes waiting for upload. incidentId/failure are not indexed, so
+ * no schema version bump is needed; rows from before B12 lack incidentId.
+ */
+export interface BlobRow {
+  hash: string;
+  data: ArrayBuffer;
+  size: number;
+  incidentId?: string;
+  failure?: BlobUploadFailure | null;
+}
+
+export type BlobInfo = Omit<BlobRow, 'data'>;
+
 export interface ReadNotificationRow {
   /** `${incidentId}:${notificationId}` — primary key. */
   key: string;
@@ -55,7 +72,7 @@ interface StabsStodDB {
   outbox: Table<OutboxEntry, string>;
   entities: Table<MaterializedEntity & { entityId: string }, string>;
   meta: Table<{ incidentId: string; serverSeq: number }, string>;
-  blobs: Table<{ hash: string; data: ArrayBuffer; size: number }, string>;
+  blobs: Table<BlobRow, string>;
   readNotifications: Table<ReadNotificationRow, string>;
   close(): Promise<void>;
   delete(): Promise<void>;
@@ -297,9 +314,24 @@ export class LocalStore {
   // Blobs
   // ---------------------------------------------------------------------------
 
-  async addBlob(hash: string, data: ArrayBuffer): Promise<void> {
+  async addBlob(hash: string, data: ArrayBuffer, incidentId?: string): Promise<void> {
     const db = await this.ensureDb();
-    await db.blobs.put({ hash, data, size: data.byteLength });
+    await db.blobs.put({ hash, data, size: data.byteLength, incidentId, failure: null });
+    this.notify();
+  }
+
+  /** All queued blobs without their bytes (for the upload queue and UI). */
+  async listBlobs(): Promise<BlobInfo[]> {
+    const db = await this.ensureDb();
+    const rows = await db.blobs.toArray();
+    return rows.map(({ hash, size, incidentId, failure }) => ({ hash, size, incidentId, failure }));
+  }
+
+  /** Mark (or clear, with null) a permanent upload failure. */
+  async setBlobFailure(hash: string, failure: BlobUploadFailure | null): Promise<void> {
+    const db = await this.ensureDb();
+    await db.blobs.update(hash, { failure });
+    this.notify();
   }
 
   async getBlob(hash: string): Promise<ArrayBuffer | undefined> {
@@ -311,6 +343,7 @@ export class LocalStore {
   async removeBlob(hash: string): Promise<void> {
     const db = await this.ensureDb();
     await db.blobs.delete(hash);
+    this.notify();
   }
 
   // ---------------------------------------------------------------------------

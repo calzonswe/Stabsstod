@@ -9,8 +9,13 @@ import i18n from '../i18n.ts';
 import Attachments from './Attachments.tsx';
 import { seedConcurrentVersions } from '../testConflict.js';
 import '../testMockDexie.js';
-import { useAttachments } from '../hooks/useAttachments.js';
+import {
+  useAttachments,
+  AttachmentTooLargeError,
+  AttachmentDownloadError,
+} from '../hooks/useAttachments.js';
 import { LocalStore } from '../localStore.js';
+import { newRecord, hlcInitialState } from '@stabsstod/shared';
 
 async function realSha256(data: BufferSource): Promise<string> {
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -112,8 +117,8 @@ describe('Attachments client (M28)', () => {
     const blobAfter = await store.getBlob(hash);
     expect(blobAfter).toBeUndefined();
 
-    // Upload status is uploaded.
-    expect(result.current.uploads.get(hash)?.status).toBe('uploaded');
+    // Uploaded: no longer queued (the page shows "Uppladdad").
+    expect(result.current.uploads.has(hash)).toBe(false);
   });
 
   it('does not re-upload bytes after successful upload (idempotent)', async () => {
@@ -123,8 +128,8 @@ describe('Attachments client (M28)', () => {
     const file = makeFile('idem.txt', content);
 
     let uploadCalls = 0;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      uploadCalls += 1;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/attachments') && init?.method === 'POST') uploadCalls += 1;
       return new Response(JSON.stringify({ hash, size: content.length }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -167,8 +172,8 @@ describe('Attachments client (M28)', () => {
     const file = makeFile('fail.txt', content);
 
     let uploadCalls = 0;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      uploadCalls += 1;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/attachments') && init?.method === 'POST') uploadCalls += 1;
       return new Response('server error', { status: 500 });
     });
 
@@ -193,10 +198,83 @@ describe('Attachments client (M28)', () => {
 
     expect(uploadCalls).toBe(1);
 
-    // Upload status is failed, blob still in Dexie for retry.
-    expect(result.current.uploads.get(hash)?.status).toBe('failed');
+    // A server error is transient: still pending (retried later), blob kept.
+    expect(result.current.uploads.get(hash)?.status).toBe('pending');
     const blob = await store.getBlob(hash);
     expect(blob).toBeDefined();
+  });
+
+  it('pending uploads come from Dexie: a fresh hook instance (reload) still shows them', async () => {
+    const store = new LocalStore({ userId: 'user-m28-client-r1' });
+    const hash = 'e'.repeat(64);
+    await store.addBlob(hash, new TextEncoder().encode('queued').buffer as ArrayBuffer, 'incident-r1');
+    const { result } = renderHook(() => useAttachments(store, 'incident-r1', 'user-1'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(result.current.uploads.get(hash)?.status).toBe('pending');
+  });
+
+  it('a 413 becomes a per-item failure that names the reason', async () => {
+    const store = new LocalStore({ userId: 'user-m28-client-r2' });
+    const hash = 'f'.repeat(64);
+    await store.addBlob(hash, new TextEncoder().encode('big').buffer as ArrayBuffer, 'incident-r2');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 413 }));
+    const { result } = renderHook(() => useAttachments(store, 'incident-r2', 'user-1'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      await result.current.uploadPending();
+    });
+    expect(result.current.uploads.get(hash)).toMatchObject({ status: 'failed', failure: 'tooLarge' });
+  });
+
+  it('refuses a file over the server limit before creating a record or queueing bytes', async () => {
+    const store = new LocalStore({ userId: 'user-m28-client-r3' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/settings')) {
+        return new Response(JSON.stringify({ uploadLimitMB: 1 }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    const { result } = renderHook(() => useAttachments(store, 'incident-r3', 'user-1'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const big = new File([new Uint8Array(1024 * 1024 + 1)], 'big.bin');
+    let thrown: unknown = null;
+    await act(async () => {
+      try {
+        await result.current.addAttachment(big, [], null);
+      } catch (e) {
+        thrown = e;
+      }
+    });
+    expect(thrown).toBeInstanceOf(AttachmentTooLargeError);
+    expect((thrown as AttachmentTooLargeError).maxMb).toBe(1);
+    expect(await store.getRecordsByIncident('incident-r3')).toEqual([]);
+    expect(await store.listBlobs()).toEqual([]);
+  });
+
+  it('getAttachmentBytes falls back to the server when there is no local copy', async () => {
+    const store = new LocalStore({ userId: 'user-m28-client-r4' });
+    const hash = '1'.repeat(64);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) =>
+      String(input) === `/api/attachments/${hash}`
+        ? new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200 })
+        : new Response('{}', { status: 404 }),
+    );
+    const { result } = renderHook(() => useAttachments(store, 'incident-r4', 'user-1'));
+    const bytes = await result.current.getAttachmentBytes(hash);
+    expect(Array.from(new Uint8Array(bytes!))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    const call = fetchSpy.mock.calls.find((c) => String(c[0]) === `/api/attachments/${hash}`);
+    expect(call?.[1]).toMatchObject({ credentials: 'include' });
+
+    // Not on the server either → a typed error the page can translate.
+    await expect(result.current.getAttachmentBytes('2'.repeat(64))).rejects.toBeInstanceOf(
+      AttachmentDownloadError,
+    );
   });
 
   it('getAttachmentBytes returns queued bytes for preview', async () => {
@@ -289,5 +367,91 @@ describe('Attachments write path (B11)', () => {
     renderAs({ role: 'chief_of_staff', functionIds: [] }, 'closed');
     expect(await screen.findByTestId('write-hint')).toHaveTextContent('avslutad');
     expect(screen.queryByText('Ladda upp fil')).toBeNull();
+  });
+});
+
+describe('Attachments page — upload state and server download (B12 fix round 1)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  async function seedAttachment(store: LocalStore, incidentId: string, hash: string, filename: string) {
+    const { record } = newRecord({
+      entityId: `attach-${hash.slice(0, 6)}`,
+      entityType: 'attachment',
+      incidentId,
+      parentIds: [],
+      functionId: 'fn-1',
+      authorId: 'user-1',
+      deviceId: 'dev',
+      schemaVersion: 1,
+      payload: { filename, mime: 'image/png', size: 4, hash, linkedEntityIds: [] },
+      createdAtClient: new Date().toISOString(),
+      kind: 'put',
+      state: hlcInitialState(),
+    });
+    await store.ingestRemoteRecords([record]);
+  }
+
+  function renderPage(store: LocalStore, incidentId: string) {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Attachments
+          store={store}
+          incidentId={incidentId}
+          authorId="user-1"
+          actor={{ userId: 'user-1', incidentId, role: 'staff_member', functionIds: ['fn-1'] }}
+        />
+      </I18nextProvider>,
+    );
+  }
+
+  it('shows a refused upload as a translated per-item error', async () => {
+    const store = new LocalStore({ userId: 'user-page-r1' });
+    const hash = '3'.repeat(64);
+    await seedAttachment(store, 'inc-page-1', hash, 'stor.png');
+    await store.addBlob(hash, new Uint8Array(4).buffer as ArrayBuffer, 'inc-page-1');
+    await store.setBlobFailure(hash, 'tooLarge');
+    renderPage(store, 'inc-page-1');
+    const failure = await screen.findByTestId(`attachment-failure-${hash}`);
+    expect(failure.textContent).toMatch(/Filen är för stor \(högst \d+ MB\)\./);
+    expect(screen.getByText('Misslyckades')).toBeInTheDocument();
+  });
+
+  it('"Ladda ner" fetches from the server when there is no local copy and saves under the filename', async () => {
+    const store = new LocalStore({ userId: 'user-page-r2' });
+    const hash = '4'.repeat(64);
+    await seedAttachment(store, 'inc-page-2', hash, 'karta.png');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) =>
+      String(input) === `/api/attachments/${hash}`
+        ? new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 })
+        : new Response('{}', { status: 404 }),
+    );
+    const created: Blob[] = [];
+    (URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = (b: Blob) => {
+      created.push(b);
+      return 'blob:test';
+    };
+    (URL as unknown as { revokeObjectURL: (u: string) => void }).revokeObjectURL = () => undefined;
+    let downloadedAs = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedAs = this.download;
+    });
+
+    renderPage(store, 'inc-page-2');
+    fireEvent.click(await screen.findByTestId(`attachment-download-${hash}`));
+    await vi.waitFor(() => expect(downloadedAs).toBe('karta.png'));
+    expect(Array.from(new Uint8Array(await created[0].arrayBuffer()))).toEqual([1, 2, 3, 4]);
+  });
+
+  it('says so when the file is not on the server yet', async () => {
+    const store = new LocalStore({ userId: 'user-page-r3' });
+    const hash = '5'.repeat(64);
+    await seedAttachment(store, 'inc-page-3', hash, 'saknas.png');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 404 }));
+    renderPage(store, 'inc-page-3');
+    fireEvent.click(await screen.findByTestId(`attachment-download-${hash}`));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Filen finns inte på servern ännu');
   });
 });
