@@ -547,6 +547,14 @@ const mapFeatureSchema = z.object({
   description: z.string().optional(),
   // Optional link to a situation_snapshot entity (entityId).
   situationSnapshotId: z.string().optional(),
+  // A drawn circle (plan.md §5.7): `geometry` holds the polygon
+  // approximation, this keeps the exact centre [lng, lat] and radius in metres.
+  circle: z
+    .object({
+      center: z.tuple([z.number(), z.number()]),
+      radiusM: z.number().positive(),
+    })
+    .optional(),
 });
 
 const attachmentSchema = z.object({

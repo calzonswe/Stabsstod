@@ -980,6 +980,25 @@ describe('map_feature payload schema', () => {
     ).toBe(false);
   });
 
+  it('a circle is a polygon plus circle = {center, radiusM} (plan.md §5.7, D6)', () => {
+    const circle = { center: [16.5, 63.5], radiusM: 250 };
+    const ok = validateEntityPayload(EntityType.mapFeature, { ...mapFeatureBase, circle });
+    expect(ok.success).toBe(true);
+    expect((ok as { data: { circle: unknown } }).data.circle).toEqual(circle);
+    expect(
+      validateEntityPayload(EntityType.mapFeature, {
+        ...mapFeatureBase,
+        circle: { center: [16.5], radiusM: 250 },
+      }).success,
+    ).toBe(false);
+    expect(
+      validateEntityPayload(EntityType.mapFeature, {
+        ...mapFeatureBase,
+        circle: { center: [16.5, 63.5], radiusM: 0 },
+      }).success,
+    ).toBe(false);
+  });
+
   it('rejects a non-GeoJSON geometry type', () => {
     expect(
       validateEntityPayload(EntityType.mapFeature, {
