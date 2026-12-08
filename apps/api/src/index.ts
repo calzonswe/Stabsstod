@@ -4,6 +4,7 @@ import { hash } from '@node-rs/argon2';
 import { Pool } from 'pg';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
+import { closeAllSseStreams } from './sync.js';
 
 dotenv.config();
 
@@ -44,7 +45,10 @@ void start();
 // more than 8 s forces exit so the container never waits for SIGKILL.
 let stopping = false;
 async function shutdown(signal: string) {
-  if (stopping) return;
+  if (stopping) {
+    console.error(`received ${signal} again, forcing exit`);
+    process.exit(1);
+  }
   stopping = true;
   console.log(`received ${signal}, shutting down`);
   const force = setTimeout(() => {
@@ -53,6 +57,7 @@ async function shutdown(signal: string) {
   }, 8000);
   force.unref();
   try {
+    closeAllSseStreams();
     await app.close();
     await pool.end();
     console.log('shutdown complete');

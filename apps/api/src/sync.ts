@@ -161,15 +161,18 @@ type PushResult =
 // Route registration
 // ---------------------------------------------------------------------------
 
-export function registerSync(app: FastifyInstance, pool: Pool) {
-  // On shutdown, end every open SSE stream, otherwise app.close() waits for
-  // them forever (they never finish on their own).
-  app.addHook('onClose', async () => {
-    for (const clients of clientsByIncident.values()) {
-      for (const client of [...clients]) client.res.end();
-    }
-  });
+/**
+ * End every open SSE stream. Call this before app.close(): Fastify's own
+ * close handler waits for all connections to finish, and SSE streams never
+ * finish on their own.
+ */
+export function closeAllSseStreams(): void {
+  for (const clients of clientsByIncident.values()) {
+    for (const client of [...clients]) client.res.end();
+  }
+}
 
+export function registerSync(app: FastifyInstance, pool: Pool) {
   // ---------------------------------------------------------------------------
   // POST /api/sync/push
   // ---------------------------------------------------------------------------
@@ -201,10 +204,9 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
     // Incident status (M36): a closed incident is read-only except for
     // evaluation records.
-    const statusResult = await pool.query(
-      'SELECT status FROM incidents WHERE id = $1',
-      [incidentId],
-    );
+    const statusResult = await pool.query('SELECT status FROM incidents WHERE id = $1', [
+      incidentId,
+    ]);
     const incidentStatus: string | undefined = statusResult.rows[0]?.status;
 
     const results: PushResult[] = [];
@@ -260,123 +262,128 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
           `${incidentId}:${record.entityId}`,
         ]);
         result = await (async (): Promise<PushResult> => {
-        // Idempotency re-check under the lock: a concurrent retry of the same
-        // record id must answer 'duplicate', not hit the primary key.
-        const dup = await client.query('SELECT 1 FROM records WHERE id = $1', [record.id]);
-        if ((dup.rowCount ?? 0) > 0) return { status: 'duplicate' };
-        // An entity's type never changes (B11 fix round 5): reject any put or
-        // retract whose entityType differs from the type already stored for
-        // this entityId — before any permission check, so a type with its own
-        // gate (decision, mission, …) can never be used to version, take over
-        // or lock another function's entity.
-        const typeRow = await client.query(
-          `SELECT entity_type FROM records
+          // Idempotency re-check under the lock: a concurrent retry of the same
+          // record id must answer 'duplicate', not hit the primary key.
+          const dup = await client.query('SELECT 1 FROM records WHERE id = $1', [record.id]);
+          if ((dup.rowCount ?? 0) > 0) return { status: 'duplicate' };
+          // An entity's type never changes (B11 fix round 5): reject any put or
+          // retract whose entityType differs from the type already stored for
+          // this entityId — before any permission check, so a type with its own
+          // gate (decision, mission, …) can never be used to version, take over
+          // or lock another function's entity.
+          const typeRow = await client.query(
+            `SELECT entity_type FROM records
             WHERE incident_id = $1 AND entity_id = $2
             ORDER BY server_seq ASC LIMIT 1`,
-          [incidentId, record.entityId],
-        );
-        if (typeRow.rows.length > 0 && typeRow.rows[0].entity_type !== record.entityType) {
-          return { status: 'rejected', reason: 'entityType cannot change' };
-        }
-
-        // Retract: only the original author or chief/deputy may retract.
-        let originalAuthor: string | null = null;
-        if (record.kind === 'retract') {
-          const orig = await client.query(
-            `SELECT author_id, entity_type FROM records
-              WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
-              ORDER BY server_seq ASC LIMIT 1`,
             [incidentId, record.entityId],
           );
-          if (orig.rows.length === 0) {
-            return { status: 'rejected', reason: 'retract of unknown entity' };
+          if (typeRow.rows.length > 0 && typeRow.rows[0].entity_type !== record.entityType) {
+            return { status: 'rejected', reason: 'entityType cannot change' };
           }
-          if (orig.rows[0].entity_type !== record.entityType) {
-            return {
-              status: 'rejected',
-              reason: 'retract entityType does not match the original',
-            };
-          }
-          originalAuthor = orig.rows[0].author_id as string;
-          const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
-          if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
-            return {
-              status: 'rejected',
-              reason: 'forbidden: only the author or chief/deputy may retract',
-            };
-          }
-        }
 
-        // Permission depends on the entity's CURRENT server-side version
-        // (owner function; for tasks also the current assignee), never on the
-        // incoming record alone (B11 fix rounds 3–4). Looked up for every
-        // record, puts and retracts alike. Latest put by server_seq; earlier
-        // records of the same batch are already inserted, so they count.
-        let existingVersion: ExistingVersion | null = null;
-        {
-          const prev = await client.query(
-            `SELECT function_id, payload FROM records
+          // Retract: only the original author or chief/deputy may retract.
+          let originalAuthor: string | null = null;
+          if (record.kind === 'retract') {
+            const orig = await client.query(
+              `SELECT author_id, entity_type FROM records
+              WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
+              ORDER BY server_seq ASC LIMIT 1`,
+              [incidentId, record.entityId],
+            );
+            if (orig.rows.length === 0) {
+              return { status: 'rejected', reason: 'retract of unknown entity' };
+            }
+            if (orig.rows[0].entity_type !== record.entityType) {
+              return {
+                status: 'rejected',
+                reason: 'retract entityType does not match the original',
+              };
+            }
+            originalAuthor = orig.rows[0].author_id as string;
+            const rlForRetract = { ...recordLikeFromEnvelope(record), authorId: originalAuthor };
+            if (!can(actor, 'retract' as Action, rlForRetract, { incidentStatus })) {
+              return {
+                status: 'rejected',
+                reason: 'forbidden: only the author or chief/deputy may retract',
+              };
+            }
+          }
+
+          // Permission depends on the entity's CURRENT server-side version
+          // (owner function; for tasks also the current assignee), never on the
+          // incoming record alone (B11 fix rounds 3–4). Looked up for every
+          // record, puts and retracts alike. Latest put by server_seq; earlier
+          // records of the same batch are already inserted, so they count.
+          let existingVersion: ExistingVersion | null = null;
+          {
+            const prev = await client.query(
+              `SELECT function_id, payload FROM records
               WHERE incident_id = $1 AND entity_id = $2 AND entity_type = $3 AND kind = 'put'
               ORDER BY server_seq DESC LIMIT 1`,
-            [incidentId, record.entityId, record.entityType],
-          );
-          if (prev.rows.length > 0) {
-            existingVersion = existingVersionOf({
-              functionId: (prev.rows[0].function_id as string | null) ?? null,
-              payload: prev.rows[0].payload,
-            });
+              [incidentId, record.entityId, record.entityType],
+            );
+            if (prev.rows.length > 0) {
+              existingVersion = existingVersionOf({
+                functionId: (prev.rows[0].function_id as string | null) ?? null,
+                payload: prev.rows[0].payload,
+              });
+            }
           }
-        }
 
-        // Permission check via can(). A closed incident is read-only except
-        // for evaluation records (M36).
-        // Same decision the client makes (shared canPushRecord).
-        if (!canPushRecord(actor, record, originalAuthor, { incidentStatus, existing: existingVersion })) {
-          return {
-            status: 'rejected',
-            reason: `forbidden: cannot write ${record.entityType}`,
-          };
-        }
+          // Permission check via can(). A closed incident is read-only except
+          // for evaluation records (M36).
+          // Same decision the client makes (shared canPushRecord).
+          if (
+            !canPushRecord(actor, record, originalAuthor, {
+              incidentStatus,
+              existing: existingVersion,
+            })
+          ) {
+            return {
+              status: 'rejected',
+              reason: `forbidden: cannot write ${record.entityType}`,
+            };
+          }
 
-        // Payload validation via entity registry.
-        // A retract carries only { reason }, not the entity's own payload.
-        const validation =
-          record.kind === 'retract'
-            ? retractPayloadSchema.safeParse(record.payload).success
-              ? { success: true as const }
-              : { success: false as const }
-            : validateEntityPayload(record.entityType as EntityType, record.payload);
-        if (!validation.success) {
-          return {
-            status: 'rejected',
-            reason: `invalid payload for ${record.entityType}`,
-          };
-        }
+          // Payload validation via entity registry.
+          // A retract carries only { reason }, not the entity's own payload.
+          const validation =
+            record.kind === 'retract'
+              ? retractPayloadSchema.safeParse(record.payload).success
+                ? { success: true as const }
+                : { success: false as const }
+              : validateEntityPayload(record.entityType as EntityType, record.payload);
+          if (!validation.success) {
+            return {
+              status: 'rejected',
+              reason: `invalid payload for ${record.entityType}`,
+            };
+          }
 
-        // Insert.
-        const { rows } = await client.query(
-          `INSERT INTO records (
+          // Insert.
+          const { rows } = await client.query(
+            `INSERT INTO records (
               id, entity_id, entity_type, incident_id, parent_ids, function_id,
               author_id, device_id, hlc, created_at_client, kind, schema_version, payload
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             RETURNING server_seq`,
-          [
-            record.id,
-            record.entityId,
-            record.entityType,
-            record.incidentId,
-            record.parentIds,
-            record.functionId,
-            record.authorId,
-            record.deviceId,
-            record.hlc,
-            record.createdAtClient,
-            record.kind,
-            record.schemaVersion,
-            JSON.stringify(record.payload),
-          ],
-        );
-        return { status: 'accepted', serverSeq: Number(rows[0].server_seq) };
+            [
+              record.id,
+              record.entityId,
+              record.entityType,
+              record.incidentId,
+              record.parentIds,
+              record.functionId,
+              record.authorId,
+              record.deviceId,
+              record.hlc,
+              record.createdAtClient,
+              record.kind,
+              record.schemaVersion,
+              JSON.stringify(record.payload),
+            ],
+          );
+          return { status: 'accepted', serverSeq: Number(rows[0].server_seq) };
         })();
         await client.query(result.status === 'accepted' ? 'COMMIT' : 'ROLLBACK');
       } catch (err) {

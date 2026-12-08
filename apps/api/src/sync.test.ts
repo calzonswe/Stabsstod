@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import { get as httpGet } from 'node:http';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
+import { closeAllSseStreams } from './sync.js';
 import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
 async function createIncident(
@@ -58,7 +59,8 @@ function makeRecord(
     entityType: (overrides.entityType as string | undefined) ?? 'log_entry',
     incidentId,
     parentIds: [],
-    functionId: overrides.functionId !== undefined ? (overrides.functionId as string | null) : 'fn-1',
+    functionId:
+      overrides.functionId !== undefined ? (overrides.functionId as string | null) : 'fn-1',
     authorId: (overrides.authorId as string | undefined) ?? defaultAuthorId,
     deviceId: 'device-1',
     hlc: '000000000000001-00001-device-1',
@@ -133,10 +135,21 @@ describe('sync endpoints — plan.md §5.3', () => {
   describe('POST /api/sync/push', () => {
     it('rejects a retract with a missing or empty reason', async () => {
       const put = makeRecord(incidentId, { entityId: 'entity-reason-1', functionId: null });
-      const bad1 = makeRecord(incidentId, { entityId: 'entity-reason-1', kind: 'retract', payload: {}, functionId: null });
-      const bad2 = makeRecord(incidentId, { entityId: 'entity-reason-1', kind: 'retract', payload: { reason: '  ' }, functionId: null });
+      const bad1 = makeRecord(incidentId, {
+        entityId: 'entity-reason-1',
+        kind: 'retract',
+        payload: {},
+        functionId: null,
+      });
+      const bad2 = makeRecord(incidentId, {
+        entityId: 'entity-reason-1',
+        kind: 'retract',
+        payload: { reason: '  ' },
+        functionId: null,
+      });
       const res = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [put, bad1, bad2] }),
       });
@@ -147,29 +160,54 @@ describe('sync endpoints — plan.md §5.3', () => {
     });
 
     it('rejects a retract before its put, accepts put+retract in one batch', async () => {
-      const retract = makeRecord(incidentId, { entityId: 'entity-order-1', kind: 'retract', payload: { reason: 'x' }, functionId: null });
+      const retract = makeRecord(incidentId, {
+        entityId: 'entity-order-1',
+        kind: 'retract',
+        payload: { reason: 'x' },
+        functionId: null,
+      });
       const first = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [retract] }),
       });
-      expect(first.json().results[0]).toEqual({ status: 'rejected', reason: 'retract of unknown entity' });
+      expect(first.json().results[0]).toEqual({
+        status: 'rejected',
+        reason: 'retract of unknown entity',
+      });
 
       const put = makeRecord(incidentId, { entityId: 'entity-order-1', functionId: null });
-      const retract2 = makeRecord(incidentId, { entityId: 'entity-order-1', kind: 'retract', payload: { reason: 'x' }, functionId: null });
+      const retract2 = makeRecord(incidentId, {
+        entityId: 'entity-order-1',
+        kind: 'retract',
+        payload: { reason: 'x' },
+        functionId: null,
+      });
       const both = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [put, retract2] }),
       });
-      expect(both.json().results.map((x: { status: string }) => x.status)).toEqual(['accepted', 'accepted']);
+      expect(both.json().results.map((x: { status: string }) => x.status)).toEqual([
+        'accepted',
+        'accepted',
+      ]);
     });
 
     it('rejects a retract whose entityType differs from the original', async () => {
       const put = makeRecord(incidentId, { entityId: 'entity-type-1', functionId: null });
-      const retract = makeRecord(incidentId, { entityId: 'entity-type-1', kind: 'retract', entityType: 'fact_item', payload: { reason: 'x' }, functionId: null });
+      const retract = makeRecord(incidentId, {
+        entityId: 'entity-type-1',
+        kind: 'retract',
+        entityType: 'fact_item',
+        payload: { reason: 'x' },
+        functionId: null,
+      });
       const res = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [put, retract] }),
       });
@@ -179,7 +217,8 @@ describe('sync endpoints — plan.md §5.3', () => {
     it('rejects a record whose authorId is not the signed-in user', async () => {
       const r = makeRecord(incidentId, { authorId: adminId, functionId: null });
       const res = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [r] }),
       });
@@ -189,52 +228,72 @@ describe('sync endpoints — plan.md §5.3', () => {
       });
     });
 
-    it('rejects a retract of another user\'s entity by a staff member', async () => {
-      const original = makeRecord(incidentId, { entityId: 'entity-retract-1', authorId: adminId, functionId: null });
+    it("rejects a retract of another user's entity by a staff member", async () => {
+      const original = makeRecord(incidentId, {
+        entityId: 'entity-retract-1',
+        authorId: adminId,
+        functionId: null,
+      });
       await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [original] }),
       });
       const retract = makeRecord(incidentId, {
-        entityId: 'entity-retract-1', authorId: userId, kind: 'retract',
-        payload: { reason: 'test' }, functionId: null,
+        entityId: 'entity-retract-1',
+        authorId: userId,
+        kind: 'retract',
+        payload: { reason: 'test' },
+        functionId: null,
       });
       const res = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [retract] }),
       });
       expect(res.json().results[0].status).toBe('rejected');
     });
 
-    it('lets the chief retract another user\'s entity', async () => {
+    it("lets the chief retract another user's entity", async () => {
       const detail = await app.inject({
-        method: 'GET', url: `/api/incidents/${incidentId}`,
+        method: 'GET',
+        url: `/api/incidents/${incidentId}`,
         headers: { cookie: `session=${adminToken}` },
       });
       const fnId: string = detail.json().functions[0].id;
       const patch = await app.inject({
-        method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+        method: 'PATCH',
+        url: `/api/incidents/${incidentId}/members/${userId}`,
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ userId, role: 'staff_member', functionIds: [fnId] }),
       });
       expect(patch.statusCode).toBe(200);
 
-      const own = makeRecord(incidentId, { entityId: 'entity-retract-2', authorId: userId, functionId: fnId });
+      const own = makeRecord(incidentId, {
+        entityId: 'entity-retract-2',
+        authorId: userId,
+        functionId: fnId,
+      });
       const put = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [own] }),
       });
       expect(put.json().results[0].status).toBe('accepted');
 
       const retract = makeRecord(incidentId, {
-        entityId: 'entity-retract-2', authorId: adminId, kind: 'retract',
-        payload: { reason: 'duplicate' }, functionId: fnId,
+        entityId: 'entity-retract-2',
+        authorId: adminId,
+        kind: 'retract',
+        payload: { reason: 'duplicate' },
+        functionId: fnId,
       });
       const res = await app.inject({
-        method: 'POST', url: '/api/sync/push',
+        method: 'POST',
+        url: '/api/sync/push',
         headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ incidentId, records: [retract] }),
       });
@@ -327,18 +386,30 @@ describe('sync endpoints — plan.md §5.3', () => {
         mission: { content: 'Do it', issuedBy: 'x' },
         direction: { desired: 'Up', validFrom: now },
         closure_plan: { items: [], status: 'draft' },
-        evaluation: { why: 'a', what: 'b', whoAffected: 'c', how: 'd', useOfResult: 'e', learnings: [] },
+        evaluation: {
+          why: 'a',
+          what: 'b',
+          whoAffected: 'c',
+          how: 'd',
+          useOfResult: 'e',
+          learnings: [],
+        },
         sitrep: { title: 'S', sections: ['mission'], generatedAt: now, snapshot: {} },
         situation_snapshot: { protectedValues: ['life'] },
       };
       const prefixes: Record<string, string> = {
-        mission: 'mission-', direction: 'direction-', closure_plan: 'closure-plan-',
-        evaluation: 'evaluation-', sitrep: 'sitrep-', situation_snapshot: 'snapshot-',
+        mission: 'mission-',
+        direction: 'direction-',
+        closure_plan: 'closure-plan-',
+        evaluation: 'evaluation-',
+        sitrep: 'sitrep-',
+        situation_snapshot: 'snapshot-',
       };
       let hseq = 500;
       const push = async (records: Record<string, unknown>[]) => {
         const res = await app.inject({
-          method: 'POST', url: '/api/sync/push',
+          method: 'POST',
+          url: '/api/sync/push',
           headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ incidentId, records }),
         });
@@ -346,26 +417,39 @@ describe('sync endpoints — plan.md §5.3', () => {
       };
       const rec = (entityType: string, entityId: string, payload: Record<string, unknown>) =>
         makeRecord(incidentId, {
-          entityType, entityId, payload, functionId: null,
+          entityType,
+          entityId,
+          payload,
+          functionId: null,
           hlc: `000000000000${hseq++}-00001-device-1`,
         });
 
       it('rejects a fact_item squatting on closure-plan-<incidentId>', async () => {
-        const [r] = await push([rec('fact_item', `closure-plan-${incidentId}`, { text: 'x', status: 'assumption' })]);
+        const [r] = await push([
+          rec('fact_item', `closure-plan-${incidentId}`, { text: 'x', status: 'assumption' }),
+        ]);
         expect(r).toEqual({ status: 'rejected', reason: 'reserved entity id' });
       });
 
       it("rejects closure_plan with another incident's reserved id", async () => {
-        const [r] = await push([rec('closure_plan', 'closure-plan-some-other-incident', payloads.closure_plan)]);
+        const [r] = await push([
+          rec('closure_plan', 'closure-plan-some-other-incident', payloads.closure_plan),
+        ]);
         expect(r).toEqual({ status: 'rejected', reason: 'reserved entity id' });
-        const [r2] = await push([rec('closure_plan', `closure-plan-${incidentId}-x`, payloads.closure_plan)]);
+        const [r2] = await push([
+          rec('closure_plan', `closure-plan-${incidentId}-x`, payloads.closure_plan),
+        ]);
         expect(r2.reason).toBe('reserved entity id');
       });
 
       it('accepts every legit one-per-incident id with its own type', async () => {
         for (const type of Object.keys(prefixes)) {
           const [r] = await push([rec(type, `${prefixes[type]}${incidentId}`, payloads[type])]);
-          expect({ type, ...r }).toEqual({ type, status: 'accepted', serverSeq: expect.any(Number) });
+          expect({ type, ...r }).toEqual({
+            type,
+            status: 'accepted',
+            serverSeq: expect.any(Number),
+          });
         }
       });
 
@@ -376,32 +460,54 @@ describe('sync endpoints — plan.md §5.3', () => {
           const entityId = `plain-race-${round}-${Math.random().toString(36).slice(2)}`;
           const mk = (type: string) =>
             makeRecord(inc2, {
-              entityType: type, entityId, functionId: null,
-              payload: type === 'fact_item'
-                ? { text: 'x', status: 'assumption' }
-                : { title: 'T', description: '', assigneeFunctionId: 'fn-1', priority: 'normal', status: 'todo', reportForm: 'none' },
+              entityType: type,
+              entityId,
+              functionId: null,
+              payload:
+                type === 'fact_item'
+                  ? { text: 'x', status: 'assumption' }
+                  : {
+                      title: 'T',
+                      description: '',
+                      assigneeFunctionId: 'fn-1',
+                      priority: 'normal',
+                      status: 'todo',
+                      reportForm: 'none',
+                    },
               hlc: `000000000000${hseq++}-00001-device-1`,
             });
           const send = async (type: string) => {
             const res = await app.inject({
-              method: 'POST', url: '/api/sync/push',
+              method: 'POST',
+              url: '/api/sync/push',
               headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
               body: JSON.stringify({ incidentId: inc2, records: [mk(type)] }),
             });
             expect(res.statusCode).toBe(200);
             return res.json().results[0].status as string;
           };
-          const out = await Promise.all([send('fact_item'), send('task'), send('fact_item'), send('task')]);
-          const types = out.map((s, i) => (s === 'accepted' ? ['fact_item', 'task'][i % 2] : null)).filter(Boolean);
+          const out = await Promise.all([
+            send('fact_item'),
+            send('task'),
+            send('fact_item'),
+            send('task'),
+          ]);
+          const types = out
+            .map((s, i) => (s === 'accepted' ? ['fact_item', 'task'][i % 2] : null))
+            .filter(Boolean);
           expect(new Set(types).size).toBe(1); // only one type ever wins
         }
       });
 
       it('two parallel pushes of the same record: one accepted, one duplicate, no 500', async () => {
-        const r = rec('fact_item', `dup-race-${Math.random().toString(36).slice(2)}`, { text: 'x', status: 'assumption' });
+        const r = rec('fact_item', `dup-race-${Math.random().toString(36).slice(2)}`, {
+          text: 'x',
+          status: 'assumption',
+        });
         const send = async () => {
           const res = await app.inject({
-            method: 'POST', url: '/api/sync/push',
+            method: 'POST',
+            url: '/api/sync/push',
             headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
             body: JSON.stringify({ incidentId, records: [r] }),
           });
@@ -418,19 +524,36 @@ describe('sync endpoints — plan.md §5.3', () => {
       let fnOther: string;
       const setRole = async (role: string, functionIds?: string[]) => {
         const patch = await app.inject({
-          method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+          method: 'PATCH',
+          url: `/api/incidents/${incidentId}/members/${userId}`,
           headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ userId, role, functionIds: functionIds ?? [fnOwn] }),
         });
         expect(patch.statusCode).toBe(200);
       };
-      const pushTask = async (entityId: string, functionId: string, assigneeFunctionId: string, status: string) => {
+      const pushTask = async (
+        entityId: string,
+        functionId: string,
+        assigneeFunctionId: string,
+        status: string,
+      ) => {
         const r = makeRecord(incidentId, {
-          entityType: 'task', entityId, functionId, authorId: userId,
-          payload: { title: 'T', description: '', assigneeFunctionId, priority: 'normal', status, reportForm: 'none' },
+          entityType: 'task',
+          entityId,
+          functionId,
+          authorId: userId,
+          payload: {
+            title: 'T',
+            description: '',
+            assigneeFunctionId,
+            priority: 'normal',
+            status,
+            reportForm: 'none',
+          },
         });
         const res = await app.inject({
-          method: 'POST', url: '/api/sync/push',
+          method: 'POST',
+          url: '/api/sync/push',
           headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ incidentId, records: [r] }),
         });
@@ -439,7 +562,8 @@ describe('sync endpoints — plan.md §5.3', () => {
 
       beforeAll(async () => {
         const detail = await app.inject({
-          method: 'GET', url: `/api/incidents/${incidentId}`,
+          method: 'GET',
+          url: `/api/incidents/${incidentId}`,
           headers: { cookie: `session=${adminToken}` },
         });
         fnOwn = detail.json().functions[0].id;
@@ -464,23 +588,45 @@ describe('sync endpoints — plan.md §5.3', () => {
       // Fix round 2: the assignee function may move a task whoever wrote it.
       const pushAs = async (token: string, authorId: string, rec: Record<string, unknown>) => {
         const res = await app.inject({
-          method: 'POST', url: '/api/sync/push',
+          method: 'POST',
+          url: '/api/sync/push',
           headers: { cookie: `session=${token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ incidentId, records: [{ ...rec, authorId }] }),
         });
         return res.json().results[0].status as string;
       };
-      const task = (entityId: string, functionId: string | null, assignee: string, status: string, id: string, hlc = '000000000000010-00001-device-1') =>
+      const task = (
+        entityId: string,
+        functionId: string | null,
+        assignee: string,
+        status: string,
+        id: string,
+        hlc = '000000000000010-00001-device-1',
+      ) =>
         makeRecord(incidentId, {
-          id, entityType: 'task', entityId, functionId, hlc,
-          payload: { title: 'T', description: '', assigneeFunctionId: assignee, priority: 'normal', status, reportForm: 'none' },
+          id,
+          entityType: 'task',
+          entityId,
+          functionId,
+          hlc,
+          payload: {
+            title: 'T',
+            description: '',
+            assigneeFunctionId: assignee,
+            priority: 'normal',
+            status,
+            reportForm: 'none',
+          },
         });
 
       it('chief assigns to B (functionId null) → B staff moves it to doing: accepted', async () => {
         await setRole('staff_member'); // user in fnOwn = "B"
         const created = task('task-n1-a', null, fnOwn, 'todo', 'rec-n1-a1');
         expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
-        const moved = { ...task('task-n1-a', null, fnOwn, 'doing', 'rec-n1-a2', '000000000000011-00001-device-1'), parentIds: ['rec-n1-a1'] };
+        const moved = {
+          ...task('task-n1-a', null, fnOwn, 'doing', 'rec-n1-a2', '000000000000011-00001-device-1'),
+          parentIds: ['rec-n1-a1'],
+        };
         expect(await pushAs(userToken, userId, moved)).toBe('accepted');
       });
 
@@ -489,7 +635,17 @@ describe('sync endpoints — plan.md §5.3', () => {
         const created = task('task-n1-b', fnOther, fnOwn, 'todo', 'rec-n1-b1');
         expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
         await setRole('function_lead'); // user = lead of B (fnOwn)
-        const moved = { ...task('task-n1-b', fnOther, fnOwn, 'done', 'rec-n1-b2', '000000000000012-00001-device-1'), parentIds: ['rec-n1-b1'] };
+        const moved = {
+          ...task(
+            'task-n1-b',
+            fnOther,
+            fnOwn,
+            'done',
+            'rec-n1-b2',
+            '000000000000012-00001-device-1',
+          ),
+          parentIds: ['rec-n1-b1'],
+        };
         expect(await pushAs(userToken, userId, moved)).toBe('accepted');
       });
 
@@ -497,46 +653,86 @@ describe('sync endpoints — plan.md §5.3', () => {
         const created = task('task-n1-c', null, fnOther, 'todo', 'rec-n1-c1');
         expect(await pushAs(adminToken, adminId, created)).toBe('accepted');
         await setRole('staff_member'); // user in fnOwn, task assigned to fnOther
-        const moved = { ...task('task-n1-c', null, fnOther, 'doing', 'rec-n1-c2', '000000000000013-00001-device-1'), parentIds: ['rec-n1-c1'] };
+        const moved = {
+          ...task(
+            'task-n1-c',
+            null,
+            fnOther,
+            'doing',
+            'rec-n1-c2',
+            '000000000000013-00001-device-1',
+          ),
+          parentIds: ['rec-n1-c1'],
+        };
         expect(await pushAs(userToken, userId, moved)).toBe('rejected');
       });
 
       // Fix round 3: the assignee rule uses the server-known current version.
       it('abuse 1: creating a task in a foreign/null function assigned to oneself is rejected', async () => {
         await setRole('staff_member');
-        expect(await pushAs(userToken, userId, task('task-f1-a', fnOther, fnOwn, 'todo', 'rec-f1-a1'))).toBe('rejected');
-        expect(await pushAs(userToken, userId, task('task-f1-b', null, fnOwn, 'todo', 'rec-f1-b1'))).toBe('rejected');
+        expect(
+          await pushAs(userToken, userId, task('task-f1-a', fnOther, fnOwn, 'todo', 'rec-f1-a1')),
+        ).toBe('rejected');
+        expect(
+          await pushAs(userToken, userId, task('task-f1-b', null, fnOwn, 'todo', 'rec-f1-b1')),
+        ).toBe('rejected');
         await setRole('function_lead');
-        expect(await pushAs(userToken, userId, task('task-f1-c', fnOther, fnOwn, 'todo', 'rec-f1-c1'))).toBe('rejected');
+        expect(
+          await pushAs(userToken, userId, task('task-f1-c', fnOther, fnOwn, 'todo', 'rec-f1-c1')),
+        ).toBe('rejected');
       });
 
       it("abuse 2: taking over another function's task by reassigning it to oneself is rejected", async () => {
         // B's task (record and assignee fnOther), written by the chief.
-        expect(await pushAs(adminToken, adminId, task('task-f2', fnOther, fnOther, 'todo', 'rec-f2-1'))).toBe('accepted');
+        expect(
+          await pushAs(adminToken, adminId, task('task-f2', fnOther, fnOther, 'todo', 'rec-f2-1')),
+        ).toBe('accepted');
         await setRole('staff_member'); // user = staff of C (fnOwn)
-        const takeover = { ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-2', '000000000000020-00001-device-1'), parentIds: ['rec-f2-1'] };
+        const takeover = {
+          ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-2', '000000000000020-00001-device-1'),
+          parentIds: ['rec-f2-1'],
+        };
         expect(await pushAs(userToken, userId, takeover)).toBe('rejected');
         await setRole('function_lead');
-        const takeover2 = { ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-3', '000000000000021-00001-device-1'), parentIds: ['rec-f2-1'] };
+        const takeover2 = {
+          ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-3', '000000000000021-00001-device-1'),
+          parentIds: ['rec-f2-1'],
+        };
         expect(await pushAs(userToken, userId, takeover2)).toBe('rejected');
       });
 
       it('a version may not change the record functionId', async () => {
-        expect(await pushAs(adminToken, adminId, task('task-f3', null, fnOwn, 'todo', 'rec-f3-1'))).toBe('accepted');
+        expect(
+          await pushAs(adminToken, adminId, task('task-f3', null, fnOwn, 'todo', 'rec-f3-1')),
+        ).toBe('accepted');
         await setRole('staff_member');
-        const moved = { ...task('task-f3', fnOwn, fnOwn, 'doing', 'rec-f3-2', '000000000000022-00001-device-1'), parentIds: ['rec-f3-1'] };
+        const moved = {
+          ...task('task-f3', fnOwn, fnOwn, 'doing', 'rec-f3-2', '000000000000022-00001-device-1'),
+          parentIds: ['rec-f3-1'],
+        };
         expect(await pushAs(userToken, userId, moved)).toBe('rejected');
       });
 
       it('B reassigns its task to C; then B may no longer move it, C may', async () => {
-        expect(await pushAs(adminToken, adminId, task('task-f4', null, fnOwn, 'todo', 'rec-f4-1'))).toBe('accepted');
+        expect(
+          await pushAs(adminToken, adminId, task('task-f4', null, fnOwn, 'todo', 'rec-f4-1')),
+        ).toBe('accepted');
         await setRole('staff_member'); // staff of B = fnOwn
-        const reassigned = { ...task('task-f4', null, fnOther, 'todo', 'rec-f4-2', '000000000000023-00001-device-1'), parentIds: ['rec-f4-1'] };
+        const reassigned = {
+          ...task('task-f4', null, fnOther, 'todo', 'rec-f4-2', '000000000000023-00001-device-1'),
+          parentIds: ['rec-f4-1'],
+        };
         expect(await pushAs(userToken, userId, reassigned)).toBe('accepted');
-        const moveByB = { ...task('task-f4', null, fnOther, 'doing', 'rec-f4-3', '000000000000024-00001-device-1'), parentIds: ['rec-f4-2'] };
+        const moveByB = {
+          ...task('task-f4', null, fnOther, 'doing', 'rec-f4-3', '000000000000024-00001-device-1'),
+          parentIds: ['rec-f4-2'],
+        };
         expect(await pushAs(userToken, userId, moveByB)).toBe('rejected');
         await setRole('staff_member', [fnOther]); // same user now staff of C
-        const moveByC = { ...task('task-f4', null, fnOther, 'doing', 'rec-f4-4', '000000000000025-00001-device-1'), parentIds: ['rec-f4-2'] };
+        const moveByC = {
+          ...task('task-f4', null, fnOther, 'doing', 'rec-f4-4', '000000000000025-00001-device-1'),
+          parentIds: ['rec-f4-2'],
+        };
         expect(await pushAs(userToken, userId, moveByC)).toBe('accepted');
       });
 
@@ -552,7 +748,8 @@ describe('sync endpoints — plan.md §5.3', () => {
       let fnA: string; // another function
       const setRole = async (role: string, functionIds: string[]) => {
         const patch = await app.inject({
-          method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+          method: 'PATCH',
+          url: `/api/incidents/${incidentId}/members/${userId}`,
           headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ userId, role, functionIds }),
         });
@@ -560,7 +757,8 @@ describe('sync endpoints — plan.md §5.3', () => {
       };
       const pushAs = async (token: string, authorId: string, rec: Record<string, unknown>) => {
         const res = await app.inject({
-          method: 'POST', url: '/api/sync/push',
+          method: 'POST',
+          url: '/api/sync/push',
           headers: { cookie: `session=${token}`, 'content-type': 'application/json' },
           body: JSON.stringify({ incidentId, records: [{ ...rec, authorId }] }),
         });
@@ -569,14 +767,17 @@ describe('sync endpoints — plan.md §5.3', () => {
       let seq = 100;
       const fact = (entityId: string, functionId: string | null, status = 'assumption') =>
         makeRecord(incidentId, {
-          entityType: 'fact_item', entityId, functionId,
+          entityType: 'fact_item',
+          entityId,
+          functionId,
           hlc: `000000000000${seq++}-00001-device-1`,
           payload: { text: 'Bridge closed', status },
         });
 
       beforeAll(async () => {
         const detail = await app.inject({
-          method: 'GET', url: `/api/incidents/${incidentId}`,
+          method: 'GET',
+          url: `/api/incidents/${incidentId}`,
           headers: { cookie: `session=${adminToken}` },
         });
         fnB = detail.json().functions[0].id;
@@ -612,9 +813,16 @@ describe('sync endpoints — plan.md §5.3', () => {
       it("function lead of B may not version A's timeline event", async () => {
         const ev = (functionId: string) =>
           makeRecord(incidentId, {
-            entityType: 'timeline_event', entityId: 'own-t1', functionId,
+            entityType: 'timeline_event',
+            entityId: 'own-t1',
+            functionId,
             hlc: `000000000000${seq++}-00001-device-1`,
-            payload: { title: 'Meeting', time: '2026-11-10T09:00:00.000Z', type: 'meeting', scope: 'internal' },
+            payload: {
+              title: 'Meeting',
+              time: '2026-11-10T09:00:00.000Z',
+              type: 'meeting',
+              scope: 'internal',
+            },
           });
         expect(await pushAs(adminToken, adminId, ev(fnA))).toBe('accepted');
         await setRole('function_lead', [fnB]);
@@ -630,19 +838,33 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushAs(adminToken, adminId, fact('own-n1', fnA))).toBe('accepted');
         await setRole('decision_maker', [fnB]);
         const decision = makeRecord(incidentId, {
-          entityType: 'decision', entityId: 'own-n1', functionId: fnB,
+          entityType: 'decision',
+          entityId: 'own-n1',
+          functionId: fnB,
           hlc: `000000000000${seq++}-00001-device-1`,
-          payload: { text: 'Go', decidedByUserId: userId, decidedAt: '2026-11-10T09:00:00.000Z', mandate: 'decision_maker' },
+          payload: {
+            text: 'Go',
+            decidedByUserId: userId,
+            decidedAt: '2026-11-10T09:00:00.000Z',
+            mandate: 'decision_maker',
+          },
         });
         const res = await app.inject({
-          method: 'POST', url: '/api/sync/push',
+          method: 'POST',
+          url: '/api/sync/push',
           headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
           body: JSON.stringify({ incidentId, records: [{ ...decision, authorId: userId }] }),
         });
-        expect(res.json().results[0]).toEqual({ status: 'rejected', reason: 'entityType cannot change' });
+        expect(res.json().results[0]).toEqual({
+          status: 'rejected',
+          reason: 'entityType cannot change',
+        });
         const mission = makeRecord(incidentId, {
-          entityType: 'mission', entityId: 'own-n1', functionId: null,
-          hlc: `000000000000${seq++}-00001-device-1`, payload: { content: 'M', issuedBy: userId },
+          entityType: 'mission',
+          entityId: 'own-n1',
+          functionId: null,
+          hlc: `000000000000${seq++}-00001-device-1`,
+          payload: { content: 'M', issuedBy: userId },
         });
         expect(await pushAs(userToken, userId, mission)).toBe('rejected');
         // The step-2 version is still rejected and A keeps its fact.
@@ -651,7 +873,13 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushAs(userToken, userId, fact('own-n1', fnA, 'verified'))).toBe('accepted');
         // A normal decision on its own new entity id is still accepted.
         await setRole('decision_maker', [fnB]);
-        expect(await pushAs(userToken, userId, { ...decision, id: `rec-n1-ok-${seq}`, entityId: 'own-n1-decision' })).toBe('accepted');
+        expect(
+          await pushAs(userToken, userId, {
+            ...decision,
+            id: `rec-n1-ok-${seq}`,
+            entityId: 'own-n1-decision',
+          }),
+        ).toBe('accepted');
       });
 
       it('retract: the author may retract only while the entity is in their function', async () => {
@@ -660,8 +888,12 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushAs(adminToken, adminId, fact('own-f4', fnA))).toBe('accepted'); // chief moves to A
         const retract = (functionId: string) =>
           makeRecord(incidentId, {
-            entityType: 'fact_item', entityId: 'own-f4', functionId, kind: 'retract',
-            hlc: `000000000000${seq++}-00001-device-1`, payload: { reason: 'wrong' },
+            entityType: 'fact_item',
+            entityId: 'own-f4',
+            functionId,
+            kind: 'retract',
+            hlc: `000000000000${seq++}-00001-device-1`,
+            payload: { reason: 'wrong' },
           });
         expect(await pushAs(userToken, userId, retract(fnB))).toBe('rejected');
         expect(await pushAs(userToken, userId, retract(fnA))).toBe('rejected');
@@ -931,6 +1163,32 @@ describe('sync endpoints — plan.md §5.3', () => {
       await waitFor('event: records', 5000);
       expect(stream()).toContain('"type":"records"');
 
+      req.destroy();
+    });
+
+    it('shutdown (closeAllSseStreams + app.close) finishes fast with a stream open', async () => {
+      const address = app.server.listening
+        ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}`
+        : await app.listen({ port: 0 });
+      const { hostname, port } = new URL(address);
+      const req = httpGet({
+        host: hostname,
+        port: Number(port),
+        path: `/api/events?incidentId=${incidentId}`,
+        headers: { cookie: `session=${userToken}` },
+      });
+      req.on('error', () => undefined);
+      await new Promise<void>((resolve, reject) => {
+        req.on('response', (res) => {
+          res.on('data', () => undefined);
+          resolve();
+        });
+        req.on('error', reject);
+      });
+      const started = Date.now();
+      closeAllSseStreams();
+      await app.close();
+      expect(Date.now() - started).toBeLessThan(1000);
       req.destroy();
     });
   });
