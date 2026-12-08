@@ -101,7 +101,10 @@ export default function SituationEditor({
   // Pre-fill the editor with the latest version — only when a new version
   // arrives and never over unsaved typing (D5: any store change used to
   // reset the form, wiping what the user was writing).
+  // Edits since the last save: a counter, so a save that finishes after the
+  // user has typed again does not mark those newer edits as saved.
   const dirtyRef = useRef(false);
+  const editSeq = useRef(0);
   const latestPayload = snapshot?.lastPut?.payload as SituationSnapshotPayloadShape | undefined;
   const latestId = snapshot?.lastPut?.id;
   useEffect(() => {
@@ -121,6 +124,7 @@ export default function SituationEditor({
   async function handleSave() {
     if (saving) return;
     setSaving(true);
+    const seqAtSave = editSeq.current;
     try {
       await saveVersion({
         whatHappened: whatHappened.trim() || undefined,
@@ -133,14 +137,14 @@ export default function SituationEditor({
         },
         protectedValues,
       }, target.functionId);
-      dirtyRef.current = false;
+      if (editSeq.current === seqAtSave) dirtyRef.current = false;
     } finally {
       setSaving(false);
     }
   }
 
   function toggleProtected(value: string) {
-    dirtyRef.current = true;
+    dirtyRef.current = true; editSeq.current += 1;
     setProtectedValues((prev) =>
       prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value],
     );
@@ -301,7 +305,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={whatHappened}
-            onChange={(e) => { dirtyRef.current = true; setWhatHappened(e.target.value); }}
+            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setWhatHappened(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -312,7 +316,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={current}
-            onChange={(e) => { dirtyRef.current = true; setCurrent(e.target.value); }}
+            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setCurrent(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -323,7 +327,7 @@ export default function SituationEditor({
           </span>
           <textarea
             value={consequences}
-            onChange={(e) => { dirtyRef.current = true; setConsequences(e.target.value); }}
+            onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setConsequences(e.target.value); }}
             rows={2}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
           />
@@ -337,7 +341,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={fakta}
-              onChange={(e) => { dirtyRef.current = true; setFakta(e.target.value); }}
+              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setFakta(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -348,7 +352,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={innebord}
-              onChange={(e) => { dirtyRef.current = true; setInnebord(e.target.value); }}
+              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setInnebord(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
@@ -359,7 +363,7 @@ export default function SituationEditor({
             </span>
             <textarea
               value={slutsats}
-              onChange={(e) => { dirtyRef.current = true; setSlutsats(e.target.value); }}
+              onChange={(e) => { dirtyRef.current = true; editSeq.current += 1; setSlutsats(e.target.value); }}
               rows={2}
               className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
             />
