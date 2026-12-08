@@ -40,7 +40,11 @@ export interface UseTasksResult {
   tasks: TaskView[];
   loading: boolean;
   error: string;
-  createTask: (draft: TaskDraft) => Promise<void>;
+  /**
+   * `functionId` = the record's function: the writer's own function (chief/
+   * deputy: null); the assignee is `draft.assigneeFunctionId` (plan.md §7).
+   */
+  createTask: (draft: TaskDraft, functionId: string | null) => Promise<void>;
   editTask: (entityId: string, draft: TaskDraft) => Promise<void>;
   moveTask: (entityId: string, status: TaskDraft['status']) => Promise<void>;
   cancelTask: (entityId: string) => Promise<void>;
@@ -137,15 +141,10 @@ export function useTasks(
   );
 
   const createTask = useCallback(
-    async (draft: TaskDraft): Promise<void> => {
+    async (draft: TaskDraft, functionId: string | null): Promise<void> => {
       if (!store) return;
       try {
-        await writeTaskVersion(
-          crypto.randomUUID(),
-          [],
-          draft.assigneeFunctionId,
-          draft,
-        );
+        await writeTaskVersion(crypto.randomUUID(), [], functionId, draft);
         await refresh();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'failed to create task');

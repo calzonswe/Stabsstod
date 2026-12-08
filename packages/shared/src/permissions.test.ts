@@ -113,11 +113,13 @@ describe('can() permission matrix (plan.md §7)', () => {
       [EntityType.timelineEvent, 'function_lead', OWN_FN, true],
       [EntityType.timelineEvent, 'function_lead', FOREIGN_FN, false],
       [EntityType.timelineEvent, 'staff_member', OWN_FN, false],
-      // task: chief/deputy/function_lead any; others only proposed + own function
+      // task (§7): chief/deputy any; others need the default rule on the
+      // record's functionId; assignee/status rules are tested below.
       [EntityType.task, 'chief_of_staff', FOREIGN_FN, true],
       [EntityType.task, 'deputy_chief', null, true],
-      [EntityType.task, 'function_lead', FOREIGN_FN, true],
-      [EntityType.task, 'staff_member', OWN_FN, false], // not proposed → denied
+      [EntityType.task, 'function_lead', OWN_FN, true],
+      [EntityType.task, 'function_lead', FOREIGN_FN, false], // record in a foreign function
+      [EntityType.task, 'staff_member', OWN_FN, false], // not proposed, no own assignee → denied
       // briefing_report: members of reporting function (default rule)
       [EntityType.briefingReport, 'staff_member', OWN_FN, true],
       [EntityType.briefingReport, 'staff_member', FOREIGN_FN, false],
@@ -200,7 +202,36 @@ describe('can() permission matrix (plan.md §7)', () => {
       ).toBe(true);
     });
 
-    it('task: non-chief/deputy/lead may NOT create non-proposed task', () => {
+    it.each([
+      // [role, assignee, status, expected]
+      ['staff_member', OWN_FN, 'todo', true], // own function: any status
+      ['staff_member', OWN_FN, 'done', true],
+      ['staff_member', FOREIGN_FN, 'todo', false], // foreign assignee: only proposed
+      ['staff_member', FOREIGN_FN, 'proposed', true],
+      ['decision_maker', FOREIGN_FN, 'todo', false],
+      ['function_lead', FOREIGN_FN, 'todo', true], // lead: any assignee
+      ['chief_of_staff', FOREIGN_FN, 'todo', true],
+    ] as const)(
+      'task (§7): role=%s assignee=%s status=%s => %s',
+      (role, assignee, status, expected) => {
+        const a = actor(role, [OWN_FN]);
+        expect(
+          can(
+            a,
+            'write',
+            record({
+              entityType: EntityType.task,
+              functionId: OWN_FN,
+              status,
+              assigneeFunctionId: assignee,
+            }),
+            {},
+          ),
+        ).toBe(expected);
+      },
+    );
+
+    it('task: non-chief/deputy/lead may NOT create a non-proposed task without an own assignee', () => {
       const a = actor('staff_member', [OWN_FN]);
       expect(
         can(
@@ -354,10 +385,13 @@ describe('canPushRecord (shared server/client push decision)', () => {
     expect(canPushRecord(who('chief_of_staff'), d('delegated_chief'), 'x', {})).toBe(true);
   });
 
-  it('task: staff member only for a proposed version', () => {
-    const t = (status: string) => rec({ entityType: 'task', payload: { status } });
-    expect(canPushRecord(who('staff_member'), t('todo'), 'x', {})).toBe(false);
-    expect(canPushRecord(who('staff_member'), t('proposed'), 'x', {})).toBe(true);
+  it('task: staff member — any status for an own-function assignee, else proposed only', () => {
+    const t = (status: string, assigneeFunctionId: string) =>
+      rec({ entityType: 'task', payload: { status, assigneeFunctionId } });
+    expect(canPushRecord(who('staff_member'), t('todo', 'fn-1'), 'x', {})).toBe(true);
+    expect(canPushRecord(who('staff_member'), t('todo', 'fn-2'), 'x', {})).toBe(false);
+    expect(canPushRecord(who('staff_member'), t('proposed', 'fn-2'), 'x', {})).toBe(true);
+    expect(recordLikeFromEnvelope(t('todo', 'fn-2'))).toMatchObject({ assigneeFunctionId: 'fn-2' });
   });
 
   it('a version of another function is not writable', () => {

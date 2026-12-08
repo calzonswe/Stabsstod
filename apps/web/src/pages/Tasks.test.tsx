@@ -49,6 +49,8 @@ async function seedTask(
   store: LocalStore,
   entityId: string,
   payload: Record<string, unknown>,
+  /** The record's function (the writer's); default: the assignee function. */
+  functionId: string | null = (payload.assigneeFunctionId as string) ?? null,
 ) {
   const state = loadHlcState();
   const { record, state: next } = newRecord({
@@ -56,7 +58,7 @@ async function seedTask(
     entityType: 'task',
     incidentId: INCIDENT,
     parentIds: [],
-    functionId: (payload.assigneeFunctionId as string) ?? null,
+    functionId,
     authorId: 'user-lead',
     deviceId: getDeviceId(),
     schemaVersion: 1,
@@ -102,27 +104,31 @@ describe('Tasks (M22)', () => {
     }
   });
 
-  it('staff_member may create proposed tasks for own function but cannot move', async () => {
+  it('staff_member may move own-function tasks but not tasks of another function (§7)', async () => {
     const store = new LocalStore({ userId: 'user-m22-1' });
     await seedTask(store, 'task-1', taskPayload);
+    await seedTask(store, 'task-1b', { ...taskPayload, title: 'Annans uppgift', assigneeFunctionId: 'fn-2' });
     component(actorFor('staff_member'), store);
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Ny uppgift' })).toBeInTheDocument();
     });
-    const selects = screen.getAllByRole('combobox');
-    for (const s of selects.slice(1)) {
-      expect((s as HTMLSelectElement).disabled).toBe(true);
-    }
+    await screen.findByText('Annans uppgift');
+    const selectFor = (title: string) =>
+      screen.getByText(title).closest('div.border')!.querySelector('select') as HTMLSelectElement;
+    expect(selectFor('Beställ vattenprover').disabled).toBe(false);
+    expect(selectFor('Annans uppgift').disabled).toBe(true);
   });
 
-  it('function_lead may move any function\'s tasks', async () => {
+  it('function_lead may move a task of their function assigned to any function', async () => {
     const store = new LocalStore({ userId: 'user-m22-2' });
-    await seedTask(store, 'task-2', {
-      ...taskPayload,
-      title: 'Uppdater lägesbild',
-      assigneeFunctionId: 'fn-2',
-    });
+    // Written by the lead's own function (fn-1), assigned to fn-2.
+    await seedTask(
+      store,
+      'task-2',
+      { ...taskPayload, title: 'Uppdater lägesbild', assigneeFunctionId: 'fn-2' },
+      'fn-1',
+    );
     component(actorFor('function_lead'), store);
 
     await waitFor(() => {
@@ -303,18 +309,36 @@ describe('Tasks (M22)', () => {
 describe('Tasks write path (B11)', () => {
   afterEach(cleanup);
 
-  it('staff in a function: assignee list is only their own function; the record is accepted by the server', async () => {
+  it('staff: a todo task for their own function; the record is in their function and accepted by the server', async () => {
     const store = new LocalStore({ userId: 'user-b11-t1' });
     const staff: Actor = { ...actorFor('staff_member'), functionIds: ['fn-2'] };
     component(staff, store);
     fireEvent.click(await screen.findByRole('button', { name: 'Ny uppgift' }));
     const assignee = screen.getByRole('combobox', { name: 'Ansvarig funktion' }) as HTMLSelectElement;
-    expect(Array.from(assignee.options).map((o) => o.value)).toEqual(['fn-2']);
+    expect(assignee.value).toBe('fn-2');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'todo' } });
     fireEvent.change(screen.getByPlaceholderText('Vad ska göras?'), { target: { value: 'Min uppgift' } });
     fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
     await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
     const [entry] = await store.getPendingOutbox();
     expect(entry.record.functionId).toBe('fn-2');
+    expect((entry.record.payload as { status: string }).status).toBe('todo');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('staff: to another function only a proposed task (no status choice), written in their own function', async () => {
+    const store = new LocalStore({ userId: 'user-b11-t3' });
+    const staff: Actor = { ...actorFor('staff_member'), functionIds: ['fn-2'] };
+    component(staff, store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ny uppgift' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ansvarig funktion' }), { target: { value: 'fn-1' } });
+    expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Vad ska göras?'), { target: { value: 'Förslag' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-2');
+    expect(entry.record.payload).toMatchObject({ assigneeFunctionId: 'fn-1', status: 'proposed' });
     expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
   });
 

@@ -63,3 +63,43 @@ is in conflict also collapses all heads into the saved content (same as before B
 
 **Rejected:** field-by-field merge UI (more complex, little v1 value); checking permission
 against the current version only (offered resolves the server rejects → devices diverge).
+
+## 2026-12-08 — Decision-request status is derived from decisions (B11)
+
+**Chosen:** when a decision is recorded, the `decision` record (with `requestId`) is the
+source of truth. A request counts as **decided** as soon as a current, non-retracted
+decision references it (`decidedRequestIds` / `effectiveDecisionRequestStatus` in
+`@stabsstod/shared`); otherwise its own `status` applies. Every view uses the shared
+rule: the Decisions page, the dashboard's "decisions waiting", the sitrep, and the
+function home attention list (which drives "decision needed" notifications). The
+request still gets a 'decided' version when the person deciding may write it
+(chief of staff with delegated mandate).
+
+**Why:** a decision maker usually has no function, and plan.md §7 only lets the
+request's own function (or chief/deputy) version a `decision_request`. The UI used to
+write that version anyway; the server rejected it and it silently ended up in "sync
+problems", so the request stayed "open" everywhere. This deviates from M21 Accept
+("request status updates to `decided` via a new version") for the decision-maker case.
+
+**Rejected:** letting `decision_maker` write a status-only `decision_request` version
+(changes the §7 permission table and needs a payload-diff rule on the server); leaving
+the request open (wrong dashboard, sitrep and notifications).
+
+## 2026-12-08 — Task permission follows plan.md §7 literally (B11 fix round 1)
+
+**Chosen:** a task record's `functionId` is the **writer's** function (default rule;
+chief/deputy any, including null); the assignee lives in the payload
+(`assigneeFunctionId`). Chief/deputy: any task. Function lead: any assignee and status,
+record in their own function. Everyone else (staff, decision maker with a function): any
+status for a task assigned to one of their own functions, only `proposed` for another
+function. `assigneeFunctionId` is now part of `RecordLike` / `recordLikeFromEnvelope`,
+so server and client decide identically (`canPushRecord`).
+
+**Why:** the earlier implementation only let staff write `proposed` tasks, and only for
+their own function — so staff could never move their own tasks (todo → done) nor propose
+work to another function, which is what §7 describes.
+
+**Rejected:** keeping the record's functionId = assignee function (then a staff member's
+proposal to another function would be "a record in a foreign function" and rejected).
+Note: tasks created before this change carry the assignee as functionId; a function lead
+may only version those when the assignee is their own function.

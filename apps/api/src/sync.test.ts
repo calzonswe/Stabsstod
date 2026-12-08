@@ -321,6 +321,61 @@ describe('sync endpoints — plan.md §5.3', () => {
       expect(res.json().results[0].reason).toContain('forbidden');
     });
 
+    describe('task rule (plan.md §7, B11 fix round 1)', () => {
+      let fnOwn: string;
+      let fnOther: string;
+      const setRole = async (role: string) => {
+        const patch = await app.inject({
+          method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ userId, role, functionIds: [fnOwn] }),
+        });
+        expect(patch.statusCode).toBe(200);
+      };
+      const pushTask = async (entityId: string, functionId: string, assigneeFunctionId: string, status: string) => {
+        const r = makeRecord(incidentId, {
+          entityType: 'task', entityId, functionId, authorId: userId,
+          payload: { title: 'T', description: '', assigneeFunctionId, priority: 'normal', status, reportForm: 'none' },
+        });
+        const res = await app.inject({
+          method: 'POST', url: '/api/sync/push',
+          headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records: [r] }),
+        });
+        return res.json().results[0].status as string;
+      };
+
+      beforeAll(async () => {
+        const detail = await app.inject({
+          method: 'GET', url: `/api/incidents/${incidentId}`,
+          headers: { cookie: `session=${adminToken}` },
+        });
+        fnOwn = detail.json().functions[0].id;
+        fnOther = detail.json().functions[1].id;
+      });
+      // Later tests expect the user to be a plain staff member again.
+      afterAll(async () => {
+        await setRole('staff_member');
+      });
+
+      it('staff: a todo task assigned to their own function is accepted', async () => {
+        await setRole('staff_member');
+        expect(await pushTask('task-r1', fnOwn, fnOwn, 'todo')).toBe('accepted');
+      });
+
+      it('staff: a non-proposed task assigned to another function is rejected; proposed is accepted', async () => {
+        await setRole('staff_member');
+        expect(await pushTask('task-r2', fnOwn, fnOther, 'todo')).toBe('rejected');
+        expect(await pushTask('task-r3', fnOwn, fnOther, 'proposed')).toBe('accepted');
+      });
+
+      it('function lead: any assignee, but a record in a foreign function is rejected', async () => {
+        await setRole('function_lead');
+        expect(await pushTask('task-r4', fnOwn, fnOther, 'todo')).toBe('accepted');
+        expect(await pushTask('task-r5', fnOther, fnOther, 'todo')).toBe('rejected');
+      });
+    });
+
     it('rejects invalid payload', async () => {
       const r = makeRecord(incidentId, {
         entityId: 'entity-bad',

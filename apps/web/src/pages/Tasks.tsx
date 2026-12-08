@@ -27,7 +27,13 @@ import { useTasks, type TaskDraft, type TaskView } from '../hooks/useTasks.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
-import { canCreate, canEditEntity, writeBlockReason } from '../writeContext.js';
+import {
+  canCreate,
+  canEditEntity,
+  defaultFunctionIdFor,
+  writableFunctionIds,
+  writeBlockReason,
+} from '../writeContext.js';
 import { WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
@@ -117,22 +123,37 @@ export default function Tasks({
     [activeTasks, functionFilter],
   );
 
-  // New tasks: chief/deputy/function_lead for any function; others only
-  // 'proposed' for their own function (plan.md §7). The task record's
-  // functionId is the assignee function, so the assignable functions are
-  // exactly those the server accepts a 'proposed' task for (B11).
-  const assignable = functions.filter((f) =>
-    canCreate(
+  // New tasks (plan.md §7): the record's functionId is the writer's own
+  // function (chief/deputy: whole incident); the assignee is in the payload.
+  // Chief/deputy/function_lead may assign any function with any status;
+  // others any status for their own function, 'proposed' for another. All
+  // decided with canPushRecord via canCreate — never by role here (B11).
+  const recordFunctionFor = (assignee: string, status: string): string | null => {
+    const options = writableFunctionIds(
       actor,
-      { entityType: 'task', functionId: f.id, payload: { status: 'proposed' }, kind: 'put' },
+      'task',
+      { status, assigneeFunctionId: assignee },
       incidentStatus,
-    ),
-  );
-  // Managers may also set any status (a 'todo' task for any function).
-  const canManage =
-    !!actor &&
-    ['chief_of_staff', 'deputy_chief', 'function_lead'].includes(actor.role) &&
-    assignable.length > 0;
+    );
+    const preferred = defaultFunctionIdFor(actor, 'task');
+    if (options.includes(assignee)) return assignee;
+    if (options.includes(preferred)) return preferred;
+    return options[0] ?? null;
+  };
+  const statusesFor = (assignee: string): TaskDraft['status'][] =>
+    TASK_STATUS_ORDER.filter((status) =>
+      canCreate(
+        actor,
+        {
+          entityType: 'task',
+          functionId: recordFunctionFor(assignee, status),
+          payload: { status, assigneeFunctionId: assignee },
+          kind: 'put',
+        },
+        incidentStatus,
+      ),
+    ) as TaskDraft['status'][];
+  const assignable = functions.filter((f) => statusesFor(f.id).length > 0);
   const formFunctionId =
     (functionFilter !== 'all' && assignable.some((f) => f.id === functionFilter)
       ? functionFilter
@@ -186,8 +207,10 @@ export default function Tasks({
           functions={assignable}
           defaultFunctionId={formFunctionId}
           tasks={activeTasks}
-          canManage={canManage}
-          onCreate={createTask}
+          statusesFor={statusesFor}
+          onCreate={(draft) =>
+            createTask(draft, recordFunctionFor(draft.assigneeFunctionId, draft.status))
+          }
           onDone={() => setShowForm(false)}
         />
       )}
@@ -239,6 +262,11 @@ function TaskCard({
   const tz = useDisplayTimeZone();
   const payload = task.current?.payload as TaskPayload;
   const overdue = isTaskOverdue(payload, new Date());
+  const movableTo = TASK_STATUS_ORDER.filter(
+    (s) =>
+      s !== payload.status &&
+      canEditEntity(actor, 'task', task, { ...payload, status: s }, incidentStatus),
+  );
 
   return (
     <div
@@ -275,15 +303,13 @@ function TaskCard({
             void onMove(task.entityId, e.target.value as TaskDraft['status'])
           }
           // Moving a task writes a version (the task's functionId) with the
-          // target status; only chief/deputy/function_lead ever may (others:
-          // proposed only) — same check as the server (B11).
-          disabled={
-            !canEditEntity(actor, 'task', task, { ...payload, status: 'todo' }, incidentStatus)
-          }
+          // target status. Each target status is checked against the server
+          // rule (B11); the select is disabled when no move is allowed.
+          disabled={movableTo.length === 0}
           className="w-full px-1 py-1 text-xs border border-slate-300 rounded disabled:opacity-50"
         >
           {TASK_STATUS_ORDER.map((s) => (
-            <option key={s} value={s}>
+            <option key={s} value={s} disabled={s !== payload.status && !movableTo.includes(s)}>
               {t(`tasks.kanban.${s}`)}
             </option>
           ))}
@@ -438,14 +464,15 @@ function TaskForm({
   functions,
   defaultFunctionId,
   tasks,
-  canManage,
+  statusesFor,
   onCreate,
   onDone,
 }: {
   functions: { id: string; name: string }[];
   defaultFunctionId: string;
   tasks: TaskView[];
-  canManage: boolean;
+  /** Statuses the server accepts for a new task with this assignee. */
+  statusesFor: (assigneeFunctionId: string) => TaskDraft['status'][];
   onCreate: (draft: TaskDraft) => Promise<void>;
   onDone: () => void;
 }) {
@@ -458,6 +485,12 @@ function TaskForm({
   const [due, setDue] = useState('');
   const [priority, setPriority] = useState<TaskDraft['priority']>('normal');
   const [status, setStatus] = useState<TaskDraft['status']>('proposed');
+  // Only statuses the server accepts for the chosen assignee; fall back to
+  // the first allowed one ('proposed' when that is all) if the pick is not.
+  const allowedStatuses = statusesFor(assigneeFunctionId);
+  const effectiveStatus = allowedStatuses.includes(status)
+    ? status
+    : (allowedStatuses[0] ?? 'proposed');
   const [reportForm, setReportForm] = useState<TaskDraft['reportForm']>('none');
   const [parentTaskId, setParentTaskId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -473,8 +506,7 @@ function TaskForm({
         assigneeUserId: assigneeUserId.trim() || undefined,
         due: due ? fromDateTimeLocal(due, tz) : undefined,
         priority,
-        // Non-managers may only create proposed tasks (plan.md §7).
-        status: canManage ? status : 'proposed',
+        status: effectiveStatus,
         reportForm,
         parentTaskId: parentTaskId || undefined,
       });
@@ -556,14 +588,14 @@ function TaskForm({
           </select>
         </div>
       </div>
-      {canManage && (
+      {allowedStatuses.length > 1 && (
         <select
-          value={status}
+          value={effectiveStatus}
           onChange={(e) => setStatus(e.target.value as TaskDraft['status'])}
           aria-label={t('tasks.form.status')}
           className="w-full md:w-56 px-2 py-2 border border-slate-300 rounded text-sm"
         >
-          {TASK_STATUS_ORDER.map((s) => (
+          {allowedStatuses.map((s) => (
             <option key={s} value={s}>
               {t(`tasks.kanban.${s}`)}
             </option>

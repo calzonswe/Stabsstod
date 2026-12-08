@@ -41,6 +41,7 @@ export interface RecordLike {
   functionId: string | null;
   authorId?: string;
   status?: string; // task status (proposed, todo, doing, …)
+  assigneeFunctionId?: string; // task assignee function (payload)
   mandate?: 'decision_maker' | 'delegated_chief'; // decision mandate
 }
 
@@ -99,11 +100,25 @@ function canWrite(actor: Actor, r: RecordLike): boolean {
       return false;
 
     case EntityType.task:
-      if (CHIEF_OR_DEPUTY.has(actor.role) || actor.role === 'function_lead') {
+      // plan.md §7: "task with assigneeFunctionId ≠ own function: chief/
+      // deputy/function_lead; others may create only proposed tasks".
+      // The record's functionId follows the default rule (the writer's own
+      // function; chief/deputy any); the assignee is in the payload.
+      if (CHIEF_OR_DEPUTY.has(actor.role)) {
         return true;
       }
-      // Others may create only 'proposed' tasks, and only for their own function.
-      return r.status === 'proposed' && defaultWriteAllowed(actor, r.functionId);
+      if (!defaultWriteAllowed(actor, r.functionId)) {
+        return false;
+      }
+      if (actor.role === 'function_lead') {
+        return true; // any assignee
+      }
+      // Others: any status for a task assigned to their own function;
+      // to another function only a 'proposed' task.
+      return (
+        (r.assigneeFunctionId !== undefined && actor.functionIds.includes(r.assigneeFunctionId)) ||
+        r.status === 'proposed'
+      );
 
     case EntityType.briefingReport:
       return defaultWriteAllowed(actor, r.functionId); // members of reporting function
@@ -176,7 +191,11 @@ export interface PushableRecord {
 /** The fields of a record that can() looks at (status/mandate come from the payload). */
 export function recordLikeFromEnvelope(r: Omit<PushableRecord, 'kind'>): RecordLike {
   const payload = (r.payload ?? undefined) as
-    | { status?: string; mandate?: 'decision_maker' | 'delegated_chief' }
+    | {
+        status?: string;
+        mandate?: 'decision_maker' | 'delegated_chief';
+        assigneeFunctionId?: unknown;
+      }
     | undefined;
   return {
     entityType: r.entityType as EntityType,
@@ -185,6 +204,8 @@ export function recordLikeFromEnvelope(r: Omit<PushableRecord, 'kind'>): RecordL
     authorId: r.authorId,
     status: payload?.status,
     mandate: payload?.mandate,
+    assigneeFunctionId:
+      typeof payload?.assigneeFunctionId === 'string' ? payload.assigneeFunctionId : undefined,
   };
 }
 
