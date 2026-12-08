@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { hash } from '@node-rs/argon2';
 import { generateTempPassword, passwordPolicyViolations, sessionId } from './auth.js';
 import { closeSseStreamsForUser } from './sync.js';
+import { tileOriginFrom } from './csp.js';
 
 /**
  * End every session and live-update stream of a user (final review I1): used
@@ -70,7 +71,17 @@ const userUpdateSchema = z.object({
 });
 const settingsSchema = z.object({
   timezone: z.string().optional(),
-  map: z.object({ onlineTileUrl: z.string().nullable().optional() }).optional(),
+  // An online tile service must be an https URL: its origin is added to the
+  // CSP (csp.ts), so nothing else may get in (final review I5).
+  map: z
+    .object({
+      onlineTileUrl: z
+        .string()
+        .refine((v) => tileOriginFrom(v) !== null, { message: 'must be an https:// URL' })
+        .nullable()
+        .optional(),
+    })
+    .optional(),
   maxUploadMB: z.number().int().positive().optional(),
   wallRotateEverySeconds: z.number().int().positive().optional(),
 });
@@ -78,7 +89,7 @@ const settingsSchema = z.object({
 export function registerAdmin(
   app: FastifyInstance,
   pool: Pool,
-  opts: { maxUploadMb: number } = { maxUploadMb: 25 },
+  opts: { maxUploadMb: number; onSettingsChanged?: () => void } = { maxUploadMb: 25 },
 ) {
   // ---------------------------------------------------------------------------
   // Admin users
@@ -252,6 +263,7 @@ export function registerAdmin(
         [u.key, JSON.stringify(u.value)],
       );
     }
+    opts.onSettingsChanged?.();
     return reply.send({ ok: true });
   });
 }

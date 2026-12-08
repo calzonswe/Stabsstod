@@ -22,6 +22,12 @@ describe('security headers (M38)', () => {
   beforeAll(async () => {
     pool = new Pool({ connectionString: TEST_DATABASE_URL });
     await applyMigrations(pool);
+    // No online tile service: the policy must then be self-only (an earlier
+    // suite may have left one configured).
+    await pool.query(
+      `INSERT INTO settings (key, value) VALUES ('map.onlineTileUrl', 'null')
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    );
     await pool.end();
 
     // A minimal "built web app" so the static + SPA-fallback routes exist.

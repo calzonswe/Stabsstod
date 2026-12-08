@@ -105,7 +105,7 @@
   "settings.timezone": "Timezone",
   "settings.timezoneHint": "Timezone displayed in the UI",
   "settings.onlineTileUrl": "Online tile service (optional)",
-  "settings.onlineTileUrlHint": "Leave blank to use offline maps",
+  "settings.onlineTileUrlHint": "Leave blank to use offline maps. Must be an https:// address, e.g. https://tiles.example.org/{z}/{x}/{y}.png",
   "settings.maxUploadMB": "Max upload size (MB)",
   "settings.maxUploadMBHint": "Max attachment file size in MB",
   "settings.wallRotateEverySeconds": "Wall display: rotation interval (seconds)",

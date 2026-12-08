@@ -16,6 +16,7 @@ import { registerSync } from './sync.js';
 import { registerAttachments, type AttachmentOptions } from './attachments.js';
 import { registerExport } from './export.js';
 import { registerGeo } from './geo.js';
+import { createCspSource } from './csp.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url)); // /app/apps/api/src
 const WEB_DIST = __dirname + '/../../web/dist'; // /app/apps/web/dist
@@ -70,25 +71,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   // terminates TLS; HSTS is harmless over plain HTTP and takes effect once
   // the site is served over HTTPS.
   // ---------------------------------------------------------------------------
-  const CONTENT_SECURITY_POLICY = [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' blob: data:", // blob: for attachment previews (URL.createObjectURL)
-    "font-src 'self'",
-    "connect-src 'self'",
-    "worker-src 'self' blob:", // service worker + maplibre's inlined tile worker (blob URL)
-    "object-src 'none'",
-    "base-uri 'self'",
-    "frame-ancestors 'self'",
-  ].join('; ');
+  // The CSP is self-only, plus the online tile service's origin when an
+  // admin has configured one (csp.ts).
+  const csp = createCspSource(pool, 30_000, (err) =>
+    app.log.warn({ err }, 'could not read map settings for the CSP; using the strict policy'),
+  );
   app.addHook('onSend', async (_req, reply) => {
     reply.header('Strict-Transport-Security', 'max-age=31536000');
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     // A route may set a stricter policy of its own (attachment downloads).
     if (!reply.hasHeader('Content-Security-Policy')) {
-      reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+      reply.header('Content-Security-Policy', await csp.get());
     }
   });
 
@@ -190,7 +184,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
 
   registerAuth(app, config, pool);
-  registerAdmin(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB });
+  registerAdmin(app, pool, {
+    maxUploadMb: config.MAX_UPLOAD_MB,
+    onSettingsChanged: () => csp.invalidate(),
+  });
   registerIncidents(app, pool);
   registerSync(app, pool);
   registerAttachments(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB, ...opts.attachments });

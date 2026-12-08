@@ -322,6 +322,35 @@ describe('admin users and settings', () => {
       expect(body.wallRotateEverySeconds).toBe(45);
     });
 
+    it('rejects an online tile URL that is not https (final review I5)', async () => {
+      for (const onlineTileUrl of ['http://tiles.example.org/{z}/{x}/{y}.png', 'javascript:alert(1)', 'nonsense']) {
+        const res = await app.inject({
+          method: 'PUT',
+          url: '/api/settings',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ map: { onlineTileUrl } }),
+        });
+        expect(res.statusCode, onlineTileUrl).toBe(400);
+      }
+    });
+
+    it('the configured tile origin is allowed by the CSP, and removed again (final review I5)', async () => {
+      const put = (onlineTileUrl: string | null) =>
+        app.inject({
+          method: 'PUT',
+          url: '/api/settings',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ map: { onlineTileUrl } }),
+        });
+      expect((await put('https://tiles.example.org/{z}/{x}/{y}.png')).statusCode).toBe(200);
+      let csp = String((await app.inject({ method: 'GET', url: '/api/health' })).headers['content-security-policy']);
+      expect(csp).toContain("img-src 'self' blob: data: https://tiles.example.org;");
+      expect(csp).toContain("connect-src 'self' https://tiles.example.org;");
+      expect((await put(null)).statusCode).toBe(200);
+      csp = String((await app.inject({ method: 'GET', url: '/api/health' })).headers['content-security-policy']);
+      expect(csp).not.toContain('tiles.example.org');
+    });
+
     it('returns 403 for non-admin', async () => {
       const res = await app.inject({
         method: 'PUT',

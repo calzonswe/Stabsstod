@@ -105,7 +105,7 @@
   "settings.timezone": "Tidszon",
   "settings.timezoneHint": "Tidszon som visas i gränssnittet",
   "settings.onlineTileUrl": "Online-karttjänst (valfritt)",
-  "settings.onlineTileUrlHint": "Lämnas tomt för att använda offline-kartor",
+  "settings.onlineTileUrlHint": "Lämnas tomt för att använda offline-kartor. Måste vara en https://-adress, t.ex. https://karta.example.se/{z}/{x}/{y}.png",
   "settings.maxUploadMB": "Max uppladdningsstorlek (MB)",
   "settings.maxUploadMBHint": "Maximal filstorlek för bilagor i MB",
   "settings.wallRotateEverySeconds": "Väggvyss: roteringsintervall (sekunder)",
