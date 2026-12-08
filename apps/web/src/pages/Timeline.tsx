@@ -280,12 +280,6 @@ export function TimelineView({ items, retractableIds, onRetractClick }: Timeline
   const [scrollLeft, setScrollLeft] = useState(0);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (scrollerRef.current) {
-      scrollerRef.current.scrollLeft = 0;
-    }
-    setScrollLeft(0);
-  }, [zoom]);
 
   const times = useMemo(
     () => items.map((i) => new Date(i.time).getTime()),
@@ -302,6 +296,21 @@ export function TimelineView({ items, retractableIds, onRetractClick }: Timeline
   const rangeStart = origin + scrollLeft / pxPerMs;
   const rangeEnd = rangeStart + viewportMs;
   const trackWidth = Math.max((maxTime + PAD_MS - origin) * pxPerMs, viewportWidth);
+
+  // Open (and re-zoom) scrolled to "now" — a quarter of the viewport in —
+  // instead of the oldest item, which could be days or years back (D5).
+  useEffect(() => {
+    const maxScroll = Math.max(0, trackWidth - viewportWidth);
+    const target = Math.min(
+      maxScroll,
+      Math.max(0, (Date.now() - origin) * pxPerMs - viewportWidth / 4),
+    );
+    if (scrollerRef.current) {
+      scrollerRef.current.scrollLeft = target;
+    }
+    setScrollLeft(target);
+    // Re-run when the zoom or the time range's start changes, not on scroll.
+  }, [zoom, origin]);
 
   // Windowing: only render items inside the visible window + one buffer.
   const visible = items.filter((i) => {

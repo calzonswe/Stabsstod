@@ -12,7 +12,7 @@ import '../testMockDexie.js';
 import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
 import { expectRetractedShownThenHidden } from '../testRetracted.js';
 import i18n from '../i18n.ts';
-import Timeline from './Timeline.tsx';
+import Timeline, { TimelineView } from './Timeline.tsx';
 import { LocalStore } from '../localStore.js';
 import {
   newRecord,
@@ -222,6 +222,22 @@ describe('Timeline (M23)', () => {
     });
     // All three items (manual + two derived) are counted.
     expect(screen.getByText('3 händelser')).toBeInTheDocument();
+  });
+
+  it('opens scrolled to now, not to the oldest item (D5)', () => {
+    const now = Date.now();
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TimelineView
+          items={[
+            { id: 'a', source: 'task', title: 'Gammal tidsgräns', time: '2020-01-01T08:00:00Z', type: 'deadline', scope: 'internal' },
+            { id: 'b', source: 'manual', title: 'Nära nu', time: new Date(now + 3_600_000).toISOString(), type: 'meeting', scope: 'internal' },
+          ]}
+        />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText('Nära nu')).toBeInTheDocument();
+    expect(screen.queryByText('Gammal tidsgräns')).toBeNull();
   });
 
   it('renders 200 items without freezing — only the visible window is rendered', async () => {
