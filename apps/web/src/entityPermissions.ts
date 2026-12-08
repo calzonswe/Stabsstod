@@ -11,6 +11,7 @@
 
 import { canPushRecord, type Actor, type CanContext, type RecordEnvelope } from '@stabsstod/shared';
 import type { MaterializedEntity } from './localStore.js';
+import { existingOf } from './writeContext.js';
 
 /** May `actor` keep version `head` of `entity` (i.e. push the resolving record)? */
 export function canResolveTo(
@@ -35,7 +36,9 @@ export function canResolveTo(
       payload: head.payload,
     },
     firstPut?.authorId ?? null,
-    context,
+    // The server judges a resolving version against its current version of
+    // the entity (task owner + assignee, B11 fix round 3).
+    { ...context, existing: existingOf(entity) },
   );
 }
 

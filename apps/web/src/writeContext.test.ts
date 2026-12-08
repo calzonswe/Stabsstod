@@ -10,6 +10,7 @@ import { canPushRecord, type Actor, type RecordEnvelope } from '@stabsstod/share
 import {
   canCreate,
   canEditEntity,
+  existingOf,
   canRetractEntity,
   defaultFunctionIdFor,
   writableFunctionIds,
@@ -136,5 +137,25 @@ describe('writeBlockReason', () => {
     expect(writeBlockReason(actor('staff_member', ['fn-1']), 'briefing')).toBe('noPermission');
     expect(writeBlockReason(actor('chief_of_staff'), 'log_entry', 'closed')).toBe('closed');
     expect(writeBlockReason(actor('staff_member', ['fn-1']), 'log_entry')).toBeNull();
+  });
+});
+
+describe('existingOf / task versions (B11 fix round 3)', () => {
+  const task = (functionId: string | null, assignee: string, extra: Partial<RecordEnvelope> = {}): RecordEnvelope =>
+    ({ ...put(functionId, 'chief', { status: 'todo', assigneeFunctionId: assignee }), entityType: 'task', ...extra }) as RecordEnvelope;
+
+  it('picks the highest serverSeq put, else the newest by HLC', () => {
+    const a = task(null, 'fn-1', { hlc: '000000000000001-00000-d', serverSeq: 5 });
+    const b = task(null, 'fn-2', { hlc: '000000000000009-00000-d' }); // local, newer HLC
+    expect(existingOf({ current: b, history: [a, b] })).toEqual({ functionId: null, assigneeFunctionId: 'fn-1' });
+    expect(existingOf({ current: b, history: [b] })).toEqual({ functionId: null, assigneeFunctionId: 'fn-2' });
+    expect(existingOf({ current: null, history: [] })).toBeNull();
+  });
+
+  it("the assignee may edit the chief's task; a takeover by payload is not allowed", () => {
+    const chiefTask = task(null, 'fn-1');
+    const entity = { current: chiefTask, history: [chiefTask] };
+    expect(canEditEntity(actor('staff_member', ['fn-1']), 'task', entity, { status: 'doing', assigneeFunctionId: 'fn-1' })).toBe(true);
+    expect(canEditEntity(actor('staff_member', ['fn-2']), 'task', entity, { status: 'doing', assigneeFunctionId: 'fn-2' })).toBe(false);
   });
 });

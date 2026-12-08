@@ -232,27 +232,37 @@ describe('can() permission matrix (plan.md §7)', () => {
     );
 
     it.each([
-      // Fix round 2: the assignee function may version a task whatever the
-      // record's functionId (chief wrote null, another function wrote it).
-      // [role, record functionId, assignee, status, expected]
-      ['staff_member', null, OWN_FN, 'doing', true], // chief's task assigned to me
-      ['function_lead', null, OWN_FN, 'done', true],
-      ['function_lead', FOREIGN_FN, OWN_FN, 'done', true], // A's lead assigned to me
-      ['staff_member', FOREIGN_FN, OWN_FN, 'todo', true], // accept A's proposal
-      ['decision_maker', null, OWN_FN, 'doing', true], // decision maker in the function
-      ['staff_member', null, FOREIGN_FN, 'doing', false], // unrelated function
-      ['function_lead', null, FOREIGN_FN, 'doing', false],
-      ['observer', null, OWN_FN, 'doing', false],
+      // Fix round 3: the assignee rule uses the entity's EXISTING (server-
+      // known) version, never the incoming payload.
+      // [role, existing {functionId, assignee} | null, record functionId, new assignee, status, expected]
+      ['staff_member', { functionId: null, assigneeFunctionId: OWN_FN }, null, OWN_FN, 'doing', true], // chief's task assigned to me
+      ['function_lead', { functionId: null, assigneeFunctionId: OWN_FN }, null, OWN_FN, 'done', true],
+      ['function_lead', { functionId: FOREIGN_FN, assigneeFunctionId: OWN_FN }, FOREIGN_FN, OWN_FN, 'done', true], // A's lead → me
+      ['staff_member', { functionId: FOREIGN_FN, assigneeFunctionId: OWN_FN }, FOREIGN_FN, OWN_FN, 'todo', true], // accept A's proposal
+      ['staff_member', { functionId: null, assigneeFunctionId: OWN_FN }, null, FOREIGN_FN, 'todo', true], // I may reassign my task
+      ['decision_maker', { functionId: null, assigneeFunctionId: OWN_FN }, null, OWN_FN, 'doing', true],
+      ['staff_member', { functionId: null, assigneeFunctionId: FOREIGN_FN }, null, FOREIGN_FN, 'doing', false], // unrelated
+      // Takeover: existing task of another function, payload reassigned to me.
+      ['staff_member', { functionId: FOREIGN_FN, assigneeFunctionId: FOREIGN_FN }, FOREIGN_FN, OWN_FN, 'todo', false],
+      ['function_lead', { functionId: null, assigneeFunctionId: FOREIGN_FN }, null, OWN_FN, 'doing', false],
+      // A version may not change the record's functionId (not even chief).
+      ['staff_member', { functionId: null, assigneeFunctionId: OWN_FN }, OWN_FN, OWN_FN, 'doing', false],
+      ['chief_of_staff', { functionId: null, assigneeFunctionId: OWN_FN }, FOREIGN_FN, OWN_FN, 'doing', false],
+      // New task: the payload's assignee does NOT open a foreign record function.
+      ['staff_member', null, FOREIGN_FN, OWN_FN, 'todo', false],
+      ['staff_member', null, null, OWN_FN, 'todo', false],
+      ['function_lead', null, FOREIGN_FN, OWN_FN, 'todo', false],
+      ['observer', { functionId: null, assigneeFunctionId: OWN_FN }, null, OWN_FN, 'doing', false],
     ] as const)(
-      'task assignee may version: role=%s record=%s assignee=%s status=%s => %s',
-      (role, functionId, assignee, status, expected) => {
+      'task: role=%s existing=%j record=%s assignee=%s status=%s => %s',
+      (role, existing, functionId, assignee, status, expected) => {
         const a = actor(role, [OWN_FN]);
         expect(
           can(
             a,
             'write',
             record({ entityType: EntityType.task, functionId, status, assigneeFunctionId: assignee }),
-            {},
+            { existing },
           ),
         ).toBe(expected);
       },

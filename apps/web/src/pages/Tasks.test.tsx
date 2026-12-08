@@ -12,7 +12,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Tasks from './Tasks.tsx';
 import { LocalStore } from '../localStore.js';
-import { canPushRecord, newRecord, type Actor } from '@stabsstod/shared';
+import { canPushRecord, existingVersionOf, newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 
@@ -355,7 +355,7 @@ describe('Tasks — the assignee function may move a task (B11 fix round 2)', ()
 
   it("staff of the assignee function move the chief's task (functionId null); the version keeps functionId and is accepted", async () => {
     const store = new LocalStore({ userId: 'user-b11-r2-1' });
-    await seedTask(store, 'task-chief', { ...taskPayload, title: 'Chefens uppgift' }, null);
+    const seeded = await seedTask(store, 'task-chief', { ...taskPayload, title: 'Chefens uppgift' }, null);
     const staff = actorFor('staff_member'); // fn-1 = assignee
     component(staff, store);
     await screen.findByText('Chefens uppgift');
@@ -366,7 +366,9 @@ describe('Tasks — the assignee function may move a task (B11 fix round 2)', ()
     const [entry] = await store.getPendingOutbox();
     expect(entry.record.functionId).toBeNull();
     expect((entry.record.payload as { status: string }).status).toBe('doing');
-    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+    // Judged as the server does: against the existing (chief's) version.
+    expect(canPushRecord(staff, entry.record, null, { existing: existingVersionOf(seeded) })).toBe(true);
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(false); // as a create: rejected
   });
 
   it('staff of an unrelated function cannot move it', async () => {
@@ -375,6 +377,19 @@ describe('Tasks — the assignee function may move a task (B11 fix round 2)', ()
     component(actorFor('staff_member'), store);
     await screen.findByText('Annan funktions');
     const select = screen.getByText('Annan funktions').closest('div.border')!.querySelector('select') as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+  });
+});
+
+describe('Tasks — no takeover via reassignment (B11 fix round 3)', () => {
+  afterEach(cleanup);
+
+  it("staff cannot move another function's task (even though they could reassign it in a crafted record)", async () => {
+    const store = new LocalStore({ userId: 'user-b11-r3-1' });
+    await seedTask(store, 'task-b', { ...taskPayload, title: 'Bs uppgift', assigneeFunctionId: 'fn-2' }, 'fn-2');
+    component(actorFor('staff_member'), store); // fn-1
+    await screen.findByText('Bs uppgift');
+    const select = screen.getByText('Bs uppgift').closest('div.border')!.querySelector('select') as HTMLSelectElement;
     expect(select.disabled).toBe(true);
   });
 });

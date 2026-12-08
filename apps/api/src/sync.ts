@@ -15,7 +15,9 @@ import { z } from 'zod';
 import {
   can,
   canPushRecord,
+  existingVersionOf,
   recordLikeFromEnvelope,
+  type ExistingVersion,
   type EntityType,
   type Actor,
   type Action,
@@ -258,10 +260,30 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         }
       }
 
+      // Task permission depends on the entity's CURRENT server-side version
+      // (owner function + current assignee), never on the incoming payload
+      // alone (B11 fix round 3). Latest put by server_seq; earlier records of
+      // the same batch are already inserted, so they count.
+      let existingVersion: ExistingVersion | null = null;
+      if (record.entityType === 'task') {
+        const prev = await pool.query(
+          `SELECT function_id, payload FROM records
+            WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
+            ORDER BY server_seq DESC LIMIT 1`,
+          [incidentId, record.entityId],
+        );
+        if (prev.rows.length > 0) {
+          existingVersion = existingVersionOf({
+            functionId: (prev.rows[0].function_id as string | null) ?? null,
+            payload: prev.rows[0].payload,
+          });
+        }
+      }
+
       // Permission check via can(). A closed incident is read-only except
       // for evaluation records (M36).
       // Same decision the client makes (shared canPushRecord).
-      if (!canPushRecord(actor, record, originalAuthor, { incidentStatus })) {
+      if (!canPushRecord(actor, record, originalAuthor, { incidentStatus, existing: existingVersion })) {
         results.push({
           status: 'rejected',
           reason: `forbidden: cannot write ${record.entityType}`,

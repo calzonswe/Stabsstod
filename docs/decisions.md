@@ -106,10 +106,18 @@ may only version those when the assignee is their own function.
 
 ## 2026-12-08 — The assignee function may always work on its tasks (B11 fix round 2)
 
-**Chosen:** in addition to the §7 task rule above, a task version is accepted when its
-`assigneeFunctionId` is one of the writer's own functions — for any role that may write at
-all (not observers), whatever the record's `functionId`. Edits keep the record's original
-`functionId` (also null for tasks the chief wrote). So the chief (or another function's
+**Chosen (as revised in fix round 3):** in addition to the §7 task rule above, a task
+**version** is accepted when the task is **currently** assigned to one of the writer's
+functions — for any role that may write at all (not observers), whatever the record's
+`functionId`. "Currently" means the entity's existing version as the **server** knows it
+(its latest put by `server_seq`), never the incoming payload: `can()` takes
+`context.existing = { functionId, assigneeFunctionId }`, the server looks it up in
+`sync.ts`, and the client passes its local current version (`existingOf`) so the UI
+matches. A version may never change the record's `functionId` (rejected, also for
+chief/deputy). For a **new** task (no existing put) the assignee rule does not apply:
+default rule on the record's functionId plus the §7 'proposed' exception. The current
+assignee may edit, move and reassign; after reassigning to C, only C (and chief/deputy,
+and the owner function's lead) may move it. So the chief (or another function's
 lead) assigns work to function B, and B's lead and staff can move it (todo → doing →
 done/blocked) and accept proposals sent to B.
 
@@ -119,5 +127,6 @@ of tasks/proposals written by another function.
 
 **Rejected:** chief/deputy writing tasks with functionId = assignee (fixes only the chief
 case, not lead→B or proposals); moving a task's functionId to the assignee on edit (rewrites
-ownership of the record). Side effect accepted: a member may also *create* a task assigned
-to their own function under another record function — harmless, the UI never does it.
+ownership of the record); judging the assignee from the incoming payload (fix round 2 —
+a crafted client could then create tasks in another function's name, or take over any task
+by pushing a version reassigned to itself; found in review and closed in fix round 3).

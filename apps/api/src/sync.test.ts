@@ -324,11 +324,11 @@ describe('sync endpoints — plan.md §5.3', () => {
     describe('task rule (plan.md §7, B11 fix round 1)', () => {
       let fnOwn: string;
       let fnOther: string;
-      const setRole = async (role: string) => {
+      const setRole = async (role: string, functionIds?: string[]) => {
         const patch = await app.inject({
           method: 'PATCH', url: `/api/incidents/${incidentId}/members/${userId}`,
           headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ userId, role, functionIds: [fnOwn] }),
+          body: JSON.stringify({ userId, role, functionIds: functionIds ?? [fnOwn] }),
         });
         expect(patch.statusCode).toBe(200);
       };
@@ -407,6 +407,45 @@ describe('sync endpoints — plan.md §5.3', () => {
         await setRole('staff_member'); // user in fnOwn, task assigned to fnOther
         const moved = { ...task('task-n1-c', null, fnOther, 'doing', 'rec-n1-c2', '000000000000013-00001-device-1'), parentIds: ['rec-n1-c1'] };
         expect(await pushAs(userToken, userId, moved)).toBe('rejected');
+      });
+
+      // Fix round 3: the assignee rule uses the server-known current version.
+      it('abuse 1: creating a task in a foreign/null function assigned to oneself is rejected', async () => {
+        await setRole('staff_member');
+        expect(await pushAs(userToken, userId, task('task-f1-a', fnOther, fnOwn, 'todo', 'rec-f1-a1'))).toBe('rejected');
+        expect(await pushAs(userToken, userId, task('task-f1-b', null, fnOwn, 'todo', 'rec-f1-b1'))).toBe('rejected');
+        await setRole('function_lead');
+        expect(await pushAs(userToken, userId, task('task-f1-c', fnOther, fnOwn, 'todo', 'rec-f1-c1'))).toBe('rejected');
+      });
+
+      it("abuse 2: taking over another function's task by reassigning it to oneself is rejected", async () => {
+        // B's task (record and assignee fnOther), written by the chief.
+        expect(await pushAs(adminToken, adminId, task('task-f2', fnOther, fnOther, 'todo', 'rec-f2-1'))).toBe('accepted');
+        await setRole('staff_member'); // user = staff of C (fnOwn)
+        const takeover = { ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-2', '000000000000020-00001-device-1'), parentIds: ['rec-f2-1'] };
+        expect(await pushAs(userToken, userId, takeover)).toBe('rejected');
+        await setRole('function_lead');
+        const takeover2 = { ...task('task-f2', fnOther, fnOwn, 'doing', 'rec-f2-3', '000000000000021-00001-device-1'), parentIds: ['rec-f2-1'] };
+        expect(await pushAs(userToken, userId, takeover2)).toBe('rejected');
+      });
+
+      it('a version may not change the record functionId', async () => {
+        expect(await pushAs(adminToken, adminId, task('task-f3', null, fnOwn, 'todo', 'rec-f3-1'))).toBe('accepted');
+        await setRole('staff_member');
+        const moved = { ...task('task-f3', fnOwn, fnOwn, 'doing', 'rec-f3-2', '000000000000022-00001-device-1'), parentIds: ['rec-f3-1'] };
+        expect(await pushAs(userToken, userId, moved)).toBe('rejected');
+      });
+
+      it('B reassigns its task to C; then B may no longer move it, C may', async () => {
+        expect(await pushAs(adminToken, adminId, task('task-f4', null, fnOwn, 'todo', 'rec-f4-1'))).toBe('accepted');
+        await setRole('staff_member'); // staff of B = fnOwn
+        const reassigned = { ...task('task-f4', null, fnOther, 'todo', 'rec-f4-2', '000000000000023-00001-device-1'), parentIds: ['rec-f4-1'] };
+        expect(await pushAs(userToken, userId, reassigned)).toBe('accepted');
+        const moveByB = { ...task('task-f4', null, fnOther, 'doing', 'rec-f4-3', '000000000000024-00001-device-1'), parentIds: ['rec-f4-2'] };
+        expect(await pushAs(userToken, userId, moveByB)).toBe('rejected');
+        await setRole('staff_member', [fnOther]); // same user now staff of C
+        const moveByC = { ...task('task-f4', null, fnOther, 'doing', 'rec-f4-4', '000000000000025-00001-device-1'), parentIds: ['rec-f4-2'] };
+        expect(await pushAs(userToken, userId, moveByC)).toBe('accepted');
       });
 
       it('function lead: any assignee, but a record in a foreign function is rejected', async () => {

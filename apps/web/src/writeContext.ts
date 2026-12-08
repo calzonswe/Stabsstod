@@ -10,7 +10,13 @@
 // the server runs on push (apps/api/src/sync.ts), so the two cannot drift.
 
 import { useEffect, useMemo, useState } from 'react';
-import { canPushRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
+import {
+  canPushRecord,
+  existingVersionOf,
+  type Actor,
+  type ExistingVersion,
+  type RecordEnvelope,
+} from '@stabsstod/shared';
 
 const CHIEF_OR_DEPUTY: ReadonlySet<Actor['role']> = new Set(['chief_of_staff', 'deputy_chief']);
 
@@ -99,6 +105,23 @@ export interface EntityLike {
 }
 
 /**
+ * The entity's current version as the server sees it (task rule, B11 fix
+ * round 3): the server uses its latest put by server_seq. Locally, puts that
+ * came from the server carry serverSeq — take the highest; otherwise (only
+ * local versions) the newest put by HLC. null = no put yet.
+ */
+export function existingOf(entity: EntityLike): ExistingVersion | null {
+  const puts = entity.history.filter((r) => r.kind === 'put');
+  if (puts.length === 0) return null;
+  const synced = puts.filter((r) => typeof r.serverSeq === 'number');
+  const pick =
+    synced.length > 0
+      ? synced.reduce((a, b) => ((b.serverSeq ?? 0) > (a.serverSeq ?? 0) ? b : a))
+      : puts.reduce((a, b) => (b.hlc > a.hlc ? b : a));
+  return existingVersionOf(pick);
+}
+
+/**
  * Fallback EntityLike for list views that carry only the current record
  * (before the full version history has loaded): the current record stands
  * in for the first put.
@@ -120,10 +143,19 @@ export function canEditEntity(
   incidentStatus?: string,
 ): boolean {
   const functionId = entity.current?.functionId ?? null;
-  return canCreate(
+  if (!actor) return false;
+  return canPushRecord(
     actor,
-    { entityType, functionId, payload: payload ?? entity.current?.payload ?? {}, kind: 'put' },
-    incidentStatus,
+    {
+      entityType,
+      incidentId: actor.incidentId,
+      functionId,
+      authorId: actor.userId,
+      kind: 'put',
+      payload: payload ?? entity.current?.payload ?? {},
+    },
+    null,
+    { incidentStatus, existing: existingOf(entity) },
   );
 }
 
@@ -151,7 +183,7 @@ export function canRetractEntity(
       payload: { reason: 'x' },
     },
     firstPut?.authorId ?? null,
-    { incidentStatus },
+    { incidentStatus, existing: existingOf(entity) },
   );
 }
 

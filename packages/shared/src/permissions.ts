@@ -50,6 +50,19 @@ export interface RecordLike {
 export interface CanContext {
   /** Incident status: 'active' | 'winding_down' | 'closed'. */
   incidentStatus?: string;
+  /**
+   * The entity's current version as the SERVER knows it (task rule, B11 fix
+   * round 3): null/undefined = no existing put → the record creates the
+   * entity. The server looks this up itself (latest put by server_seq); the
+   * client passes its local current version so the UI matches. Permission
+   * must never trust the incoming payload alone for who owns a task.
+   */
+  existing?: ExistingVersion | null;
+}
+
+export interface ExistingVersion {
+  functionId: string | null;
+  assigneeFunctionId?: string;
 }
 
 // Incident-wide (null) functionId may only be written by chief/deputy.
@@ -68,7 +81,7 @@ function defaultWriteAllowed(actor: Actor, functionId: string | null): boolean {
   return isOwnFunction || CHIEF_OR_DEPUTY.has(actor.role);
 }
 
-function canWrite(actor: Actor, r: RecordLike): boolean {
+function canWrite(actor: Actor, r: RecordLike, context: CanContext = {}): boolean {
   // Observers may write nothing.
   if (actor.role === 'observer') {
     return false;
@@ -104,13 +117,21 @@ function canWrite(actor: Actor, r: RecordLike): boolean {
       // deputy/function_lead; others may create only proposed tasks".
       // The record's functionId follows the default rule (the writer's own
       // function; chief/deputy any); the assignee is in the payload.
-      if (CHIEF_OR_DEPUTY.has(actor.role)) {
-        return true;
+      if (context.existing) {
+        // A version never changes the record's functionId (who owns it).
+        if (r.functionId !== context.existing.functionId) {
+          return false;
+        }
+        // The function the task is CURRENTLY assigned to (server-known,
+        // not the incoming payload) may work on it: move it, accept a
+        // proposal, edit, reassign (B11 fix rounds 2–3). Observers never
+        // reach here.
+        const assignee = context.existing.assigneeFunctionId;
+        if (assignee !== undefined && actor.functionIds.includes(assignee)) {
+          return true;
+        }
       }
-      // The function a task is assigned to may always work on it (move it,
-      // accept a proposal), whoever wrote it — the record keeps its original
-      // functionId on edits (B11 fix round 2). Observers never reach here.
-      if (r.assigneeFunctionId !== undefined && actor.functionIds.includes(r.assigneeFunctionId)) {
+      if (CHIEF_OR_DEPUTY.has(actor.role)) {
         return true;
       }
       if (!defaultWriteAllowed(actor, r.functionId)) {
@@ -119,8 +140,12 @@ function canWrite(actor: Actor, r: RecordLike): boolean {
       if (actor.role === 'function_lead') {
         return true; // any assignee
       }
-      // Others (own record function, assignee elsewhere): only 'proposed'.
-      return r.status === 'proposed';
+      // Others: any status for a task assigned to their own function;
+      // to another function only a 'proposed' task (plan.md §7).
+      return (
+        (r.assigneeFunctionId !== undefined && actor.functionIds.includes(r.assigneeFunctionId)) ||
+        r.status === 'proposed'
+      );
 
     case EntityType.briefingReport:
       return defaultWriteAllowed(actor, r.functionId); // members of reporting function
@@ -169,7 +194,7 @@ export function can(
   ) {
     return false;
   }
-  return canWrite(actor, r);
+  return canWrite(actor, r, context);
 }
 
 // ---------------------------------------------------------------------------
@@ -231,4 +256,13 @@ export function canPushRecord(
     if (!can(actor, 'retract', { ...rl, authorId: originalAuthorId }, context)) return false;
   }
   return can(actor, 'write', rl, context);
+}
+
+/** The ExistingVersion of a stored put (functionId + payload assignee). */
+export function existingVersionOf(r: { functionId: string | null; payload: unknown }): ExistingVersion {
+  const assignee = (r.payload as { assigneeFunctionId?: unknown } | null)?.assigneeFunctionId;
+  return {
+    functionId: r.functionId,
+    assigneeFunctionId: typeof assignee === 'string' ? assignee : undefined,
+  };
 }
