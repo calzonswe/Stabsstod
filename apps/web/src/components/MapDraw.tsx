@@ -53,6 +53,7 @@ import { canEditEntity, canRetractEntity, entityOf, useWriteTarget } from '../wr
 import { FunctionPicker, WriteHint } from './WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 import { Dialog } from './Dialog.js';
+import { RetractDialog } from './Retracted.js';
 import { EntityActions } from './EntityActions.js';
 import { ErrorNotice } from './ErrorNotice.js';
 
@@ -282,9 +283,10 @@ export default function MapDraw(props: MapDrawProps) {
     });
   };
 
-  // Retract dialog state.
+  // Retract dialog state (shared RetractDialog, D5).
   const [retractFor, setRetractFor] = useState<string | null>(null);
-  const [retractReason, setRetractReason] = useState('');
+  // "Discard unsaved shape?" — the action to run once the user confirms.
+  const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
 
   /** Remove a feature from terra-draw if it is there (never throws). */
   const dropFromDraw = useCallback((id: string) => {
@@ -331,6 +333,20 @@ export default function MapDraw(props: MapDrawProps) {
         setEditing(null);
         setPending({ tdId: fid, ...shape });
         setForm((f) => ({ ...f, label: '', description: '' }));
+        // Back to select with the new shape selected: it can be adjusted
+        // before saving, and a further map click cannot start a second
+        // drawing that would replace it. Deferred: terra-draw is still
+        // inside its own finish handling here.
+        setTimeout(() => {
+          if (tdRef.current !== td) return;
+          try {
+            td.setMode('select');
+            if (td.hasFeature(fid)) td.selectFeature(fid);
+          } catch (err) {
+            console.error('map draw: could not select the new drawing', fid, err);
+          }
+          setActiveMode('select');
+        }, 0);
         return;
       }
       // An edit in select mode (drag, corner moved/added/deleted, resize).
@@ -453,9 +469,37 @@ export default function MapDraw(props: MapDrawProps) {
     [shownFeatures, actor, entityFor, incidentStatus, dropFromDraw],
   );
 
+  // ------------------------------------------------------------------
+  // Unsaved work is never dropped without asking (D6 fix round 1): an
+  // unsaved drawing, or a changed shape in the edit panel.
+  // ------------------------------------------------------------------
+
+  /** Run `action` now, or after the user confirms discarding unsaved work. */
+  const confirmDiscard = useCallback((action: () => void) => {
+    if (pendingRef.current || editingRef.current?.shape) setDiscardAction(() => action);
+    else action();
+  }, []);
+
+  /** Drop the unsaved drawing (out of terra-draw) and close the edit panel. */
+  const discardWork = useCallback(() => {
+    const p = pendingRef.current;
+    if (p) dropFromDraw(p.tdId);
+    setPending(null);
+    closeEditing();
+  }, [dropFromDraw, closeEditing]);
+
+  const requestOpen = useCallback(
+    (entityId: string) =>
+      confirmDiscard(() => {
+        discardWork();
+        openFeature(entityId);
+      }),
+    [confirmDiscard, discardWork, openFeature],
+  );
+
   // Select mode: a click on a saved feature opens it.
-  const openFeatureRef = useRef(openFeature);
-  openFeatureRef.current = openFeature;
+  const requestOpenRef = useRef(requestOpen);
+  requestOpenRef.current = requestOpen;
   useEffect(() => {
     if (!map) return;
     const m = map as unknown as {
@@ -467,10 +511,12 @@ export default function MapDraw(props: MapDrawProps) {
     const handler = (e: ClickEvent) => {
       if (activeModeRef.current !== 'select' || !m.queryRenderedFeatures) return;
       const td = tdRef.current;
-      // A click on the shape being edited belongs to terra-draw.
-      const ed = editingRef.current;
-      if (td && ed?.inDraw && (td.getFeaturesAtLngLat(e.lngLat) as TdFeature[]).some((f) => String(f.id) === ed.entityId)) {
-        return;
+      // A click on a shape inside terra-draw (the unsaved drawing or the
+      // feature being edited) belongs to terra-draw.
+      try {
+        if (td && (td.getFeaturesAtLngLat(e.lngLat) as TdFeature[]).length > 0) return;
+      } catch (err) {
+        console.warn('map draw: terra-draw lookup failed', err);
       }
       let hits: { properties?: Record<string, unknown> }[] = [];
       try {
@@ -479,7 +525,7 @@ export default function MapDraw(props: MapDrawProps) {
         console.warn('map draw: feature lookup failed', err);
       }
       const id = hits.find((h) => typeof h.properties?._entityId === 'string')?.properties?._entityId;
-      if (typeof id === 'string') openFeatureRef.current(id);
+      if (typeof id === 'string') requestOpenRef.current(id);
     };
     m.on('click', handler);
     return () => m.off('click', handler);
@@ -550,31 +596,37 @@ export default function MapDraw(props: MapDrawProps) {
     }
   }, [updateFeature, form, editing, closeEditing]);
 
-  const handleRetract = useCallback(async () => {
-    if (!retractFor || !retractReason.trim()) return;
-    await retractFeature(retractFor, retractReason.trim());
-    setRetractFor(null);
-    setRetractReason('');
-  }, [retractFeature, retractFor, retractReason]);
 
   // ------------------------------------------------------------------
   // Mode switching
   // ------------------------------------------------------------------
 
+  const applyMode = useCallback((mode: ModeName) => {
+    const td = tdRef.current;
+    if (!td) return;
+    try {
+      td.setMode(mode);
+      setActiveMode(mode);
+    } catch (err) {
+      console.error('map draw: could not switch mode', mode, err);
+    }
+  }, []);
+
   const setMode = useCallback(
     (mode: ModeName) => {
-      const td = tdRef.current;
-      if (!td) return;
-      // Picking a drawing tool leaves the edit panel (like Cancel).
-      if (mode !== 'select') closeEditing();
-      try {
-        td.setMode(mode);
-        setActiveMode(mode);
-      } catch (err) {
-        console.error('map draw: could not switch mode', mode, err);
+      // "Välj" keeps everything (an unsaved drawing can be adjusted there).
+      if (mode === 'select') {
+        applyMode(mode);
+        return;
       }
+      // A drawing tool leaves the edit panel and any unsaved drawing —
+      // after asking, when there is unsaved work.
+      confirmDiscard(() => {
+        discardWork();
+        applyMode(mode);
+      });
     },
-    [closeEditing],
+    [applyMode, confirmDiscard, discardWork],
   );
 
   // ------------------------------------------------------------------
@@ -819,7 +871,7 @@ export default function MapDraw(props: MapDrawProps) {
                   )}
                   <button
                     type="button"
-                    onClick={() => openFeature(fv.entityId)}
+                    onClick={() => requestOpen(fv.entityId)}
                     className="ml-auto text-slate-500 hover:text-slate-700"
                     title={t('map.edit')}
                     aria-label={t('map.edit')}
@@ -829,10 +881,7 @@ export default function MapDraw(props: MapDrawProps) {
                   {canRetractEntity(actor, 'map_feature', entityFor(fv), incidentStatus) && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setRetractFor(fv.entityId);
-                        setRetractReason('');
-                      }}
+                      onClick={() => setRetractFor(fv.entityId)}
                       className="ml-1 text-red-500 hover:text-red-700"
                       title={t('map.retract')}
                       aria-label={t('map.retract')}
@@ -848,33 +897,41 @@ export default function MapDraw(props: MapDrawProps) {
         {error && <ErrorNotice message={error} onRetry={() => void refresh()} compact />}
       </div>
 
-      {/* Retract dialog */}
+      {/* Retract dialog (shared, D5): stays open with an error on failure. */}
       {retractFor && (
         <div className="pointer-events-auto">
-          <Dialog title={t('map.retract.title')} onClose={() => setRetractFor(null)}>
+          <RetractDialog
+            title={t('map.retract.title')}
+            onConfirm={(reason) => retractFeature(retractFor, reason)}
+            onClose={() => setRetractFor(null)}
+          />
+        </div>
+      )}
+
+      {/* Confirm before discarding unsaved shape work. */}
+      {discardAction && (
+        <div className="pointer-events-auto">
+          <Dialog title={t('map.discard.title')} onClose={() => setDiscardAction(null)}>
             <div className="space-y-3">
-              <input
-                type="text"
-                value={retractReason}
-                onChange={(e) => setRetractReason(e.target.value)}
-                placeholder={t('map.retractReason')}
-                aria-label={t('map.retractReason')}
-                maxLength={2000}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
-              />
+              <p className="text-sm text-slate-700">{t('map.discard.body')}</p>
               <div className="flex justify-end gap-2">
                 <button
-                  onClick={() => setRetractFor(null)}
+                  type="button"
+                  onClick={() => setDiscardAction(null)}
                   className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
                 >
-                  {t('map.form.cancel')}
+                  {t('map.discard.keep')}
                 </button>
                 <button
-                  onClick={() => void handleRetract()}
-                  disabled={!retractReason.trim()}
-                  className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                  type="button"
+                  onClick={() => {
+                    const action = discardAction;
+                    setDiscardAction(null);
+                    action();
+                  }}
+                  className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
                 >
-                  {t('map.retract')}
+                  {t('map.discard.confirm')}
                 </button>
               </div>
             </div>

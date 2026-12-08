@@ -953,6 +953,44 @@ describe('sync endpoints — plan.md §5.3', () => {
       expect(res.json().results[0].reason).toContain('invalid payload');
     });
 
+    it('map_feature circle (D6): a valid circle is accepted, a bad centre/radius is rejected', async () => {
+      const feature = (id: string, circle: unknown) =>
+        makeRecord(incidentId, {
+          id,
+          entityType: 'map_feature',
+          entityId: `entity-${id}`,
+          payload: {
+            label: 'Riskområde',
+            layer: 'situation',
+            geometry: { type: 'Polygon', coordinates: [[[18, 59], [18.01, 59], [18.01, 59.01], [18, 59]]] },
+            severity: 'warning',
+            validity: 'now',
+            circle,
+          },
+        });
+      const push = async (r: unknown) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/sync/push',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records: [r] }),
+        });
+        expect(res.statusCode).toBe(200);
+        return res.json().results[0] as { status: string; reason?: string };
+      };
+      expect((await push(feature('circle-ok', { center: [18.005, 59.005], radiusM: 300 }))).status).toBe('accepted');
+      for (const [i, bad] of [
+        { center: [200, 59], radiusM: 300 },
+        { center: [18, -95], radiusM: 300 },
+        { center: [18, 59], radiusM: -1 },
+        { center: [18], radiusM: 300 },
+      ].entries()) {
+        const res = await push(feature(`circle-bad-${i}`, bad));
+        expect(res.status).toBe('rejected');
+        expect(res.reason).toContain('invalid payload');
+      }
+    });
+
     it('does not reject unknown parent ids', async () => {
       const r = makeRecord(incidentId, {
         id: 'rec-unknown-parent',

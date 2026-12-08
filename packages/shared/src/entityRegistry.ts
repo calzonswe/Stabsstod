@@ -551,8 +551,8 @@ const mapFeatureSchema = z.object({
   // approximation, this keeps the exact centre [lng, lat] and radius in metres.
   circle: z
     .object({
-      center: z.tuple([z.number(), z.number()]),
-      radiusM: z.number().positive(),
+      center: z.tuple([z.number().finite().min(-180).max(180), z.number().finite().min(-90).max(90)]),
+      radiusM: z.number().finite().positive(),
     })
     .optional(),
 });

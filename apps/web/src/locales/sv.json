@@ -1022,5 +1022,9 @@
   "map.hint.edit": "Dra i formen eller dess punkter för att ändra den.",
   "map.shapeChanged": "Formen är ändrad – spara för att behålla den.",
   "map.drawUnavailable": "Ritverktygen kunde inte starta. Ladda om sidan.",
-  "map.field.circle": "Cirkel"
+  "map.field.circle": "Cirkel",
+  "map.discard.title": "Kasta osparad form?",
+  "map.discard.body": "Du har en ritad eller ändrad form som inte är sparad. Vill du kasta den?",
+  "map.discard.keep": "Fortsätt redigera",
+  "map.discard.confirm": "Kasta ändringen"
 }

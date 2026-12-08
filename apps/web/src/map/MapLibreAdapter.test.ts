@@ -192,4 +192,30 @@ describe('MapLibreTerraDrawAdapter', () => {
     const saved = [...map.sources.entries()].find(([k]) => k !== TD_SOURCE_ID)!;
     expect((saved[1].data as { features: unknown[] }).features).toHaveLength(1);
   });
+
+  it('unregister restores map panning and double-click zoom (stopped mid-drag)', () => {
+    const map = fakeMap();
+    const adapter = new MapLibreTerraDrawAdapter({ map: map as never });
+    adapter.register(callbacks());
+    adapter.setDraggability(false);
+    adapter.setDoubleClickToZoom(false);
+    map.dragPan.enable.mockClear();
+    map.doubleClickZoom.enable.mockClear();
+    adapter.unregister();
+    expect(map.dragPan.enable).toHaveBeenCalled();
+    expect(map.doubleClickZoom.enable).toHaveBeenCalled();
+  });
+
+  it('unregister removes every source and layer the adapter added (saved features too)', () => {
+    const map = fakeMap();
+    const adapter = new MapLibreTerraDrawAdapter({ map: map as never });
+    adapter.register(callbacks());
+    adapter.setSavedFeatures([
+      { type: 'Feature', id: 'e1', geometry: { type: 'Point', coordinates: [18, 59] }, properties: {} },
+    ]);
+    expect(map.sources.size).toBe(2);
+    adapter.unregister();
+    expect(map.sources.size).toBe(0);
+    expect(map.layers.size).toBe(0);
+  });
 });

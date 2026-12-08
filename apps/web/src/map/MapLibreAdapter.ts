@@ -263,6 +263,27 @@ export class MapLibreTerraDrawAdapter extends TerraDrawBaseAdapter {
     callbacks.onReady?.();
   }
 
+  /**
+   * Called by TerraDraw.stop() (MapDraw unmount). Besides detaching the
+   * listeners (super), give the map back in a usable state even if it was
+   * stopped mid-drag — panning and double-click zoom on — and remove the
+   * saved-features source/layers too, so a remount starts clean.
+   */
+  override unregister(): void {
+    super.unregister(); // removes listeners, then calls clear()
+    try {
+      this.map.dragPan.enable();
+      this.map.doubleClickZoom.enable();
+      for (const id of SAVED_LAYER_IDS) {
+        if (this.map.getLayer(id)) this.map.removeLayer(id);
+      }
+      if (this.map.getSource(SAVED_SOURCE_ID)) this.map.removeSource(SAVED_SOURCE_ID);
+    } catch (err) {
+      // The map may already be removed (tab switch): nothing left to restore.
+      console.warn('map adapter: cleanup after unregister failed', err);
+    }
+  }
+
   /** Removes what terra-draw drew (called by the base unregister and by TerraDraw.clear/stop). */
   clear(): void {
     // onClear empties terra-draw's store (which may call render once more),

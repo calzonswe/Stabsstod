@@ -53,6 +53,7 @@ export interface UseMapFeaturesResult {
     mutate: (payload: MapFeaturePayload) => MapFeaturePayload,
     baseParentIds?: string[],
   ) => Promise<string | null>;
+  /** Throws when the retraction could not be written (dialog stays open). */
   retractFeature: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -207,11 +208,11 @@ export function useMapFeatures(
 
   const retractFeature = useCallback(
     async (entityId: string, reason: string): Promise<void> => {
-      if (!store) return;
+      if (!store) throw new Error('no local store');
       try {
         const records = await store.getRecordsByEntity(entityId);
         const mat = materializeOne(records, entityId);
-        if (!mat) return;
+        if (!mat) throw new Error('map feature not found');
         const state = loadHlcState();
         const { record, state: nextState } = newRecord({
           entityId,
@@ -231,7 +232,9 @@ export function useMapFeatures(
         await store.addLocalRecord(record);
         await refresh();
       } catch (err) {
+        console.error('map feature: retract failed', entityId, err);
         setError(err instanceof Error ? err.message : 'failed to retract map feature');
+        throw err; // the retract dialog stays open and says so (D5 rule)
       }
     },
     [store, incidentId, authorId, deviceId, refresh],

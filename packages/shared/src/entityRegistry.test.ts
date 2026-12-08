@@ -997,6 +997,24 @@ describe('map_feature payload schema', () => {
         circle: { center: [16.5, 63.5], radiusM: 0 },
       }).success,
     ).toBe(false);
+    for (const center of [[181, 63], [-181, 63], [16, 91], [16, -91]]) {
+      expect(
+        validateEntityPayload(EntityType.mapFeature, { ...mapFeatureBase, circle: { center, radiusM: 10 } }).success,
+      ).toBe(false);
+    }
+    // JSON cannot carry Infinity/NaN, but a local write could: refuse them too.
+    expect(
+      validateEntityPayload(EntityType.mapFeature, {
+        ...mapFeatureBase,
+        circle: { center: [16, 63], radiusM: Number.POSITIVE_INFINITY },
+      }).success,
+    ).toBe(false);
+    expect(
+      validateEntityPayload(EntityType.mapFeature, {
+        ...mapFeatureBase,
+        circle: { center: [Number.NaN, 63], radiusM: 10 },
+      }).success,
+    ).toBe(false);
   });
 
   it('rejects a non-GeoJSON geometry type', () => {

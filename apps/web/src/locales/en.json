@@ -1022,5 +1022,9 @@
   "map.hint.edit": "Drag the shape or its points to change it.",
   "map.shapeChanged": "The shape is changed – save to keep it.",
   "map.drawUnavailable": "The drawing tools could not start. Reload the page.",
-  "map.field.circle": "Circle"
+  "map.field.circle": "Circle",
+  "map.discard.title": "Discard unsaved shape?",
+  "map.discard.body": "You have a drawn or changed shape that is not saved. Do you want to discard it?",
+  "map.discard.keep": "Keep editing",
+  "map.discard.confirm": "Discard the change"
 }

@@ -414,3 +414,120 @@ describe('MapDraw editing a saved feature (D6)', () => {
     expect(screen.queryByRole('button', { name: i18n.t('map.form.save') })).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// D6 fix round 1: unsaved shapes are never dropped without asking; retract
+// uses the shared dialog and stays open on failure.
+// ---------------------------------------------------------------------------
+
+describe('MapDraw unsaved work (D6 fix round 1)', () => {
+  const saved = {
+    label: 'Sparad yta',
+    layer: 'situation',
+    geometry: { type: 'Polygon', coordinates: SQUARE },
+    severity: 'info',
+    validity: 'now',
+  };
+
+  it('a finished drawing switches to select and selects it (no second drawing by accident)', async () => {
+    const store = new LocalStore({ userId: 'user-mapdraw-r1-select' });
+    renderDraw(store);
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.polygon') }));
+    finishDrawing('td-a', 'polygon', { type: 'Polygon', coordinates: SQUARE });
+    await waitFor(() => expect(td.modes.at(-1)).toBe('select'));
+    expect(td.selected).toContain('td-a');
+    expect(screen.getByRole('button', { name: i18n.t('map.mode.select') })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('picking a drawing tool with an unsaved drawing asks first; "keep" keeps it, "discard" removes it from terra-draw', async () => {
+    const store = new LocalStore({ userId: 'user-mapdraw-r1-tool' });
+    renderDraw(store);
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.polygon') }));
+    finishDrawing('td-b', 'polygon', { type: 'Polygon', coordinates: SQUARE });
+    await screen.findByTestId('map-feature-panel');
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.line') }));
+    expect(await screen.findByText(i18n.t('map.discard.body'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.discard.keep') }));
+    expect(td.features.has('td-b')).toBe(true);
+    expect(screen.getByTestId('map-feature-panel')).toBeInTheDocument();
+    expect(td.modes.at(-1)).not.toBe('linestring');
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.line') }));
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirm') }));
+    expect(td.features.has('td-b')).toBe(false);
+    expect(screen.queryByTestId('map-feature-panel')).toBeNull();
+    expect(td.modes.at(-1)).toBe('linestring');
+  });
+
+  it('opening another feature with an unsaved drawing asks first', async () => {
+    const store = new LocalStore({ userId: 'user-mapdraw-r1-open' });
+    await seedConcurrentVersions(store, { entityId: 'feat-s', entityType: 'map_feature', incidentId: INCIDENT, payloads: [saved] });
+    renderDraw(store);
+    await screen.findByText('Sparad yta');
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.polygon') }));
+    finishDrawing('td-c', 'polygon', { type: 'Polygon', coordinates: SQUARE });
+    await screen.findByTestId('map-feature-panel');
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('map.discard.confirm') }));
+    expect(td.features.has('td-c')).toBe(false);
+    expect(await screen.findByText(i18n.t('map.editFeature'))).toBeInTheDocument();
+    expect(td.features.has('feat-s')).toBe(true);
+  });
+
+  it('a changed shape in the edit panel: a drawing tool asks first; unchanged → no question', async () => {
+    const store = new LocalStore({ userId: 'user-mapdraw-r1-edit' });
+    await seedConcurrentVersions(store, { entityId: 'feat-e', entityType: 'map_feature', incidentId: INCIDENT, payloads: [saved] });
+    renderDraw(store);
+    await screen.findByText('Sparad yta');
+    // Unchanged: switching tool just closes the panel.
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.point') }));
+    expect(screen.queryByText(i18n.t('map.discard.body'))).toBeNull();
+    expect(screen.queryByTestId('map-feature-panel')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.edit') }));
+    act(() => td.finish!('feat-e', { mode: 'select', action: 'dragFeature' }));
+    await screen.findByText(i18n.t('map.shapeChanged'));
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.mode.point') }));
+    expect(await screen.findByText(i18n.t('map.discard.body'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.discard.keep') }));
+    expect(screen.getByText(i18n.t('map.shapeChanged'))).toBeInTheDocument();
+  });
+});
+
+describe('MapDraw retract (D6 fix round 1)', () => {
+  const saved = {
+    label: 'Att återkalla',
+    layer: 'situation',
+    geometry: { type: 'Point', coordinates: [18, 59] },
+    severity: 'info',
+    validity: 'now',
+  };
+
+  it('uses the shared dialog; a failed write keeps it open with a translated error', async () => {
+    const store = new LocalStore({ userId: 'user-mapdraw-r1-retract' });
+    await seedConcurrentVersions(store, { entityId: 'feat-r', entityType: 'map_feature', incidentId: INCIDENT, payloads: [saved] });
+    renderDraw(store);
+    await screen.findByText('Att återkalla');
+    const spy = vi.spyOn(store, 'addLocalRecord').mockRejectedValueOnce(new Error('disk full'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('map.retract') }));
+    fireEvent.change(await screen.findByLabelText(i18n.t('retract.reason')), { target: { value: 'Fel plats' } });
+    const submit = () => {
+      const form = screen.getByLabelText(i18n.t('retract.reason')).closest('form')!;
+      fireEvent.submit(form);
+    };
+    submit();
+    expect(await screen.findByText(i18n.t('retract.failed'))).toBeInTheDocument();
+    expect(screen.getByLabelText(i18n.t('retract.reason'))).toHaveValue('Fel plats');
+
+    // Second try succeeds: dialog closes, retract record written.
+    submit();
+    await waitFor(() => expect(screen.queryByLabelText(i18n.t('retract.reason'))).toBeNull());
+    const mat = materializeOne(await store.getRecordsByEntity('feat-r'), 'feat-r');
+    expect(mat!.retracted).toBe(true);
+    spy.mockRestore();
+    err.mockRestore();
+  });
+});
