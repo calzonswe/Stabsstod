@@ -76,8 +76,8 @@ export function Sitrep({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  // Load the incident's records from the local store and re-read on a short
-  // interval so newly synced records are picked up (works offline).
+  // Load the incident's records from the local store and re-read on every
+  // store change so newly synced records show at once (works offline; D5).
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -95,10 +95,11 @@ export function Sitrep({
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    // Re-read whenever records are ingested (local writes and server pulls).
+    const off = store?.subscribe(() => void load());
     return () => {
       active = false;
-      clearInterval(timer);
+      off?.();
     };
   }, [store, incidentId]);
 

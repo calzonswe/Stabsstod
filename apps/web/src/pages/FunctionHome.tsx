@@ -136,20 +136,23 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
     return () => clearInterval(timer);
   }, []);
 
-  // Read the incident's records from the local store. The sync engine only
-  // broadcasts sync status (no record-level live events), so re-read on a
-  // short interval to pick up newly ingested records.
+  // Read the incident's records from the local store and re-read on every
+  // store change (local writes and server pulls; D5).
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const recs = await store.getRecordsByIncident(incidentId);
-      if (active) setRecords(recs);
+      try {
+        const recs = await store.getRecordsByIncident(incidentId);
+        if (active) setRecords(recs);
+      } catch (err) {
+        console.error('FunctionHome: failed to load records', incidentId, err);
+      }
     };
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    const off = store.subscribe(() => void load());
     return () => {
       active = false;
-      clearInterval(timer);
+      off();
     };
   }, [store, incidentId]);
 

@@ -100,8 +100,11 @@ export function Evaluation({
       }
     };
     void load();
+    // Re-read on every store change (local writes and server pulls; D5).
+    const off = store?.subscribe(() => void load());
     return () => {
       active = false;
+      off?.();
     };
   }, [store, incidentId]);
 

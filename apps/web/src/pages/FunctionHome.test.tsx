@@ -99,6 +99,22 @@ describe('FunctionHome (M33)', () => {
     cleanup();
   });
 
+  it('shows a task pulled after the page opened without waiting for a poll (D5)', async () => {
+    const store = makeStore('user-m33-fresh');
+    renderHome(store);
+    await sectionByTitle('Mina uppgifter');
+    await seed(store, 'task-fresh', 'task', {
+      title: 'Färsk uppgift',
+      description: '',
+      assigneeFunctionId: 'fn-1',
+      assigneeUserId: 'user-me',
+      priority: 'normal',
+      status: 'todo',
+      reportForm: 'none',
+    });
+    await waitFor(() => expect(screen.getByText('Färsk uppgift')).toBeInTheDocument());
+  });
+
   it('renders every widget from seeded local records', async () => {
     const store = makeStore('user-m33-1');
 

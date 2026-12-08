@@ -104,6 +104,18 @@ describe('Sitrep (M35)', () => {
     expect(screen.getByText('Etablera avspärrningar')).toBeInTheDocument();
   });
 
+  it('shows records pulled after the page opened without waiting for a poll (D5)', async () => {
+    const store = makeStore('user-sitrep-fresh');
+    renderSitrep(store);
+    await screen.findByText('Avsnitt');
+    await seed(store, 'mission-fresh', EntityType.mission, {
+      content: 'Nytt uppdrag efter öppning',
+      issuedBy: 'user-chief',
+    });
+    // Default waitFor timeout (1 s) is well under the old 5 s poll.
+    await waitFor(() => expect(screen.getByText('Nytt uppdrag efter öppning')).toBeInTheDocument());
+  });
+
   it('toggling a section off hides it', async () => {
     const store = makeStore('user-sitrep-3');
     await seed(store, 'mission-1', EntityType.mission, {
