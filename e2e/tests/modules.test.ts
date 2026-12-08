@@ -123,8 +123,17 @@ async function retractInDialog(page: Page, reason: string): Promise<void> {
   await dialog.getByRole('button', { name: 'Återkalla' }).click();
 }
 
+/**
+ * Text of a saved entry. Excludes <textarea>: Playwright's getByText also
+ * matches a textarea holding the text, and the form closes a tick after the
+ * saved entry has rendered, so a plain getByText(text) is briefly ambiguous.
+ */
+function savedText(page: Page, text: string, exact = false) {
+  return page.getByText(text, { exact }).and(page.locator(':not(textarea)'));
+}
+
 function card(page: Page, text: string) {
-  return page.getByText(text, { exact: true }).locator('xpath=ancestor::*[self::li or self::div[contains(@class,"rounded")]][1]');
+  return savedText(page, text, true).locator('xpath=ancestor::*[self::li or self::div[contains(@class,"rounded")]][1]');
 }
 
 // ---------------------------------------------------------------------------
@@ -172,24 +181,24 @@ test('M16 logbook: create offline appears at once and syncs; retract shows struc
   await staff.getByRole('button', { name: 'Ny loggpost' }).click();
   await staff.getByPlaceholder('Vad har hänt?').fill(text);
   await staff.locator('form').getByRole('button', { name: 'Spara' }).click();
-  await expect(staff.getByText(text)).toBeVisible();
+  await expect(savedText(staff, text)).toBeVisible();
   await staff.context().setOffline(false);
   await staff.evaluate(() => window.dispatchEvent(new Event('online')));
 
   // Another user sees it once synced.
   const lead = await as(browser, 'lead');
   await openTab(lead, 'log');
-  await expect(lead.getByText(text)).toBeVisible({ timeout: 20_000 });
+  await expect(savedText(lead, text)).toBeVisible({ timeout: 20_000 });
 
   // The author retracts it with a reason.
   await card(staff, text).getByRole('button', { name: 'Återkalla' }).click();
   await staff.getByRole('dialog').getByLabel('Anledning').fill('Fel insats');
   await staff.getByRole('dialog').getByRole('button', { name: 'Återkalla' }).click();
   await expect(staff.getByText('Anledning: Fel insats')).toBeVisible();
-  await expect(staff.getByText(text)).toHaveClass(/line-through/);
+  await expect(savedText(staff, text)).toHaveClass(/line-through/);
   // Still searchable.
   await staff.getByRole('searchbox').fill('offline');
-  await expect(staff.getByText(text)).toBeVisible();
+  await expect(savedText(staff, text)).toBeVisible();
 });
 
 test('M17 facts: assumption → verified is a new version, history kept', async ({ browser }) => {
@@ -199,7 +208,7 @@ test('M17 facts: assumption → verified is a new version, history kept', async 
   await staff.getByRole('button', { name: 'Ny post' }).click();
   await staff.getByPlaceholder('Beskriv factum eller antagandet').fill(text);
   await staff.locator('form').filter({ has: staff.getByPlaceholder('Beskriv factum eller antagandet') }).getByRole('button', { name: 'Spara' }).click();
-  await expect(staff.getByText(text)).toBeVisible();
+  await expect(savedText(staff, text)).toBeVisible();
   await card(staff, text).getByRole('button', { name: 'Verifierad' }).click();
   await expect(card(staff, text).getByRole('button', { name: 'Verifierad' })).toHaveCount(0);
   expect(await historyEntries(staff, card(staff, text))).toBe(2);

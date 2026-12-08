@@ -79,6 +79,14 @@ function factCard(page: Page, text: string) {
     .locator('xpath=ancestor::div[contains(@class, "rounded")][1]');
 }
 
+/**
+ * Saved-entry text, excluding <textarea>/<input> (getByText also matches a
+ * form field still holding the typed text while the form closes).
+ */
+function savedText(page: Page, text: string, exact = false) {
+  return page.getByText(text, { exact }).and(page.locator(':not(textarea)'));
+}
+
 async function loginAs(page: Page, username: string, password: string): Promise<void> {
   await page.goto('/login');
   await page.locator('input[type="text"]').fill(username);
@@ -177,7 +185,7 @@ test('offline edits converge and the append-only history is complete', async ({
     .filter({ has: pageA.getByPlaceholder('Beskriv factum eller antagandet') });
   await factForm.getByPlaceholder('Beskriv factum eller antagandet').fill(FACT_TEXT);
   await factForm.getByRole('button', { name: 'Spara' }).click();
-  await expect(pageA.getByText(FACT_TEXT, { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(savedText(pageA, FACT_TEXT, true)).toBeVisible({ timeout: 10_000 });
 
   // A's engine only pushes on a sync trigger (plan §5.3): focus the tab.
   await focusSync(pageA);
@@ -227,14 +235,14 @@ test('offline edits converge and the append-only history is complete', async ({
   const logForm = pageA.locator('form').filter({ has: pageA.getByPlaceholder('Vad har hänt?') });
   await logForm.getByPlaceholder('Vad har hänt?').fill(LOG_TEXT);
   await logForm.getByRole('button', { name: 'Spara' }).click();
-  await expect(pageA.getByText(LOG_TEXT).first()).toBeVisible({ timeout: 10_000 });
+  await expect(savedText(pageA, LOG_TEXT).first()).toBeVisible({ timeout: 10_000 });
 
   // Task (offline).
   await pageA.getByRole('button', { name: 'Samordning' }).click();
   await pageA.getByRole('button', { name: 'Ny uppgift' }).click();
   await pageA.getByPlaceholder('Vad ska göras?').fill(TASK_TITLE);
   await pageA.getByRole('button', { name: 'Spara' }).click();
-  await expect(pageA.getByText(TASK_TITLE).first()).toBeVisible({ timeout: 10_000 });
+  await expect(savedText(pageA, TASK_TITLE).first()).toBeVisible({ timeout: 10_000 });
 
   // Fact: A marks it verified (first half of the double edit).
   await pageA.getByRole('button', { name: 'Läge' }).click();
@@ -262,7 +270,7 @@ test('offline edits converge and the append-only history is complete', async ({
   await requestForm.getByPlaceholder('Fördelar (en per rad)').fill('Billigast');
   await requestForm.getByPlaceholder('Nackdelar (en per rad)').fill('Längre leveranstid');
   await requestForm.getByRole('button', { name: 'Spara' }).click();
-  await expect(pageB.getByText(QUESTION).first()).toBeVisible({ timeout: 10_000 });
+  await expect(savedText(pageB, QUESTION).first()).toBeVisible({ timeout: 10_000 });
 
   // ---------------------------------------------------------------------------
   // Phase 4 — A reconnects: A's engine pushes the four offline records and
