@@ -426,25 +426,137 @@ test('M30 map drawing: a drawn point persists after reload', async ({ browser })
   await expect(chief.getByText(label).first()).toBeVisible({ timeout: 20_000 });
 });
 
-// M30 Accept asks for a drawn POLYGON. Open (docs/acceptance-v1.md): the
-// custom MapLibre adapter never forwards pointer events to terra-draw, so
-// line/polygon/circle drawing does not create a feature.
-test.fixme('M30 map drawing: a drawn polygon persists after reload', async ({ browser }) => {
+// M30 (D6): line, polygon and circle are drawn by clicking on the real map
+// canvas (terra-draw through our MapLibre adapter), saved, still there after
+// a reload, and visible to a second member after sync.
+
+/** Canvas centre in viewport pixels (re-read after anything that scrolls). */
+async function canvasCenter(page: Page): Promise<{ cx: number; cy: number }> {
+  const canvas = page.locator('[data-testid="map-container"] canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  return { cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
+}
+
+/** Open the map and wait for the basemap; returns the canvas centre. */
+async function openMap(page: Page): Promise<{ cx: number; cy: number }> {
+  await openTab(page, 'map');
+  await expect(page.locator('[data-testid="map-container"][data-loaded="true"]')).toHaveCount(1, { timeout: 30_000 });
+  return canvasCenter(page);
+}
+
+async function saveDrawnFeature(page: Page, label: string): Promise<void> {
+  const panel = page.getByTestId('map-feature-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByLabel('Namn', { exact: true }).fill(label);
+  await panel.getByRole('button', { name: 'Spara objekt' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByText(label).first()).toBeVisible();
+}
+
+async function expectPersistedAndShared(browser: Browser, chief: Page, label: string): Promise<void> {
+  await chief.reload();
+  await chief.getByRole('button', { name: 'Karta', exact: true }).click();
+  await expect(chief.getByText(label).first()).toBeVisible({ timeout: 20_000 });
+  // A second member sees it after sync.
+  const staff = await as(browser, 'staff');
+  await openTab(staff, 'map');
+  await expect(staff.getByText(label).first()).toBeVisible({ timeout: 30_000 });
+}
+
+test('M30 map drawing: a drawn polygon persists after reload and reaches a second user', async ({ browser }) => {
   const chief = await as(browser, 'chief');
-  await openTab(chief, 'map');
-  await expect(chief.locator('[data-testid="map-container"][data-loaded="true"]')).toHaveCount(1, { timeout: 30_000 });
+  const { cx, cy } = await openMap(chief);
   await chief.locator('button[title="Polygon"]').click();
-  const box = (await chief.locator('[data-testid="map-container"] canvas').boundingBox())!;
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
   for (const [dx, dy] of [[-60, -40], [60, -40], [60, 40], [-60, 40], [-60, -40]]) {
     await chief.mouse.click(cx + dx, cy + dy);
   }
-  const label = `D5 område ${SUFFIX}`;
-  await chief.getByLabel('Namn', { exact: true }).fill(label);
-  await chief.getByRole('button', { name: 'Spara objekt' }).click();
-  await chief.reload();
-  await expect(chief.getByText(label).first()).toBeVisible({ timeout: 20_000 });
+  const label = `D6 område ${SUFFIX}`;
+  await saveDrawnFeature(chief, label);
+  await expectPersistedAndShared(browser, chief, label);
+});
+
+test('M30 map drawing: a drawn line persists after reload and reaches a second user', async ({ browser }) => {
+  const chief = await as(browser, 'chief');
+  const { cx, cy } = await openMap(chief);
+  await chief.locator('button[title="Linje"]').click();
+  for (const [dx, dy] of [[-80, 20], [0, -30], [80, 10], [80, 10]]) {
+    await chief.mouse.click(cx + dx, cy + dy);
+  }
+  const label = `D6 linje ${SUFFIX}`;
+  await saveDrawnFeature(chief, label);
+  await expectPersistedAndShared(browser, chief, label);
+});
+
+test('M30 map drawing: a drawn circle persists (polygon + centre/radius) and reaches a second user', async ({ browser }) => {
+  const chief = await as(browser, 'chief');
+  const { cx, cy } = await openMap(chief);
+  await chief.locator('button[title="Cirkel"]').click();
+  await chief.mouse.click(cx, cy);
+  await chief.mouse.move(cx + 30, cy, { steps: 5 });
+  await chief.mouse.move(cx + 60, cy, { steps: 5 });
+  await chief.mouse.click(cx + 60, cy);
+  const label = `D6 cirkel ${SUFFIX}`;
+  await saveDrawnFeature(chief, label);
+  // The stored record carries the circle's centre and radius.
+  const stored = await chief.evaluate(async (l) => {
+    const dbs = await indexedDB.databases();
+    for (const info of dbs) {
+      if (!info.name) continue;
+      const db = await new Promise<IDBDatabase>((res, rej) => {
+        const r = indexedDB.open(info.name!);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      if (!db.objectStoreNames.contains('records')) continue;
+      const all = await new Promise<{ payload?: { label?: string } }[]>((res, rej) => {
+        const r = db.transaction('records').objectStore('records').getAll();
+        r.onsuccess = () => res(r.result as never);
+        r.onerror = () => rej(r.error);
+      });
+      const hit = all.find((x) => x.payload?.label === l);
+      if (hit) return hit.payload;
+    }
+    return null;
+  }, label);
+  expect(stored).not.toBeNull();
+  const p = stored as { geometry: { type: string }; circle: { center: number[]; radiusM: number } };
+  expect(p.geometry.type).toBe('Polygon');
+  expect(p.circle.center).toHaveLength(2);
+  expect(p.circle.radiusM).toBeGreaterThan(0);
+  await expectPersistedAndShared(browser, chief, label);
+});
+
+test('M30 map editing: click a saved polygon, drag it, save → a new version', async ({ browser }) => {
+  const chief = await as(browser, 'chief');
+  let { cx, cy } = await openMap(chief);
+  await chief.locator('button[title="Polygon"]').click();
+  for (const [dx, dy] of [[-50, -30], [50, -30], [50, 30], [-50, 30], [-50, -30]]) {
+    await chief.mouse.click(cx + dx, cy + dy);
+  }
+  const label = `D6 flytta ${SUFFIX}`;
+  await saveDrawnFeature(chief, label);
+
+  // Select tool: a click inside the saved polygon opens it for editing.
+  await chief.locator('button[title="Välj"]').click();
+  ({ cx, cy } = await canvasCenter(chief));
+  await chief.mouse.click(cx, cy);
+  const panel = chief.getByTestId('map-feature-panel');
+  await expect(panel.getByRole('heading', { name: 'Redigera objekt' })).toBeVisible();
+  await expect(panel.getByLabel('Namn', { exact: true })).toHaveValue(label);
+
+  // Drag the shape; the panel says it changed; save writes version 2.
+  await chief.mouse.move(cx, cy);
+  await chief.mouse.down();
+  await chief.mouse.move(cx + 40, cy + 20, { steps: 10 });
+  await chief.mouse.up();
+  await expect(panel.getByText('Formen är ändrad – spara för att behålla den.')).toBeVisible();
+  await panel.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+
+  const row = chief.getByTestId(/^map-feature-/).filter({ hasText: label });
+  await row.getByRole('button', { name: 'Redigera' }).click();
+  expect(await historyEntries(chief, chief.getByTestId('map-feature-panel'))).toBe(2);
 });
 
 test('M31 place search: the search box answers (fixture-free: empty result is fine)', async ({ browser }) => {

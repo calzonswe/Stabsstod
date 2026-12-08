@@ -8,7 +8,7 @@ the Accept line asks for already existed and are listed where relevant.
 
 How to run: `docker compose build api`, then `cd e2e && pnpm e2e`, then tear down with
 `docker compose -p stabsstod-e2e -f docker-compose.e2e.yml --env-file e2e/.env.e2e down -v`.
-Last full run (2026-12-08): **29 passed, 1 skipped** (the open M30 polygon check, see below).
+Last full run (2026-12-08, after D6): **33 passed**.
 
 Result: **PASS** = the Accept line is met through the UI. **PASS after fix** = the sweep
 found a defect, fixed in the commit named in the notes. **PARTIAL** / **OPEN** = not fully
@@ -31,7 +31,7 @@ met; see "Open items".
 | M27 Resources | Summary calculation | e2e M27: new resource listed, summary shown. Unit: summary (Resources.test) | PASS | Staffing "on duty" counted retracted shifts and never refreshed (D5.e) |
 | M28 Attachments | Hash/access-control API tests; offline add uploads exactly once | e2e M28: upload through the UI → "Uppladdad"; e2e attachments.test (byte-identical on another device). API + client tests exist | PASS | |
 | M29 Map base | Renders with no requests to other hosts; missing-file message | e2e map.test.ts (network log assertion) | PASS | |
-| M30 Map drawing | Circle → polygon and geometry unit tests; a drawn polygon persists after reload | e2e M30: a drawn **point** persists after reload (PASS). Polygon check is `test.fixme` | **OPEN** | Line/polygon/circle drawing does not create a feature. See open item 1 |
+| M30 Map drawing | Circle → polygon and geometry unit tests; a drawn polygon persists after reload | e2e M30: a point, a **polygon**, a **line** and a **circle** are drawn by clicking on the real map canvas, persist after reload and (polygon/line/circle) are seen by a second user; select a saved polygon, drag it, save → 2 versions. Unit: adapter (MapLibreAdapter.test), circle centre/radius (circle.test), finish → record (MapDraw.test), schema `circle` field | PASS after fix (D6) | Drawing other than points did nothing before D6 (adapter forwarded no events). Map view (centre/zoom) is now kept per user |
 | M31 Place search | Search tests with a fixture | e2e M31: the search box answers (the e2e DB has no place data). API tests with a fixture exist | PARTIAL | Real place data needs the OSM import (documented limitation) |
 | M32 Dashboard | Pure selector per widget; renders from fixtures | e2e M32: chief lands on the dashboard, widgets render. Unit: selectors (shared dashboard.test) | PASS | |
 | M33 Function home | Selectors tested; role landing redirect works | e2e M33: staff land on /home. Unit: selectors | PASS after fix | Did not refresh when records were pulled (5 s poll only) (D5.c) |
@@ -58,7 +58,7 @@ Failures found by the e2e sweep:
 
 ## Open items (need the owner)
 
-1. **M30: drawing lines, polygons and circles does not work.** The custom MapLibre adapter (`apps/web/src/map/MapLibreAdapter.ts`) never forwards mouse events to terra-draw, and nothing listens for terra-draw's "finish" event, so only points (handled by a plain map click) can be created. Select/edit of drawn shapes is affected the same way. *Recommendation:* use the official `terra-draw-maplibre-gl-adapter` package (maintained by the terra-draw project; a **new dependency**, so it needs your approval), then wire `finish` to the feature form and enable the `test.fixme` polygon test. Without the new dependency: base our adapter on terra-draw's own base adapter (`TerraDrawExtend`), estimated about a day including browser testing.
+1. ~~**M30: drawing lines, polygons and circles does not work.**~~ **Fixed in D6** without a new dependency (own adapter on terra-draw's base adapter; see docs/decisions.md). Original note: The custom MapLibre adapter (`apps/web/src/map/MapLibreAdapter.ts`) never forwards mouse events to terra-draw, and nothing listens for terra-draw's "finish" event, so only points (handled by a plain map click) can be created. Select/edit of drawn shapes is affected the same way. *Recommendation:* use the official `terra-draw-maplibre-gl-adapter` package (maintained by the terra-draw project; a **new dependency**, so it needs your approval), then wire `finish` to the feature form and enable the `test.fixme` polygon test. Without the new dependency: base our adapter on terra-draw's own base adapter (`TerraDrawExtend`), estimated about a day including browser testing.
 2. **Status-change audit trail.** Closing and reopening an incident is recorded only as an info log line (actor user id, old → new status), which docker log rotation eventually discards. A durable trail needs either a new table (`incident_status_changes`) or an operational record written with each change: a data-model change, so it needs your decision. *Recommendation:* the table (who, when, from, to), shown on the closure-plan page.
 3. **Status rule confirmation.** chief/deputy/admin may change status; only an admin may reopen a closed incident (docs/decisions.md). Confirm, especially closing directly from "active".
 4. **M31 place data:** the e2e and fresh installs have no places until the OSM import is run; search was verified to answer, not to find places.

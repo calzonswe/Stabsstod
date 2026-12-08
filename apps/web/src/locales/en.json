@@ -1014,5 +1014,13 @@
   "editor.newerVersion": "A newer version arrived while you were editing. If you save, it becomes a conflict you can resolve (Conflict button).",
   "retract.failed": "Could not retract. Try again.",
   "incidentStatus.unsynced": "{{count}} changes on this device have not been synced yet. Sync first – otherwise they are rejected once the incident is closed.",
-  "incidentStatus.syncFirst": "Sync first"
+  "incidentStatus.syncFirst": "Sync first",
+  "map.hint.point": "Click on the map where the point goes.",
+  "map.hint.line": "Click for each point. Click the last point again to finish.",
+  "map.hint.polygon": "Click for each corner. Click the first corner to close the area.",
+  "map.hint.circle": "Click the centre, move the mouse and click again for the radius.",
+  "map.hint.edit": "Drag the shape or its points to change it.",
+  "map.shapeChanged": "The shape is changed – save to keep it.",
+  "map.drawUnavailable": "The drawing tools could not start. Reload the page.",
+  "map.field.circle": "Circle"
 }

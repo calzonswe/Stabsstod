@@ -1014,5 +1014,13 @@
   "editor.newerVersion": "En nyare version har kommit in medan du redigerade. Sparar du blir det en konflikt som du kan lösa (Konflikt-knappen).",
   "retract.failed": "Det gick inte att återkalla. Försök igen.",
   "incidentStatus.unsynced": "{{count}} ändringar har inte synkats än från den här enheten. Synka först – annars avvisas de när insatsen är stängd.",
-  "incidentStatus.syncFirst": "Synka först"
+  "incidentStatus.syncFirst": "Synka först",
+  "map.hint.point": "Klicka på kartan där punkten ska ligga.",
+  "map.hint.line": "Klicka för varje punkt. Klicka på sista punkten igen för att avsluta.",
+  "map.hint.polygon": "Klicka för varje hörn. Klicka på första hörnet för att stänga ytan.",
+  "map.hint.circle": "Klicka i mitten, flytta musen och klicka igen för radien.",
+  "map.hint.edit": "Dra i formen eller dess punkter för att ändra den.",
+  "map.shapeChanged": "Formen är ändrad – spara för att behålla den.",
+  "map.drawUnavailable": "Ritverktygen kunde inte starta. Ladda om sidan.",
+  "map.field.circle": "Cirkel"
 }

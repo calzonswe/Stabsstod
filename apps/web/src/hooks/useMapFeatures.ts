@@ -27,6 +27,8 @@ export interface MapFeatureView {
   entityId: string;
   functionId: string | null;
   current: RecordEnvelope | null;
+  /** Ids of the current head versions (the base an edit starts from). */
+  headIds: string[];
   conflict: boolean;
   retracted: boolean;
 }
@@ -35,14 +37,22 @@ export interface UseMapFeaturesResult {
   features: MapFeatureView[];
   loading: boolean;
   error: string;
+  /** Resolves to the new entityId, or null when the write failed (see `error`). */
   createFeature: (
     draft: MapFeatureDraft,
     functionId: string | null,
-  ) => Promise<void>;
+  ) => Promise<string | null>;
+  /**
+   * Writes a new version. `baseParentIds` = the heads when the user started
+   * editing (D5 F1 pattern): a version that arrived meanwhile then becomes a
+   * conflict instead of being silently replaced. Default: heads now.
+   * Resolves to the new record id, or null when the write failed.
+   */
   updateFeature: (
     entityId: string,
     mutate: (payload: MapFeaturePayload) => MapFeaturePayload,
-  ) => Promise<void>;
+    baseParentIds?: string[],
+  ) => Promise<string | null>;
   retractFeature: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -76,6 +86,7 @@ export function useMapFeatures(
         views.push({
           entityId,
           current: mat.current,
+          headIds: mat.heads.map((h) => h.id),
           functionId: mat.current?.functionId ?? null,
           conflict: mat.conflict,
           retracted: mat.retracted,
@@ -108,12 +119,13 @@ export function useMapFeatures(
   }, [refresh, store]);
 
   const createFeature = useCallback(
-    async (draft: MapFeatureDraft, functionId: string | null): Promise<void> => {
-      if (!store) return;
+    async (draft: MapFeatureDraft, functionId: string | null): Promise<string | null> => {
+      if (!store) return null;
       try {
         const state = loadHlcState();
+        const entityId = crypto.randomUUID();
         const { record, state: nextState } = newRecord({
-          entityId: crypto.randomUUID(),
+          entityId,
           entityType: 'map_feature',
           incidentId,
           parentIds: [],
@@ -129,8 +141,11 @@ export function useMapFeatures(
         saveHlcState(nextState, deviceId);
         await store.addLocalRecord(record);
         await refresh();
+        return entityId;
       } catch (err) {
+        console.error('map feature: create failed', err);
         setError(err instanceof Error ? err.message : 'failed to create map feature');
+        return null;
       }
     },
     [store, incidentId, authorId, deviceId, refresh],
@@ -142,19 +157,23 @@ export function useMapFeatures(
     async (
       entityId: string,
       mutate: (payload: MapFeaturePayload) => MapFeaturePayload,
-    ): Promise<void> => {
-      if (!store) return;
+      baseParentIds?: string[],
+    ): Promise<string | null> => {
+      if (!store) return null;
       try {
         const records = await store.getRecordsByEntity(entityId);
         const mat = materializeOne(records, entityId);
-        if (!mat || !mat.current) return;
+        if (!mat || !mat.current) {
+          setError('map feature not found');
+          return null;
+        }
         const currentPayload = mat.current.payload as MapFeaturePayload;
         const state = loadHlcState();
         const { record, state: nextState } = newRecord({
           entityId,
           entityType: 'map_feature',
           incidentId,
-          parentIds: mat.heads.map((h) => h.id),
+          parentIds: baseParentIds ?? mat.heads.map((h) => h.id),
           functionId: mat.current.functionId,
           authorId,
           deviceId,
@@ -167,8 +186,11 @@ export function useMapFeatures(
         saveHlcState(nextState, deviceId);
         await store.addLocalRecord(record);
         await refresh();
+        return record.id;
       } catch (err) {
+        console.error('map feature: update failed', entityId, err);
         setError(err instanceof Error ? err.message : 'failed to update map feature');
+        return null;
       }
     },
     [store, incidentId, authorId, deviceId, refresh],
@@ -178,9 +200,8 @@ export function useMapFeatures(
     async (
       entityId: string,
       mutate: (payload: MapFeaturePayload) => MapFeaturePayload,
-    ): Promise<void> => {
-      await writeVersion(entityId, mutate);
-    },
+      baseParentIds?: string[],
+    ): Promise<string | null> => writeVersion(entityId, mutate, baseParentIds),
     [writeVersion],
   );
 

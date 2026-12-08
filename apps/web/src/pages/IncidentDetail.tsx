@@ -447,7 +447,8 @@ export default function IncidentWorkspace() {
             <h2 className="text-lg font-semibold text-slate-900 mb-4">
               {t('incidents.workspace.map')}
             </h2>
-            <div className="h-96 w-full">
+            {/* Tall enough to draw on, with the tools and panels on top. */}
+            <div className="h-[70vh] min-h-96 w-full">
               <Map
                 store={localStore}
                 incidentId={id!}

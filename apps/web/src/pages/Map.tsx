@@ -33,6 +33,7 @@ import type { GeoJSONFeatureCollection } from '../map/MapLibreAdapter.js';
 import type { Actor, MapFeaturePayload } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { defaultFunctionIdFor, writableFunctionIds } from '../writeContext.js';
+import { loadMapView, saveMapView } from '../map/viewState.js';
 
 const PMTILES_PATH = '/tiles/sweden.pmtiles';
 const PMTILES_SOURCE_URL = `pmtiles://${PMTILES_PATH}`;
@@ -160,10 +161,12 @@ export default function Map({
       if (!container) return;
       setOnlineTileUrl(onlineUrl);
       ensurePmtilesProtocol();
+      // M30: open where this user left the map (not on the wall display).
+      const savedView = readonlyFeatures === undefined ? loadMapView(authorId) : null;
       const map = new MapLibreGL.Map({
         container,
-        center: CENTER,
-        zoom: INITIAL_ZOOM,
+        center: savedView?.center ?? CENTER,
+        zoom: savedView?.zoom ?? INITIAL_ZOOM,
         minZoom: MIN_ZOOM,
         maxZoom: MAX_ZOOM,
         style: {
@@ -181,6 +184,12 @@ export default function Map({
         },
       });
       mapRef.current = map;
+      if (readonlyFeatures === undefined && authorId) {
+        map.on('moveend', () => {
+          const c = map.getCenter();
+          saveMapView(authorId, { center: [c.lng, c.lat], zoom: map.getZoom() });
+        });
+      }
       map.on('load', () => {
         setMapLoaded(true);
         if (onlineUrl) {
