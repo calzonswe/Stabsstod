@@ -53,7 +53,7 @@ function queryRows<T>(sql: string, params: string[]): T[] {
   return JSON.parse(out.trim()) as T[];
 }
 
-const SUFFIX = Date.now();
+const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 10_000)}`;
 const USERNAME_A = `m39-a-${SUFFIX}`;
 const USERNAME_B = `m39-b-${SUFFIX}`;
 const PASSWORD = 'M39-offline-pass-1';
@@ -80,7 +80,7 @@ function factCard(page: Page, text: string) {
 }
 
 /**
- * Saved-entry text, excluding <textarea>/<input> (getByText also matches a
+ * Saved-entry text, excluding <textarea> (getByText also matches a
  * form field still holding the typed text while the form closes).
  */
 function savedText(page: Page, text: string, exact = false) {
@@ -443,7 +443,7 @@ test('E1: workspace survives a reload offline; 3 offline entries sync and a seco
   page,
 }) => {
   test.setTimeout(180_000);
-  const sfx = Date.now();
+  const sfx = `${Date.now()}${Math.floor(Math.random() * 10_000)}`;
   const { incidentId, userA } = await createFixture(
     page,
     `e1-off-a-${sfx}`,
@@ -500,7 +500,7 @@ test('E1: workspace survives a reload offline; 3 offline entries sync and a seco
   await e1Open(pageB, incidentId);
   await pageB.getByRole('button', { name: 'Logg', exact: true }).click();
   for (const text of texts) {
-    await expect(pageB.getByText(text).first()).toBeVisible({ timeout: 15_000 });
+    await expect(savedText(pageB, text).first()).toBeVisible({ timeout: 15_000 });
   }
 
   await ctxA.close();
