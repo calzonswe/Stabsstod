@@ -574,7 +574,7 @@
   "resources.type.facility": "Lokal",
   "resources.type.other": "Övrigt",
   "resources.status.available": "Tillgänglig",
-  "resources.status.deployed": "Uthyrd",
+  "resources.status.deployed": "Insatt",
   "resources.status.requested": "Beställd",
   "resources.status.unavailable": "Ej tillgänglig",
   "resources.retract.reason": "Anledning (obligatorisk)",

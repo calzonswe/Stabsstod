@@ -242,7 +242,7 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
       <header className="border-b border-slate-200 pb-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-bold text-slate-900">{incident.name}</h1>
-          <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>{incident.status}</span>
+          <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>{t(`incidents.status.${incident.status}`, { defaultValue: incident.status })}</span>
         </div>
         <div className="flex items-center gap-3">
           <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">

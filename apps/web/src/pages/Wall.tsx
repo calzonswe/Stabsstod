@@ -520,7 +520,7 @@ function TasksView({
                             : 'bg-slate-700 text-slate-300'
                     }`}
                   >
-                    {task.status}
+                    {t(`tasks.kanban.${task.status}`, { defaultValue: task.status })}
                   </span>
                   {task.due && (
                     <span className="text-lg font-mono text-slate-400">
