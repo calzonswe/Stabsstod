@@ -44,8 +44,8 @@ planned for the next version; the reason is given with each.
 - **No durable audit trail of incident status changes.** Closing and reopening an
   incident is written only as a log line in the app log (who, old → new), which the log
   rotation (5 files of 10 MB) eventually discards. A durable record needs a new table
-  (a data-model change, so it
-  needs your decision). Recommended: a table shown on the wind-down page.
+  (a data-model change, so it needs your decision). Recommended: a table shown on the
+  wind-down page.
 - **Multi-tab caveats.** Several tabs of the same browser share the local data. A wipe on
   logout in one tab logs the others out (tested in unit tests only, not in a real second
   tab); a tab that is slow to react may briefly show "blocked". Use one tab per user.
