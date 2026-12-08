@@ -33,6 +33,8 @@ import Reports from './Reports.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
+import { useIncidentMeta } from '../contexts/IncidentMetaContext.js';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 
 async function api(path: string, init?: RequestInit) {
@@ -118,6 +120,8 @@ export default function IncidentWorkspace() {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   // B2: the shared per-incident store (synced by IncidentSyncProvider).
   const { store: localStore } = useIncidentSync();
+  const meta = useIncidentMeta();
+  const { functionName } = useMemberNames();
 
   // M39/B2: the sync pipeline (push, pull, live SSE stream) now runs in
   // IncidentSyncProvider for every incident screen, not only the workspace.
@@ -135,6 +139,8 @@ export default function IncidentWorkspace() {
       setIncident(data.incident);
       setFunctions(data.functions);
       setMembers(data.members);
+      // Keep the shared names (IncidentMetaContext) in step after edits.
+      void meta?.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'failed to load incident');
     } finally {
@@ -283,7 +289,11 @@ export default function IncidentWorkspace() {
           <div className="flex flex-col lg:flex-row items-center gap-3 text-sm">
             <div className="flex items-center gap-2 text-slate-600">
               <span className="font-medium">{t('incidents.header.myFunction')}</span>
-              <span>{myMember?.functionIds.join(', ') || '—'}</span>
+              <span>
+                {myMember && myMember.functionIds.length > 0
+                  ? myMember.functionIds.map((fid) => functions.find((f) => f.id === fid)?.name ?? functionName(fid)).join(', ')
+                  : '—'}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-slate-600">
               <span className="font-medium">{t('incidents.header.elapsed')}</span>
@@ -574,7 +584,7 @@ export default function IncidentWorkspace() {
                       <span className="text-slate-400">—</span>
                     ) : (
                       m.functionIds
-                        .map((fid) => functions.find((f) => f.id === fid)?.name ?? fid)
+                        .map((fid) => functions.find((f) => f.id === fid)?.name ?? functionName(fid))
                         .join(', ')
                     )}
                   </td>

@@ -6,6 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import i18n from '../i18n.ts';
 import { EntityHistory } from './EntityHistory.tsx';
 import type { RecordEnvelope } from '@stabsstod/shared';
+import { member, metaWrapper } from '../testMeta.js';
 
 function makeHistoryRecord(
   id: string,
@@ -76,13 +77,14 @@ describe('EntityHistory', () => {
       <I18nextProvider i18n={i18n}>
         <EntityHistory entityId="entity-1" history={history} isOpen={true} onClose={onClose} />
       </I18nextProvider>,
+      { wrapper: metaWrapper([member('author-1', 'Anna'), member('author-2', 'Bo')]) },
     );
 
     expect(getByText('Versionshistorik')).toBeInTheDocument();
     expect(getAllByText('Spara').length).toBe(2);
     expect(getAllByText('Återkalla').length).toBe(1);
-    expect(getAllByText('author-1').length).toBe(2);
-    expect(getAllByText('author-2').length).toBe(1);
+    expect(getAllByText('Anna').length).toBe(2);
+    expect(getAllByText('Bo').length).toBe(1);
   });
 
   it('calls onClose when close button is clicked', () => {

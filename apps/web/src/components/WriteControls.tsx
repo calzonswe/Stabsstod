@@ -7,6 +7,7 @@
 // no permission, incident closed).
 
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import type { WriteBlockReason } from '../writeContext.js';
 
 export interface FunctionPickerProps {
@@ -22,9 +23,10 @@ const NULL_VALUE = '__incident__';
 
 export function FunctionPicker({ options, value, onChange, functions = [], testId }: FunctionPickerProps) {
   const { t } = useTranslation();
+  const metaNames = useMemberNames();
   if (options.length <= 1) return null;
   const nameOf = (id: string | null) =>
-    id === null ? t('write.wholeIncident') : (functions.find((f) => f.id === id)?.name ?? id);
+    id === null ? t('write.wholeIncident') : (functions.find((f) => f.id === id)?.name ?? metaNames.functionName(id));
   return (
     <label className="block">
       <span className="block text-xs font-medium text-slate-600 mb-1">{t('write.function')}</span>

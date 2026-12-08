@@ -8,6 +8,7 @@
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { hlcParse, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
@@ -49,6 +50,9 @@ export default function FactBoard({
   functions: incidentFunctions,
 }: FactBoardProps) {
   const { t } = useTranslation();
+  const { userName, functionName: metaFunctionName } = useMemberNames();
+  const functionName = (id: string) =>
+    incidentFunctions?.find((f) => f.id === id)?.name ?? metaFunctionName(id);
   const target = useWriteTarget(actor, 'fact_item', incidentStatus);
   const { facts, loading, error, createFact, changeStatus, retractFact, refresh } =
     useFactItems(store, incidentId, authorId);
@@ -225,7 +229,7 @@ export default function FactBoard({
           <option value="">{t('facts.filter.allOwners')}</option>
           {owners.map((o) => (
             <option key={o} value={o}>
-              {o}
+              {userName(o)}
             </option>
           ))}
         </select>
@@ -238,7 +242,7 @@ export default function FactBoard({
           <option value="">{t('facts.filter.allFunctions')}</option>
           {functions.map((fn) => (
             <option key={fn} value={fn}>
-              {fn}
+              {functionName(fn)}
             </option>
           ))}
         </select>
@@ -345,6 +349,7 @@ function FactCard({
   actions: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const { userName } = useMemberNames();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const payload = fact.lastPut?.payload as
@@ -368,7 +373,7 @@ function FactCard({
       </p>
       <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 flex-wrap">
         {wall && <span>{formatDateTime(new Date(wall).toISOString(), lang, tz)}</span>}
-        {fact.lastPut && <span>· {fact.lastPut.authorId}</span>}
+        {fact.lastPut && <span>· {userName(fact.lastPut.authorId)}</span>}
         {payload?.source && <span>· {payload.source}</span>}
         {payload?.logEntryId && (
           <span>

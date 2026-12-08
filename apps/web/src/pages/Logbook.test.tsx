@@ -14,6 +14,7 @@ import Logbook from './Logbook.tsx';
 import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { member, metaWrapper } from '../testMeta.js';
 
 const INCIDENT = 'incident-m16';
 const CHIEF: Actor = {
@@ -202,6 +203,7 @@ describe('Logbook (offline-first write path)', () => {
       <I18nextProvider i18n={i18n}>
         <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
+      { wrapper: metaWrapper([member('author-0', 'Anna'), member('author-1', 'Bo')]) },
     );
 
     // The row displays the current head's payload (the head with the
@@ -223,8 +225,8 @@ describe('Logbook (offline-first write path)', () => {
     await waitFor(() => {
       expect(screen.getAllByText('Flera versioner finns för denna entitet').length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText('author-0').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('author-1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Anna').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Bo').length).toBeGreaterThan(0);
 
     // "Use this version" on the non-current head merges with all heads as parents.
     const useButtons = screen.getAllByText('Använd denna version');

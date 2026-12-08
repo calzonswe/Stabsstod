@@ -16,6 +16,7 @@ import {
   hlcParse,
   type RecordEnvelope,
 } from '@stabsstod/shared';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { fieldLabel, fieldValueText } from './fieldLabel.js';
 
 export interface ConflictBannerProps {
@@ -43,6 +44,7 @@ export function ConflictBanner({
   canResolveWith,
 }: ConflictBannerProps) {
   const { t, i18n } = useTranslation();
+  const { userName, knownName } = useMemberNames();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const [merging, setMerging] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function ConflictBanner({
   };
 
   const showValue = (v: string) =>
-    fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
+    knownName(v) ?? fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
 
   // Only the fields that actually differ between the versions are shown.
   const fields = differingFields(heads.map((h) => (h.kind === 'retract' ? null : h.payload)));
@@ -103,7 +105,7 @@ export function ConflictBanner({
             >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-medium text-slate-600">{t('conflict.author')}</span>
-                <span className="text-xs text-slate-500 truncate">{head.authorId}</span>
+                <span className="text-xs text-slate-500 truncate">{userName(head.authorId)}</span>
               </div>
               <div className="mb-2">
                 <span className="text-xs font-medium text-slate-600 block">{t('conflict.time')}</span>

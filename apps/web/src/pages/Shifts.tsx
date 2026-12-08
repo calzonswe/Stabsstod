@@ -28,6 +28,7 @@ import {
   type ShiftWarning,
 } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import {
   useShifts,
@@ -107,6 +108,7 @@ export default function Shifts({
   incidentStatus,
 }: ShiftsProps) {
   const { t } = useTranslation();
+  const metaNames = useMemberNames();
   useDisplayTimeZone(); // re-render when the display zone changes
   const {
     shifts,
@@ -208,11 +210,11 @@ export default function Shifts({
 
   const nameOf = (userId: string): string => {
     const m = members.find((m) => m.id === userId);
-    return m ? (m.displayName ?? m.username) : userId;
+    return m ? (m.displayName ?? m.username) : metaNames.userName(userId);
   };
   const functionNameOf = (functionId: string | null): string => {
     const fn = functions.find((f) => f.id === functionId);
-    return fn ? fn.name : (functionId ?? '—');
+    return fn ? fn.name : metaNames.functionName(functionId);
   };
   const roleLabel = (role: string): string => t(`shifts.role.${role}`);
 

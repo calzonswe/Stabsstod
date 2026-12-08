@@ -7,6 +7,7 @@
 
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { diffFields, hlcParse, type RecordEnvelope } from '@stabsstod/shared';
 import { Dialog } from './Dialog.js';
 import { fieldLabel, fieldValueText } from './fieldLabel.js';
@@ -29,13 +30,15 @@ export function EntityHistoryList({ history, fieldLabels = {} }: EntityHistoryLi
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
+  const { userName, knownName } = useMemberNames();
 
   const formatTime = (hlc: string) => {
     const { wall } = hlcParse(hlc);
     return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
+  // Ids stored in payload fields (assignee, decided by, ...) show as names.
   const showValue = (v: string) =>
-    fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
+    knownName(v) ?? fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
 
   return (
     <table data-testid="entity-history" className="w-full text-left text-sm divide-y divide-slate-100">
@@ -71,7 +74,7 @@ export function EntityHistoryList({ history, fieldLabels = {} }: EntityHistoryLi
                   </span>
                 )}
               </td>
-              <td className="px-3 py-2 text-slate-600 truncate">{record.authorId}</td>
+              <td className="px-3 py-2 text-slate-600 truncate">{userName(record.authorId)}</td>
               <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{formatTime(record.hlc)}</td>
               <td className="px-3 py-2 text-slate-700 text-xs">
                 {record.kind === 'retract' ? (

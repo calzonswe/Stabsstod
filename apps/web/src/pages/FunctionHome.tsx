@@ -18,6 +18,7 @@ import { formatDateTime, formatTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import {
@@ -121,6 +122,7 @@ export interface FunctionHomeProps {
 
 export function FunctionHome({ store, incidentId, functions, members, incident, me }: FunctionHomeProps) {
   const { t } = useTranslation();
+  const metaNames = useMemberNames();
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -171,8 +173,9 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
   const attention = useMemo(() => selectNeedsAttention(records, me, now), [records, me, now]);
 
   const functionName = (id: string | null) =>
-    functions.find((f) => f.id === id)?.name ?? (id ?? '—');
-  const userName = (id: string) => members.find((m) => m.userId === id)?.userName ?? id;
+    functions.find((f) => f.id === id)?.name ?? metaNames.functionName(id);
+  const userName = (id: string) =>
+    members.find((m) => m.userId === id)?.userName ?? metaNames.userName(id);
 
   const statusClass =
     incident.status === 'active'

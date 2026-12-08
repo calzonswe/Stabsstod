@@ -13,6 +13,7 @@ import { formatDateTime, formatTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.js';
 import {
@@ -289,6 +290,7 @@ const RAG_STYLES: Record<FunctionStatus['rag'], { dot: string; labelKey: 'dashbo
 
 export function Dashboard({ store, incidentId, functions, members, incident, me }: DashboardProps) {
   const { t } = useTranslation();
+  const metaNames = useMemberNames();
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -353,8 +355,10 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
   const conflictCount = useMemo(() => selectConflictCount(records), [records]);
   const syncHealth = useMemo(() => selectSyncHealth(outbox, conflictCount), [outbox, conflictCount]);
 
-  const functionName = (id: string) => functions.find((f) => f.id === id)?.name ?? id;
-  const userName = (id: string) => members.find((m) => m.userId === id)?.userName ?? id;
+  const functionName = (id: string) =>
+    functions.find((f) => f.id === id)?.name ?? metaNames.functionName(id);
+  const userName = (id: string) =>
+    members.find((m) => m.userId === id)?.userName ?? metaNames.userName(id);
 
   const statusClass =
     incident.status === 'active'
@@ -395,7 +399,7 @@ export function Dashboard({ store, incidentId, functions, members, incident, me 
               {mission.staffShouldDo && <p>{t('dashboard.mission.shouldDo')}: {mission.staffShouldDo}</p>}
               {mission.staffShouldNotDo && <p>{t('dashboard.mission.shouldNotDo')}: {mission.staffShouldNotDo}</p>}
               <p className="text-slate-500">
-                {t('dashboard.mission.issuedBy')}: {mission.issuedBy} · {t('dashboard.mission.deadline')}:{' '}
+                {t('dashboard.mission.issuedBy')}: {mission.issuedBy ? userName(mission.issuedBy) : ''} · {t('dashboard.mission.deadline')}:{' '}
                 {formatStockholmTime(mission.deadline)}
               </p>
               {mission.acknowledgedByChief && <p className="text-green-700">{t('dashboard.mission.acknowledged')}</p>}

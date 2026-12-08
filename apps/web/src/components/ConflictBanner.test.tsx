@@ -9,6 +9,7 @@ import { I18nextProvider } from 'react-i18next';
 import i18n from '../i18n.ts';
 import { ConflictBanner } from './ConflictBanner.tsx';
 import { newRecord, hlcInitialState, type EntityType, type RecordEnvelope } from '@stabsstod/shared';
+import { member, metaWrapper } from '../testMeta.js';
 
 function makeHead(
   id: string,
@@ -60,12 +61,13 @@ describe('ConflictBanner', () => {
       <I18nextProvider i18n={i18n}>
         <ConflictBanner entityId="entity-1" heads={heads} current={current} onMerge={onMerge} />
       </I18nextProvider>,
+      { wrapper: metaWrapper([member('author-1', 'Anna'), member('author-2', 'Bo')]) },
     );
 
     expect(getByText('Konflikt')).toBeInTheDocument();
     expect(getByText('Flera versioner finns för denna entitet')).toBeInTheDocument();
-    expect(getByText('author-1')).toBeInTheDocument();
-    expect(getByText('author-2')).toBeInTheDocument();
+    expect(getByText('Anna')).toBeInTheDocument();
+    expect(getByText('Bo')).toBeInTheDocument();
     const buttons = screen.getAllByRole('button');
     expect(buttons.length).toBe(2);
     expect(buttons.some(b => b.textContent === 'Nuvarande version')).toBe(true);

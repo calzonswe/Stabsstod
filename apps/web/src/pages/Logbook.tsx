@@ -8,6 +8,7 @@
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { hlcParse, type Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import { useLogbook, type LogEntryView } from '../hooks/useLogbook.js';
@@ -304,6 +305,7 @@ function LogEntryRow({
   actions: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const { userName } = useMemberNames();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   // Display the last put payload — after a retract, `current` is the retract
@@ -344,7 +346,7 @@ function LogEntryRow({
           <div className="mt-1 text-xs text-slate-500">
             {wall ? formatDateTime(new Date(wall).toISOString(), lang, tz) : ''}
             {payload?.source ? ` · ${t('logbook.form.source')}: ${payload.source}` : ''}
-            {display ? ` · ${display.authorId}` : ''}
+            {display ? ` · ${userName(display.authorId)}` : ''}
           </div>
         </div>
         <div className="flex gap-1 shrink-0 items-start">

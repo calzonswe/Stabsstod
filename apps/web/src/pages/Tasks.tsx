@@ -15,6 +15,7 @@
 import { formatDateTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import {
   isTaskOverdue,
   groupTasksByStatus,
@@ -53,13 +54,6 @@ const PRIORITY_STYLES: Record<TaskDraft['priority'], string> = {
   high: 'text-orange-600 border-orange-300',
   critical: 'text-red-600 border-red-300',
 };
-
-function functionById(
-  functions: { id: string; name: string }[],
-  id: string,
-): string {
-  return functions.find((f) => f.id === id)?.name ?? id;
-}
 
 export default function Tasks({
   store,
@@ -258,6 +252,9 @@ function TaskCard({
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
+  const { functionName: metaFunctionName, userName } = useMemberNames();
+  const functionName = (id: string) =>
+    functions.find((f) => f.id === id)?.name ?? metaFunctionName(id);
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const payload = task.current?.payload as TaskPayload;
@@ -286,8 +283,8 @@ function TaskCard({
         </span>
       </div>
       <div className="text-xs text-slate-500">
-        {functionById(functions, payload.assigneeFunctionId)}
-        {payload.assigneeUserId ? ` · ${payload.assigneeUserId}` : ''}
+        {functionName(payload.assigneeFunctionId)}
+        {payload.assigneeUserId ? ` · ${userName(payload.assigneeUserId)}` : ''}
       </div>
       <div>{actions}</div>
       {payload.due && (
@@ -394,6 +391,9 @@ function Stabsarbetsplan({
   renderActions: (view: TaskView) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
+  const { functionName: metaFunctionName, userName } = useMemberNames();
+  const functionName = (id: string) =>
+    functions.find((f) => f.id === id)?.name ?? metaFunctionName(id);
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
 
@@ -430,8 +430,8 @@ function Stabsarbetsplan({
                   {renderActions(v)}
                 </td>
                 <td className="py-1 pr-2 text-slate-600">
-                  {functionById(functions, p.assigneeFunctionId)}
-                  {p.assigneeUserId ? ` · ${p.assigneeUserId}` : ''}
+                  {functionName(p.assigneeFunctionId)}
+                  {p.assigneeUserId ? ` · ${userName(p.assigneeUserId)}` : ''}
                 </td>
                 <td className="py-1 pr-2 text-slate-600">
                   {t(`tasks.form.priority.${p.priority}`)}
@@ -477,6 +477,7 @@ function TaskForm({
   onDone: () => void;
 }) {
   const { t } = useTranslation();
+  const { members } = useMemberNames();
   const tz = useDisplayTimeZone();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -545,13 +546,19 @@ function TaskForm({
             </option>
           ))}
         </select>
-        <input
+        <select
           value={assigneeUserId}
           onChange={(e) => setAssigneeUserId(e.target.value)}
-          placeholder={t('tasks.form.assignee')}
           aria-label={t('tasks.form.assignee')}
           className="px-3 py-2 border border-slate-300 rounded text-sm"
-        />
+        >
+          <option value="">{t('tasks.form.assignee')}</option>
+          {members.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
         <input
           type="datetime-local"
           value={due}

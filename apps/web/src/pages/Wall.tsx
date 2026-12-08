@@ -13,6 +13,7 @@
 import { formatDateTime as formatDateTimeIn, getDisplayTimeZone, formatTimeSeconds } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useParams } from 'react-router-dom';
 import {
   selectSitrepSections,
@@ -474,6 +475,7 @@ function TasksView({
   assigneeNames: Record<string, string>;
 }) {
   const { t } = useTranslation();
+  const { userName } = useMemberNames();
   const tasks = data.tasks;
 
   return (
@@ -504,7 +506,7 @@ function TasksView({
                   )}
                   {task.assigneeUserId && (
                     <p className="text-lg text-slate-400 mt-2">
-                      {t('wall.assignee')}: {assigneeNames[task.assigneeUserId] ?? task.assigneeUserId}
+                      {t('wall.assignee')}: {assigneeNames[task.assigneeUserId] ?? userName(task.assigneeUserId)}
                     </p>
                   )}
                 </div>

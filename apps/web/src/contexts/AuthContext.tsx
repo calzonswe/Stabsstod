@@ -1,3 +1,4 @@
+import { clearIncidentMetaCache } from './IncidentMetaContext.js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
 import { shutdownAllSync } from '../sync/activeSync.js';
@@ -158,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         announceWipe(userId);
         await shutdownAllSync();
         await new LocalStore({ userId }).delete();
+        clearIncidentMetaCache();
       } catch (err) {
         console.error('Could not delete local data on logout:', err);
         setLogoutError(true);

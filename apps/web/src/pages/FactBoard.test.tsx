@@ -13,6 +13,7 @@ import FactBoard from './FactBoard.tsx';
 import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
+import { member, metaWrapper } from '../testMeta.js';
 
 const INCIDENT = 'incident-m17';
 const CHIEF: Actor = {
@@ -250,6 +251,7 @@ describe('FactBoard (status transitions and history)', () => {
       <I18nextProvider i18n={i18n}>
         <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
+      { wrapper: metaWrapper([member('author-0', 'Anna'), member('author-1', 'Bo')]) },
     );
 
     // The card shows the conflict badge and the shared Versioner button (B9).
@@ -266,8 +268,8 @@ describe('FactBoard (status transitions and history)', () => {
         screen.getAllByText('Flera versioner finns för denna entitet').length,
       ).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText('author-0').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('author-1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Anna').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Bo').length).toBeGreaterThan(0);
 
     // "Use this version" on the non-current head writes a merge record.
     const [useButton] = screen.getAllByText('Använd denna version');

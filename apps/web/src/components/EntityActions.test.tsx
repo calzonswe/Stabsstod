@@ -12,6 +12,7 @@ import type { RecordEnvelope } from '@stabsstod/shared';
 import type { MaterializedEntity } from '../localStore.js';
 import { LocalStore } from '../localStore.js';
 import { EntityActions } from './EntityActions.tsx';
+import { member, metaWrapper } from '../testMeta.js';
 
 const resolveSpy = vi.fn(async () => {});
 vi.mock('../hooks/useResolveConflict.js', () => ({
@@ -85,7 +86,8 @@ function renderActions(entity: MaterializedEntity, canWrite: boolean, onResolved
         onResolved={onResolved}
       />
     </I18nextProvider>,
-  );
+      { wrapper: metaWrapper([member('author-a', 'Anna'), member('author-b', 'Bo')]) },
+    );
   return { onResolved };
 }
 
@@ -113,8 +115,8 @@ describe('EntityActions', () => {
     const dialog = screen.getByRole('dialog');
     const banner = within(dialog).getByTestId('conflict-banner');
     // Both heads, with their authors.
-    expect(within(banner).getByText('author-a')).toBeInTheDocument();
-    expect(within(banner).getByText('author-b')).toBeInTheDocument();
+    expect(within(banner).getByText('Anna')).toBeInTheDocument();
+    expect(within(banner).getByText('Bo')).toBeInTheDocument();
     // Differing fields labelled with the i18n'd labels.
     expect(within(banner).getAllByText('Rubrik').length).toBe(2);
     expect(within(banner).getAllByText('Status').length).toBe(2);

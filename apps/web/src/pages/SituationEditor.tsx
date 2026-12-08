@@ -9,6 +9,7 @@
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import {
   diffLines,
   renderSnapshotText,
@@ -49,6 +50,7 @@ export default function SituationEditor({
   functions,
 }: SituationEditorProps) {
   const { t, i18n } = useTranslation();
+  const { userName } = useMemberNames();
   const target = useWriteTarget(actor, 'situation_snapshot', incidentStatus);
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
@@ -401,7 +403,7 @@ export default function SituationEditor({
                     lang,
                     tz,
                   )}{' '}
-                  · {v.authorId}
+                  · {userName(v.authorId)}
                 </span>
                 <label className="flex items-center gap-1 text-xs">
                   <input
