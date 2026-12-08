@@ -229,6 +229,22 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
         continue;
       }
 
+      // An entity's type never changes (B11 fix round 5): reject any put or
+      // retract whose entityType differs from the type already stored for
+      // this entityId — before any permission check, so a type with its own
+      // gate (decision, mission, …) can never be used to version, take over
+      // or lock another function's entity.
+      const typeRow = await pool.query(
+        `SELECT entity_type FROM records
+          WHERE incident_id = $1 AND entity_id = $2
+          ORDER BY server_seq ASC LIMIT 1`,
+        [incidentId, record.entityId],
+      );
+      if (typeRow.rows.length > 0 && typeRow.rows[0].entity_type !== record.entityType) {
+        results.push({ status: 'rejected', reason: 'entityType cannot change' });
+        continue;
+      }
+
       // Retract: only the original author or chief/deputy may retract.
       let originalAuthor: string | null = null;
       if (record.kind === 'retract') {
@@ -269,9 +285,9 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       {
         const prev = await pool.query(
           `SELECT function_id, payload FROM records
-            WHERE incident_id = $1 AND entity_id = $2 AND kind = 'put'
+            WHERE incident_id = $1 AND entity_id = $2 AND entity_type = $3 AND kind = 'put'
             ORDER BY server_seq DESC LIMIT 1`,
-          [incidentId, record.entityId],
+          [incidentId, record.entityId, record.entityType],
         );
         if (prev.rows.length > 0) {
           existingVersion = existingVersionOf({

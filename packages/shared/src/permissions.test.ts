@@ -327,6 +327,27 @@ describe('can() permission matrix (plan.md §7)', () => {
       expect(canPushRecord(chief, env(FOREIGN_FN), 'user-2', { existing: { functionId: FOREIGN_FN } })).toBe(true);
     });
 
+    it('task retract (fix round 5): staff may retract their own proposal to another function', () => {
+      const env = (functionId: string | null) => ({
+        entityType: EntityType.task,
+        incidentId: INCIDENT,
+        functionId,
+        authorId: 'user-1',
+        kind: 'retract' as const,
+        payload: { reason: 'x' },
+      });
+      const staff = actor('staff_member', [OWN_FN]);
+      const existing = { functionId: OWN_FN, assigneeFunctionId: FOREIGN_FN };
+      expect(canPushRecord(staff, env(OWN_FN), 'user-1', { existing })).toBe(true);
+      // Still: author only, and only while the task is in the author's function.
+      expect(canPushRecord(staff, env(OWN_FN), 'user-2', { existing })).toBe(false);
+      expect(
+        canPushRecord(staff, env(FOREIGN_FN), 'user-1', {
+          existing: { functionId: FOREIGN_FN, assigneeFunctionId: FOREIGN_FN },
+        }),
+      ).toBe(false);
+    });
+
     it('task: non-chief/deputy/lead may NOT create a non-proposed task without an own assignee', () => {
       const a = actor('staff_member', [OWN_FN]);
       expect(

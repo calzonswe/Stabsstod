@@ -531,6 +531,37 @@ describe('sync endpoints — plan.md §5.3', () => {
         expect(await pushAs(userToken, userId, ev(fnA))).toBe('accepted');
       });
 
+      // Fix round 5 (N1): an entity's type can never change, so an exempt
+      // type (decision, mission) cannot be used to take over another
+      // function's entity id.
+      it("decision maker cannot pivot A's fact via a decision/mission with the same entityId", async () => {
+        expect(await pushAs(adminToken, adminId, fact('own-n1', fnA))).toBe('accepted');
+        await setRole('decision_maker', [fnB]);
+        const decision = makeRecord(incidentId, {
+          entityType: 'decision', entityId: 'own-n1', functionId: fnB,
+          hlc: `000000000000${seq++}-00001-device-1`,
+          payload: { text: 'Go', decidedByUserId: userId, decidedAt: '2026-11-10T09:00:00.000Z', mandate: 'decision_maker' },
+        });
+        const res = await app.inject({
+          method: 'POST', url: '/api/sync/push',
+          headers: { cookie: `session=${userToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ incidentId, records: [{ ...decision, authorId: userId }] }),
+        });
+        expect(res.json().results[0]).toEqual({ status: 'rejected', reason: 'entityType cannot change' });
+        const mission = makeRecord(incidentId, {
+          entityType: 'mission', entityId: 'own-n1', functionId: null,
+          hlc: `000000000000${seq++}-00001-device-1`, payload: { content: 'M', issuedBy: userId },
+        });
+        expect(await pushAs(userToken, userId, mission)).toBe('rejected');
+        // The step-2 version is still rejected and A keeps its fact.
+        expect(await pushAs(userToken, userId, fact('own-n1', fnB, 'verified'))).toBe('rejected');
+        await setRole('staff_member', [fnA]);
+        expect(await pushAs(userToken, userId, fact('own-n1', fnA, 'verified'))).toBe('accepted');
+        // A normal decision on its own new entity id is still accepted.
+        await setRole('decision_maker', [fnB]);
+        expect(await pushAs(userToken, userId, { ...decision, id: `rec-n1-ok-${seq}`, entityId: 'own-n1-decision' })).toBe('accepted');
+      });
+
       it('retract: the author may retract only while the entity is in their function', async () => {
         await setRole('staff_member', [fnB]);
         expect(await pushAs(userToken, userId, fact('own-f4', fnB))).toBe('accepted');

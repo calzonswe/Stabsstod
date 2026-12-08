@@ -156,3 +156,22 @@ claims.
 author always version/retract regardless of current owner (would let a moved entity be
 edited by its old function); making `functionId` immutable for chief/deputy too on all
 types (the chief must be able to reassign information between functions).
+
+## 2026-12-08 — An entity's type can never change (B11 fix round 5)
+
+**Chosen:** the server rejects any push (put or retract) whose `entityType` differs from
+the type already stored for that `entityId` in the incident ("entityType cannot change"),
+before any permission check. The stored-version lookup used for ownership also filters
+by `entity_type`. A task retract is judged like a 'proposed' task (it carries no status or
+assignee), so a staff member may withdraw their own proposal to another function — still
+only as its author (or chief/deputy) and only while the task is in their function.
+Confirmed rulings from round 4: chief/deputy cannot change a task's `functionId`; an
+original author cannot retract an entity after chief/deputy moved it to another function.
+
+**Why:** types with their own gate (decision, mission) skip the owner check. A
+decision maker could push a `decision` with another function's fact id, become its
+latest stored version, and then take over or lock the fact. Fixing the type closes this
+for every type at once.
+
+**Rejected:** comparing only the latest put's type (a retract or older put could still
+disagree); checking only the exempt types (fragile when types are added).

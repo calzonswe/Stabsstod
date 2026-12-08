@@ -145,6 +145,7 @@ describe('M36 — closed incident permissions', () => {
       [
         makeRecord(incidentId, {
           entityType: 'evaluation',
+          entityId: 'entity-eval-1', // an entity's type cannot change (B11 fix round 5)
           id: 'rec-eval-1',
           payload: {
             why: 'Varför ska vi utvärdera?',

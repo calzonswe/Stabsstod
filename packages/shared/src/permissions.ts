@@ -278,6 +278,14 @@ export function canPushRecord(
   if (record.kind === 'retract') {
     if (originalAuthorId === null) return false;
     if (!can(actor, 'retract', { ...rl, authorId: originalAuthorId }, context)) return false;
+    // A task retract carries only { reason } — no status or assignee. The
+    // §7 status/assignee gate is about assigning work, not withdrawing it:
+    // judge the retract like a 'proposed' task, so the author (already
+    // checked above) may withdraw it while it is in their own function
+    // (B11 fix round 5). Ownership is still checked against `existing`.
+    if (rl.entityType === EntityType.task) {
+      return can(actor, 'write', { ...rl, status: 'proposed' }, context);
+    }
   }
   return can(actor, 'write', rl, context);
 }
