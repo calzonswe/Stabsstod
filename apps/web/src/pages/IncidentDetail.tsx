@@ -382,12 +382,15 @@ export default function IncidentWorkspace() {
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
             />
             <Decisions
               store={localStore}
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
               onNavigate={(tab) => setActiveTab(tab)}
             />
           </>
@@ -399,6 +402,7 @@ export default function IncidentWorkspace() {
             authorId={user?.id ?? ''}
             actor={actor}
             functions={functions}
+            incidentStatus={incident.status}
           />
         )}
         {activeTab === 'log' && (
@@ -417,6 +421,8 @@ export default function IncidentWorkspace() {
             incidentId={id!}
             authorId={user?.id ?? ''}
             actor={actor}
+            incidentStatus={incident.status}
+            functions={functions}
           />
         )}
         {activeTab === 'map' && (

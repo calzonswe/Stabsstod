@@ -16,7 +16,6 @@ import { formatDateTime, fromDateTimeLocal, useDisplayTimeZone } from '../time.j
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  can,
   isTaskOverdue,
   groupTasksByStatus,
   TASK_STATUS_ORDER,
@@ -28,6 +27,8 @@ import { useTasks, type TaskDraft, type TaskView } from '../hooks/useTasks.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate, canEditEntity, writeBlockReason } from '../writeContext.js';
+import { WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface TasksProps {
@@ -36,6 +37,8 @@ export interface TasksProps {
   authorId: string;
   actor: Actor | null;
   functions: { id: string; name: string }[];
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 const PRIORITY_STYLES: Record<TaskDraft['priority'], string> = {
@@ -58,6 +61,7 @@ export default function Tasks({
   authorId,
   actor,
   functions,
+  incidentStatus,
 }: TasksProps) {
   const { t } = useTranslation();
   const { tasks, loading, error, createTask, moveTask, refresh } = useTasks(
@@ -87,7 +91,7 @@ export default function Tasks({
     <EntityActions
       entity={view}
       fieldLabels={fieldLabels}
-      {...resolvePermissions(actor, view)}
+      {...resolvePermissions(actor, view, { incidentStatus })}
       store={store}
       actorUserId={authorId}
     />
@@ -113,30 +117,30 @@ export default function Tasks({
     [activeTasks, functionFilter],
   );
 
-  const canManage = !!actor &&
-    ['chief_of_staff', 'deputy_chief', 'function_lead'].includes(actor.role);
-
   // New tasks: chief/deputy/function_lead for any function; others only
-  // 'proposed' for their own function (plan.md §7).
-  const ownFunctionId = actor?.functionIds[0] ?? null;
-  const formFunctionId =
-    functionFilter !== 'all'
-      ? functionFilter
-      : ownFunctionId ?? functions[0]?.id ?? '';
-  const canCreate =
-    !!actor &&
-    !!formFunctionId &&
-    can(
+  // 'proposed' for their own function (plan.md §7). The task record's
+  // functionId is the assignee function, so the assignable functions are
+  // exactly those the server accepts a 'proposed' task for (B11).
+  const assignable = functions.filter((f) =>
+    canCreate(
       actor,
-      'write',
-      {
-        entityType: 'task',
-        incidentId,
-        functionId: formFunctionId,
-        status: 'proposed',
-      },
-      {},
-    );
+      { entityType: 'task', functionId: f.id, payload: { status: 'proposed' }, kind: 'put' },
+      incidentStatus,
+    ),
+  );
+  // Managers may also set any status (a 'todo' task for any function).
+  const canManage =
+    !!actor &&
+    ['chief_of_staff', 'deputy_chief', 'function_lead'].includes(actor.role) &&
+    assignable.length > 0;
+  const formFunctionId =
+    (functionFilter !== 'all' && assignable.some((f) => f.id === functionFilter)
+      ? functionFilter
+      : (assignable.find((f) => actor?.functionIds.includes(f.id)) ?? assignable[0])?.id) ?? '';
+  const canCreateTask = assignable.length > 0;
+  const blockReason = canCreateTask
+    ? null
+    : writeBlockReason(actor, 'task', incidentStatus, { status: 'proposed' });
 
   if (loading) {
     return <div className="text-center py-10">{t('tasks.loading')}</div>;
@@ -163,23 +167,23 @@ export default function Tasks({
               </option>
             ))}
           </select>
-          {canCreate && (
-            <button
-              onClick={() => setShowForm((v) => !v)}
-              className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
-            >
-              {showForm ? t('tasks.cancel') : t('tasks.newTask')}
-            </button>
-          )}
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            disabled={!canCreateTask}
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+          >
+            {showForm ? t('tasks.cancel') : t('tasks.newTask')}
+          </button>
         </div>
       </div>
+      <WriteHint reason={blockReason} />
 
       {/* Colour conventions — shown as legend only (plan.md §10 M22). */}
       <div className="text-xs text-slate-500">{t('tasks.legend')}</div>
 
-      {showForm && canCreate && (
+      {showForm && canCreateTask && (
         <TaskForm
-          functions={canManage ? functions : functions.filter((f) => f.id === formFunctionId)}
+          functions={assignable}
           defaultFunctionId={formFunctionId}
           tasks={activeTasks}
           canManage={canManage}
@@ -194,7 +198,7 @@ export default function Tasks({
         <KanbanBoard
           tasks={visible}
           actor={actor}
-          incidentId={incidentId}
+          incidentStatus={incidentStatus}
           functions={functions}
           onMove={moveTask}
           renderActions={renderActions}
@@ -217,7 +221,7 @@ function TaskCard({
   task,
   functions,
   actor,
-  incidentId,
+  incidentStatus,
   parentTitle,
   onMove,
   actions,
@@ -226,7 +230,7 @@ function TaskCard({
   actions: ReactNode;
   functions: { id: string; name: string }[];
   actor: Actor | null;
-  incidentId: string;
+  incidentStatus?: string;
   parentTitle: string | null;
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
 }) {
@@ -270,19 +274,12 @@ function TaskCard({
           onChange={(e) =>
             void onMove(task.entityId, e.target.value as TaskDraft['status'])
           }
-          // Moving a task writes a record with the target status; only
-          // chief/deputy/function_lead ever may (others: proposed only).
-          disabled={!can(
-            actor,
-            'write',
-            {
-              entityType: 'task',
-              incidentId,
-              functionId: payload.assigneeFunctionId,
-              status: 'todo',
-            },
-            {},
-          )}
+          // Moving a task writes a version (the task's functionId) with the
+          // target status; only chief/deputy/function_lead ever may (others:
+          // proposed only) — same check as the server (B11).
+          disabled={
+            !canEditEntity(actor, 'task', task, { ...payload, status: 'todo' }, incidentStatus)
+          }
           className="w-full px-1 py-1 text-xs border border-slate-300 rounded disabled:opacity-50"
         >
           {TASK_STATUS_ORDER.map((s) => (
@@ -299,14 +296,14 @@ function TaskCard({
 function KanbanBoard({
   tasks,
   actor,
-  incidentId,
+  incidentStatus,
   functions,
   onMove,
   renderActions,
 }: {
   tasks: TaskView[];
   actor: Actor | null;
-  incidentId: string;
+  incidentStatus?: string;
   functions: { id: string; name: string }[];
   onMove: (entityId: string, status: TaskDraft['status']) => Promise<void>;
   renderActions: (view: TaskView) => ReactNode;
@@ -340,7 +337,7 @@ function KanbanBoard({
                   task={view}
                   functions={functions}
                   actor={actor}
-                  incidentId={incidentId}
+                  incidentStatus={incidentStatus}
                   parentTitle={
                     payload.parentTaskId
                       ? ((byEntity.get(payload.parentTaskId)?.current?.payload as TaskPayload | undefined)?.title ?? null)

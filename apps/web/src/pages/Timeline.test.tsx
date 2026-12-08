@@ -127,7 +127,9 @@ describe('Timeline (M23)', () => {
     await waitFor(() => {
       expect(screen.getByText('Stabsorientering')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: 'Ny händelse' })).toBeNull();
+    // B11: disabled with a hint rather than hidden.
+    expect(screen.getByRole('button', { name: 'Ny händelse' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Ta bort händelse' }),
     ).toBeNull();
@@ -152,7 +154,7 @@ describe('Timeline (M23)', () => {
     await waitFor(() => {
       expect(screen.getByText('Extern pressmöte')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: 'Ny händelse' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Ny händelse' })).toBeDisabled();
   });
 
   it('merges manual events with derived task deadlines and decisions', async () => {
@@ -277,7 +279,7 @@ describe('Timeline (M23)', () => {
     await waitFor(() => {
       expect(screen.getByText('Översyn av plan')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Ta bort händelse' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ta bort händelse' }));
 
     fireEvent.change(screen.getByPlaceholderText('Anledning (obligatorisk)'), {
       target: { value: 'Fel tidpunkt' },
@@ -320,5 +322,36 @@ describe('Timeline (M23)', () => {
     // Times in the diff are shown in the display zone, not as raw ISO.
     expect(screen.getAllByText('Tidpunkt').length).toBeGreaterThan(0);
     expect(screen.queryByText('2026-07-01T11:00:00.000Z')).not.toBeInTheDocument();
+  });
+});
+
+describe('Timeline write path (B11)', () => {
+  afterEach(cleanup);
+
+  it("a function lead may not retract another author's event (server: author or chief/deputy)", async () => {
+    const store = new LocalStore({ userId: 'user-b11-tl1' });
+    await seed(
+      store,
+      'te-b11',
+      'timeline_event',
+      { title: 'Annans händelse', time: '2026-11-12T08:00:00Z', type: 'other', scope: 'internal' },
+      'fn-1',
+    );
+    component(actorFor('function_lead'), store);
+    await screen.findByText('Annans händelse');
+    // Let the version list load, then check.
+    await screen.findByText(/Händelser och versioner/);
+    expect(screen.queryByRole('button', { name: 'Ta bort händelse' })).toBeNull();
+  });
+
+  it('chief on a closed incident cannot create', async () => {
+    const store = new LocalStore({ userId: 'user-b11-tl2' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Timeline store={store} incidentId={INCIDENT} authorId="user-1" actor={actorFor('chief_of_staff')} incidentStatus="closed" />
+      </I18nextProvider>,
+    );
+    expect(await screen.findByRole('button', { name: 'Ny händelse' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('avslutad');
   });
 });

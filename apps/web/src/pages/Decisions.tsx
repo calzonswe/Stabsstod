@@ -13,10 +13,11 @@
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { can, type Actor } from '@stabsstod/shared';
+import type { Actor } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
   useDecisions,
+  effectiveRequestStatus,
   type DecisionDraft,
   type DecisionRequestDraft,
   type DecisionRequestStatus,
@@ -25,6 +26,8 @@ import {
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate, canEditEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface DecisionsProps {
@@ -33,6 +36,10 @@ export interface DecisionsProps {
   authorId: string;
   actor: Actor | null;
   onNavigate?: (tab: 'log' | 'staff') => void;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 type Filter = 'all' | DecisionRequestStatus;
@@ -49,6 +56,8 @@ export default function Decisions({
   authorId,
   actor,
   onNavigate,
+  incidentStatus,
+  functions,
 }: DecisionsProps) {
   const { t } = useTranslation();
   const {
@@ -87,7 +96,7 @@ export default function Decisions({
     <EntityActions
       entity={entry}
       fieldLabels={kind === 'request' ? requestLabels : decisionLabels}
-      {...resolvePermissions(actor, entry)}
+      {...resolvePermissions(actor, entry, { incidentStatus })}
       store={store}
       actorUserId={authorId}
     />
@@ -96,16 +105,10 @@ export default function Decisions({
   const [filter, setFilter] = useState<Filter>('all');
   const [showForm, setShowForm] = useState(false);
 
-  // decision_request: any writer for own function (plan.md §7).
-  const requestFunctionId = actor?.functionIds[0] ?? null;
-  const canWriteRequest =
-    !!actor &&
-    can(
-      actor,
-      'write',
-      { entityType: 'decision_request', incidentId, functionId: requestFunctionId },
-      {},
-    );
+  // decision_request: any writer for own function (plan.md §7). B11: the
+  // record's functionId is one the server accepts (picker when several).
+  const target = useWriteTarget(actor, 'decision_request', incidentStatus);
+  const canWriteRequest = target.canWrite;
 
   const mandate = actor ? mandateFor(actor.role) : null;
 
@@ -118,8 +121,7 @@ export default function Decisions({
     requests.find((x) => x.entityId === id),
   ).filter((r) => {
     if (r.retracted) return false;
-    const status = (r.current?.payload as DecisionRequestDraft | undefined)?.status;
-    return filter === 'all' || status === filter;
+    return filter === 'all' || effectiveRequestStatus(r, decisions) === filter;
   });
 
   return (
@@ -127,15 +129,16 @@ export default function Decisions({
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">{t('decisions.title')}</h2>
-        {canWriteRequest && (
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
-          >
-            {showForm ? t('decisions.cancel') : t('decisions.newRequest')}
-          </button>
-        )}
+        <button
+          onClick={() => setShowForm((v) => !v)}
+          disabled={!canWriteRequest}
+          className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+        >
+          {showForm ? t('decisions.cancel') : t('decisions.newRequest')}
+        </button>
       </div>
+      {/* Decision makers write decisions, not requests: no hint for them. */}
+      {!mandate && <WriteHint reason={target.blockReason} />}
 
       {/* Status filters (plan.md §10 M21: list with status filters). */}
       <div className="flex gap-1 text-sm">
@@ -156,8 +159,16 @@ export default function Decisions({
 
       {showForm && canWriteRequest && (
         <RequestForm
-          onCreate={createRequest}
+          onCreate={(draft) => createRequest(draft, target.functionId)}
           onDone={() => setShowForm(false)}
+          picker={
+            <FunctionPicker
+              options={target.options}
+              value={target.functionId}
+              onChange={target.setFunctionId}
+              functions={functions}
+            />
+          }
         />
       )}
 
@@ -168,15 +179,35 @@ export default function Decisions({
           {visible.map((view) => {
             const functionId = view.current?.functionId ?? null;
             // decision: decision_maker, or chief_of_staff with delegated
-            // mandate (plan.md §7) — same can() the server enforces.
+            // mandate (plan.md §7) — same check the server runs on push.
             const canDecide =
-              !!actor &&
               !!mandate &&
-              can(
+              canCreate(
                 actor,
-                'write',
-                { entityType: 'decision', incidentId, functionId, mandate },
-                {},
+                { entityType: 'decision', functionId, payload: { mandate }, kind: 'put' },
+                incidentStatus,
+              );
+            const requestPayload = view.current?.payload as DecisionRequestDraft | undefined;
+            // Writing a new request version (withdraw / 'decided') keeps the
+            // request's functionId: only its function's members and
+            // chief/deputy may (a decision maker usually may not).
+            const canWithdraw =
+              !!requestPayload &&
+              canEditEntity(
+                actor,
+                'decision_request',
+                view,
+                { ...requestPayload, status: 'withdrawn' },
+                incidentStatus,
+              );
+            const canMarkDecided =
+              !!requestPayload &&
+              canEditEntity(
+                actor,
+                'decision_request',
+                view,
+                { ...requestPayload, status: 'decided' },
+                incidentStatus,
               );
             return (
               <RequestCard
@@ -187,12 +218,15 @@ export default function Decisions({
                     (d.current?.payload as DecisionDraft | undefined)
                       ?.requestId === view.entityId,
                 )}
-                canWriteRequest={canWriteRequest}
+                status={effectiveRequestStatus(view, decisions)}
+                canWithdraw={canWithdraw}
                 canDecide={canDecide}
                 mandate={mandate}
                 actorUserId={actor?.userId ?? ''}
                 onWithdraw={withdrawRequest}
-                onDecide={recordDecision}
+                onDecide={(id, draft) =>
+                  recordDecision(id, draft, { updateRequest: canMarkDecided })
+                }
                 renderActions={renderActions}
               />
             );
@@ -222,9 +256,12 @@ export default function Decisions({
 function RequestForm({
   onCreate,
   onDone,
+  picker,
 }: {
   onCreate: (draft: DecisionRequestDraft) => Promise<void>;
   onDone: () => void;
+  /** Function picker (rendered only when the user has several choices). */
+  picker?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [question, setQuestion] = useState('');
@@ -269,6 +306,7 @@ function RequestForm({
       <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
         {t('decisions.publicRecordReminder')}
       </div>
+      {picker}
       <input
         value={question}
         onChange={(e) => setQuestion(e.target.value)}
@@ -364,7 +402,8 @@ const STATUS_STYLES: Record<DecisionRequestStatus, string> = {
 function RequestCard({
   view,
   decisions,
-  canWriteRequest,
+  status,
+  canWithdraw,
   canDecide,
   mandate,
   actorUserId,
@@ -375,7 +414,8 @@ function RequestCard({
   view: VersionedListEntry;
   renderActions: (entry: VersionedListEntry, kind: 'request' | 'decision') => ReactNode;
   decisions: VersionedListEntry[];
-  canWriteRequest: boolean;
+  status: DecisionRequestStatus;
+  canWithdraw: boolean;
   canDecide: boolean;
   mandate: 'decision_maker' | 'delegated_chief' | null;
   actorUserId: string;
@@ -394,7 +434,6 @@ function RequestCard({
     (view.lastPut?.payload as Record<string, unknown> | undefined)) as
     | DecisionRequestDraft
     | undefined;
-  const status: DecisionRequestStatus = payload?.status ?? 'open';
 
   async function handleSaveDecision() {
     if (saving || !mandate || !text.trim()) return;
@@ -492,7 +531,7 @@ function RequestCard({
               {t('decisions.decide')}
             </button>
           )}
-          {canWriteRequest && (
+          {canWithdraw && (
             <button
               onClick={() => void onWithdraw(view.entityId)}
               className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"

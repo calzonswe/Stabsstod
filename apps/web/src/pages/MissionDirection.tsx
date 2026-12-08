@@ -12,7 +12,7 @@
 import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { can, type Actor } from '@stabsstod/shared';
+import type { Actor, CanContext } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
 import {
   useMission,
@@ -21,6 +21,7 @@ import {
 } from '../hooks/useMissionDirection.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canCreate } from '../writeContext.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
 export interface MissionDirectionProps {
@@ -28,6 +29,8 @@ export interface MissionDirectionProps {
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
 }
 
 export default function MissionDirection({
@@ -35,15 +38,23 @@ export default function MissionDirection({
   incidentId,
   authorId,
   actor,
+  incidentStatus,
 }: MissionDirectionProps) {
-  const canWriteMission = actor
-    ? can(actor, 'write', { entityType: 'mission', incidentId, functionId: null }, {})
-    : false;
-  const canWriteDirection = actor
-    ? can(actor, 'write', { entityType: 'direction', incidentId, functionId: null }, {})
-    : false;
-  // Acknowledge is specifically the chief of staff's action (plan.md §7).
-  const canAcknowledge = actor?.role === 'chief_of_staff';
+  // B11: same check as the server's push (canPushRecord), incl. closed incident.
+  const canWriteMission = canCreate(
+    actor,
+    { entityType: 'mission', functionId: null, payload: {}, kind: 'put' },
+    incidentStatus,
+  );
+  const canWriteDirection = canCreate(
+    actor,
+    { entityType: 'direction', functionId: null, payload: {}, kind: 'put' },
+    incidentStatus,
+  );
+  // Acknowledge is specifically the chief of staff's action (plan.md §7); it
+  // writes a mission version, so it needs mission write access too.
+  const canAcknowledge = actor?.role === 'chief_of_staff' && canWriteMission;
+  const context = { incidentStatus };
 
   return (
     <div className="space-y-6">
@@ -54,6 +65,7 @@ export default function MissionDirection({
         canWrite={canWriteMission}
         canAcknowledge={canAcknowledge}
         actor={actor}
+        context={context}
       />
       <DirectionSection
         store={store}
@@ -61,6 +73,7 @@ export default function MissionDirection({
         authorId={authorId}
         canWrite={canWriteDirection}
         actor={actor}
+        context={context}
       />
     </div>
   );
@@ -75,6 +88,7 @@ function MissionSection({
   canWrite,
   canAcknowledge,
   actor,
+  context,
 }: {
   store: LocalStore | null;
   incidentId: string;
@@ -82,6 +96,7 @@ function MissionSection({
   canWrite: boolean;
   canAcknowledge: boolean;
   actor: Actor | null;
+  context: CanContext;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
@@ -157,7 +172,7 @@ function MissionSection({
             <EntityActions
               entity={mission}
               fieldLabels={fieldLabels}
-              {...resolvePermissions(actor, mission)}
+              {...resolvePermissions(actor, mission, context)}
               store={store}
               actorUserId={authorId}
             />
@@ -302,12 +317,14 @@ function DirectionSection({
   authorId,
   canWrite,
   actor,
+  context,
 }: {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
   canWrite: boolean;
   actor: Actor | null;
+  context: CanContext;
 }) {
   const { t } = useTranslation();
   const { direction, loading, error, saveDirection, refresh } = useDirection(
@@ -373,7 +390,7 @@ function DirectionSection({
             <EntityActions
               entity={direction}
               fieldLabels={fieldLabels}
-              {...resolvePermissions(actor, direction)}
+              {...resolvePermissions(actor, direction, context)}
               store={store}
               actorUserId={authorId}
             />

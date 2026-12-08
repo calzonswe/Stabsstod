@@ -12,7 +12,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Tasks from './Tasks.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, type Actor } from '@stabsstod/shared';
+import { canPushRecord, newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 
@@ -92,7 +92,9 @@ describe('Tasks (M22)', () => {
     await waitFor(() => {
       expect(screen.getByText('Beställ vattenprover')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: 'Ny uppgift' })).toBeNull();
+    // B11: disabled with a hint rather than hidden.
+    expect(screen.getByRole('button', { name: 'Ny uppgift' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
     const selects = screen.getAllByRole('combobox');
     // First combobox is the function filter; the rest are status selects.
     for (const s of selects.slice(1)) {
@@ -295,5 +297,31 @@ describe('Tasks (M22)', () => {
     fireEvent.click(badge);
     // Both choices offered to the chief: keep the edit or keep the retraction.
     expect(screen.getByText(/Återkallad/)).toBeInTheDocument();
+  });
+});
+
+describe('Tasks write path (B11)', () => {
+  afterEach(cleanup);
+
+  it('staff in a function: assignee list is only their own function; the record is accepted by the server', async () => {
+    const store = new LocalStore({ userId: 'user-b11-t1' });
+    const staff: Actor = { ...actorFor('staff_member'), functionIds: ['fn-2'] };
+    component(staff, store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ny uppgift' }));
+    const assignee = screen.getByRole('combobox', { name: 'Ansvarig funktion' }) as HTMLSelectElement;
+    expect(Array.from(assignee.options).map((o) => o.value)).toEqual(['fn-2']);
+    fireEvent.change(screen.getByPlaceholderText('Vad ska göras?'), { target: { value: 'Min uppgift' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-2');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('staff without a function: create disabled, "not placed in a function" hint', async () => {
+    const store = new LocalStore({ userId: 'user-b11-t2' });
+    component({ ...actorFor('staff_member'), functionIds: [] }, store);
+    expect(await screen.findByRole('button', { name: 'Ny uppgift' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
   });
 });

@@ -62,12 +62,44 @@ export interface UseDecisionsResult {
   decisions: VersionedListEntry[];
   loading: boolean;
   error: string;
-  createRequest: (draft: DecisionRequestDraft) => Promise<void>;
+  createRequest: (draft: DecisionRequestDraft, functionId: string | null) => Promise<void>;
   editRequest: (entityId: string, draft: DecisionRequestDraft) => Promise<void>;
   withdrawRequest: (entityId: string) => Promise<void>;
-  recordDecision: (requestEntityId: string, draft: DecisionDraft) => Promise<void>;
+  /**
+   * `updateRequest`: also write the request's 'decided' version. Pass false
+   * when the server would reject it (a decision maker has no function, and a
+   * request version is gated by the request's function) — the request then
+   * shows as decided because a decision record points to it.
+   */
+  recordDecision: (
+    requestEntityId: string,
+    draft: DecisionDraft,
+    opts?: { updateRequest?: boolean },
+  ) => Promise<void>;
   retractRequest: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
+}
+
+/**
+ * A request's status as shown: 'decided' once a (non-retracted) decision
+ * points to it, even when the request itself has no 'decided' version (a
+ * decision maker may not write the request — B11).
+ */
+export function effectiveRequestStatus(
+  request: VersionedListEntry,
+  decisions: VersionedListEntry[],
+): DecisionRequestStatus {
+  const payload = (request.current?.payload ?? request.lastPut?.payload) as
+    | DecisionRequestDraft
+    | undefined;
+  const own = payload?.status ?? 'open';
+  if (own !== 'open') return own;
+  const decided = decisions.some(
+    (d) =>
+      !d.retracted &&
+      (d.current?.payload as DecisionDraft | undefined)?.requestId === request.entityId,
+  );
+  return decided ? 'decided' : 'open';
 }
 
 function groupViews(
@@ -168,10 +200,12 @@ export function useDecisions(
   );
 
   const createRequest = useCallback(
-    async (draft: DecisionRequestDraft): Promise<void> => {
+    async (draft: DecisionRequestDraft, functionId: string | null): Promise<void> => {
       if (!store) return;
       try {
-        await writeRequestVersion(crypto.randomUUID(), [], null, draft);
+        // B11: the author's function (chief/deputy: null) — the server
+        // rejects null from anyone but chief/deputy.
+        await writeRequestVersion(crypto.randomUUID(), [], functionId, draft);
         await refresh();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'failed to create decision request');
@@ -221,7 +255,11 @@ export function useDecisions(
   );
 
   const recordDecision = useCallback(
-    async (requestEntityId: string, draft: DecisionDraft): Promise<void> => {
+    async (
+      requestEntityId: string,
+      draft: DecisionDraft,
+      opts: { updateRequest?: boolean } = {},
+    ): Promise<void> => {
       if (!store) return;
       try {
         // 1. The request's status becomes 'decided' via a new version.
@@ -229,7 +267,7 @@ export function useDecisions(
         const mat = materializeOne(records, requestEntityId);
         if (!mat) return;
         const current = mat.current?.payload as DecisionRequestDraft | undefined;
-        if (current && current.status !== 'decided') {
+        if (current && current.status !== 'decided' && opts.updateRequest !== false) {
           await writeRequestVersion(
             requestEntityId,
             mat.heads.map((h) => h.id),

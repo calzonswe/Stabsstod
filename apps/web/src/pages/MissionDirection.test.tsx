@@ -240,3 +240,26 @@ describe('MissionDirection (permissions and versioning)', () => {
     expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
   });
 });
+
+describe('MissionDirection on a closed incident (B11)', () => {
+  afterEach(cleanup);
+  it('chief sees no edit or acknowledge controls when the incident is closed', async () => {
+    const store = makeStore('user-b11-md');
+    await seedEntity(store, 'mission', { content: 'Uppdraget' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MissionDirection
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-1"
+          actor={actorFor('chief_of_staff')}
+          incidentStatus="closed"
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Uppdraget');
+    expect(screen.queryByRole('button', { name: 'Redigera uppdrag' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Redigera inriktning' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bekräfta/ })).not.toBeInTheDocument();
+  });
+});

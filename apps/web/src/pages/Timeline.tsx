@@ -11,10 +11,9 @@
 // events stay responsive.
 
 import { formatDate, formatDateTime, formatTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone } from '../time.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  can,
   type Actor,
   type TimelineEventPayload,
   type TimelineItem,
@@ -26,15 +25,28 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 export interface TimelineProps {
   store: LocalStore | null;
   incidentId: string;
   authorId: string;
   actor: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
-export default function Timeline({ store, incidentId, authorId, actor }: TimelineProps) {
+export default function Timeline({
+  store,
+  incidentId,
+  authorId,
+  actor,
+  incidentStatus,
+  functions,
+}: TimelineProps) {
   const { t } = useTranslation();
   useDisplayTimeZone(); // re-render when the display zone changes
   const {
@@ -73,36 +85,25 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
     [t],
   );
 
-  // timeline_event (plan.md §7): chief/deputy any; function_lead own function.
-  const formFunctionId =
-    actor?.role === 'function_lead' ? (actor.functionIds[0] ?? null) : null;
-  const canCreate =
-    !!actor &&
-    can(
-      actor,
-      'write',
-      { entityType: 'timeline_event', incidentId, functionId: formFunctionId },
-      {},
-    );
+  // timeline_event (plan.md §7): chief/deputy any; function_lead own
+  // function (picker when several). Same check as the server's push (B11).
+  const target = useWriteTarget(actor, 'timeline_event', incidentStatus);
+  const canCreate = target.canWrite;
 
+  // Retract: original author or chief/deputy, and write on the event's
+  // function — exactly what the server checks.
   const retractableIds = useMemo(() => {
     const s = new Set<string>();
     if (!actor) return s;
     for (const e of manualEvents) {
       if (e.retracted) continue;
-      if (
-        can(
-          actor,
-          'write',
-          { entityType: 'timeline_event', incidentId, functionId: e.functionId },
-          {},
-        )
-      ) {
+      const entity = eventVersions.get(e.entityId);
+      if (entity && canRetractEntity(actor, 'timeline_event', entity, incidentStatus)) {
         s.add(e.entityId);
       }
     }
     return s;
-  }, [actor, manualEvents, incidentId]);
+  }, [actor, manualEvents, eventVersions, incidentStatus]);
 
   if (loading) {
     return <div className="text-center py-10">{t('timeline.loading')}</div>;
@@ -113,21 +114,29 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
       {error && <ErrorNotice message={error} onRetry={() => void refresh()} />}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">{t('timeline.title')}</h2>
-        {canCreate && (
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
-          >
-            {showForm ? t('timeline.cancel') : t('timeline.newEvent')}
-          </button>
-        )}
+        <button
+          onClick={() => setShowForm((v) => !v)}
+          disabled={!canCreate}
+          className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-50"
+        >
+          {showForm ? t('timeline.cancel') : t('timeline.newEvent')}
+        </button>
       </div>
+      <WriteHint reason={target.blockReason} />
 
       {showForm && canCreate && (
         <EventForm
           onCreate={createEvent}
-          formFunctionId={formFunctionId}
+          formFunctionId={target.functionId}
           onDone={() => setShowForm(false)}
+          picker={
+            <FunctionPicker
+              options={target.options}
+              value={target.functionId}
+              onChange={target.setFunctionId}
+              functions={functions}
+            />
+          }
         />
       )}
 
@@ -159,7 +168,7 @@ export default function Timeline({ store, incidentId, authorId, actor }: Timelin
                   <EntityActions
                     entity={v}
                     fieldLabels={fieldLabels}
-                    {...resolvePermissions(actor, v)}
+                    {...resolvePermissions(actor, v, { incidentStatus })}
                     store={store}
                     actorUserId={authorId}
                   />
@@ -471,10 +480,12 @@ function EventForm({
   onCreate,
   formFunctionId,
   onDone,
+  picker,
 }: {
   onCreate: (draft: TimelineEventDraft, functionId: string | null) => Promise<void>;
   formFunctionId: string | null;
   onDone: () => void;
+  picker?: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -508,6 +519,7 @@ function EventForm({
 
   return (
     <div className="border border-slate-300 rounded p-3 space-y-3">
+      {picker}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input
           value={title}

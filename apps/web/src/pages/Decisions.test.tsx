@@ -12,7 +12,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Decisions from './Decisions.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, type Actor } from '@stabsstod/shared';
+import { canPushRecord, newRecord, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 
@@ -39,6 +39,7 @@ async function seedRequest(
   store: LocalStore,
   entityId: string,
   payload: Record<string, unknown>,
+  functionId: string | null = null,
 ) {
   const state = loadHlcState();
   const { record, state: next } = newRecord({
@@ -46,7 +47,7 @@ async function seedRequest(
     entityType: 'decision_request',
     incidentId: INCIDENT,
     parentIds: [],
-    functionId: null,
+    functionId,
     authorId: 'user-dm',
     deviceId: getDeviceId(),
     schemaVersion: 1,
@@ -84,7 +85,9 @@ describe('Decisions (M21)', () => {
     await waitFor(() => {
       expect(screen.getByText('Skall vi uppgradera flötledningssystemet?')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: 'Ny beslutsfråga' })).toBeNull();
+    // B11: the create button is disabled with a hint, not hidden.
+    expect(screen.getByRole('button', { name: 'Ny beslutsfråga' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Redovisa beslut' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Dra tillbaka frågan' })).toBeNull();
   });
@@ -120,10 +123,10 @@ describe('Decisions (M21)', () => {
     });
   });
 
-  it('recording a decision: new request version (status decided) + decision record with requestId', async () => {
+  it('recording a decision (chief, delegated): new request version (status decided) + decision record with requestId', async () => {
     const store = new LocalStore({ userId: 'user-m21-4' });
     const first = await seedRequest(store, 'dr-4', openRequest);
-    component(actorFor('decision_maker'), store);
+    component(actorFor('chief_of_staff'), store);
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Redovisa beslut' })).toBeInTheDocument();
@@ -146,7 +149,7 @@ describe('Decisions (M21)', () => {
       const decision = all.find((r) => r.entityType === 'decision');
       expect(decision).toBeDefined();
       expect((decision!.payload as { requestId: string }).requestId).toBe('dr-4');
-      expect((decision!.payload as { mandate: string }).mandate).toBe('decision_maker');
+      expect((decision!.payload as { mandate: string }).mandate).toBe('delegated_chief');
     });
 
     await waitFor(() => {
@@ -157,7 +160,9 @@ describe('Decisions (M21)', () => {
 
   it('withdrawing a request writes a new version with status withdrawn', async () => {
     const store = new LocalStore({ userId: 'user-m21-5' });
-    const first = await seedRequest(store, 'dr-5', openRequest);
+    // The request belongs to the lead's own function (only then may they
+    // write a new version of it — the server's rule).
+    const first = await seedRequest(store, 'dr-5', openRequest, 'fn-1');
     component(actorFor('function_lead'), store);
 
     await waitFor(() => {
@@ -230,6 +235,9 @@ describe('Decisions (M21)', () => {
       expect(p.options[0].title).toBe('Alternativ A');
       expect(p.options[1].title).toBe('Alternativ B');
       expect(p.options[0].pros).toEqual(['Billigt', 'Säkert']);
+      // B11: written for the author's own function — the server accepts it.
+      expect(request!.functionId).toBe('fn-1');
+      expect(canPushRecord(actorFor('function_lead'), request!, null, {})).toBe(true);
     });
   });
 
@@ -250,5 +258,35 @@ describe('Decisions (M21)', () => {
     // Per-field difference labelled; staff member of fn-1 may resolve.
     expect(screen.getAllByText('Rekommendation').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
+  });
+});
+
+describe('Decisions write path (B11)', () => {
+  afterEach(cleanup);
+
+  it('decision maker: only the decision record is written (the server would reject a request version), and the request shows as decided', async () => {
+    const store = new LocalStore({ userId: 'user-b11-d1' });
+    const dm: Actor = { userId: 'user-1', incidentId: INCIDENT, role: 'decision_maker', functionIds: [] };
+    await seedRequest(store, 'dr-b11', openRequest, 'fn-1');
+    component(dm, store);
+    fireEvent.click(await screen.findByRole('button', { name: 'Redovisa beslut' }));
+    fireEvent.change(screen.getByPlaceholderText('Beslutet'), { target: { value: 'Kör' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara beslut' }));
+    await screen.findByText('Kör');
+    const pending = await store.getPendingOutbox();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].record.entityType).toBe('decision');
+    expect(canPushRecord(dm, pending[0].record, null, {})).toBe(true);
+    // Status derived from the decision record.
+    expect(screen.getByText('Besluten')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Redovisa beslut' })).toBeNull();
+  });
+
+  it('staff cannot withdraw another function\'s request', async () => {
+    const store = new LocalStore({ userId: 'user-b11-d2' });
+    await seedRequest(store, 'dr-b11b', openRequest, 'fn-other');
+    component(actorFor('staff_member'), store);
+    await screen.findByText(openRequest.question);
+    expect(screen.queryByRole('button', { name: 'Dra tillbaka frågan' })).toBeNull();
   });
 });
