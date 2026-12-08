@@ -11,11 +11,12 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import ScenarioBoard from './ScenarioBoard.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, groupScenarios } from '@stabsstod/shared';
+import { canPushRecord, newRecord, groupScenarios, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { seedConcurrentVersions } from '../testConflict.js';
 
 const INCIDENT = 'incident-m19';
+const CHIEF: Actor = { userId: 'user-1', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] };
 
 function makeStore(userId: string): LocalStore {
   return new LocalStore({ userId });
@@ -86,7 +87,7 @@ describe('ScenarioBoard', () => {
     const store = makeStore('user-m19-0');
     render(
       <I18nextProvider i18n={i18n}>
-        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -112,7 +113,7 @@ describe('ScenarioBoard', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -131,7 +132,7 @@ describe('ScenarioBoard', () => {
     const store = makeStore('user-m19-2');
     render(
       <I18nextProvider i18n={i18n}>
-        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -175,7 +176,7 @@ describe('ScenarioBoard', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -213,7 +214,7 @@ describe('ScenarioBoard', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -289,6 +290,7 @@ describe('ScenarioBoard', () => {
           store={store}
           incidentId={INCIDENT}
           authorId="user-1"
+          actor={CHIEF}
           onTaskClick={onTaskClick}
         />
       </I18nextProvider>,
@@ -326,5 +328,50 @@ describe('ScenarioBoard', () => {
     fireEvent.click(badge);
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     expect(screen.getAllByText('Titel').length).toBeGreaterThan(0);
+  });
+});
+
+describe('ScenarioBoard write path (B11)', () => {
+  afterEach(cleanup);
+
+  it("staff create a scenario in their own function — a record the server accepts", async () => {
+    const store = makeStore('user-b11-sc1');
+    const staff: Actor = { userId: 'user-2', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-1'] };
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScenarioBoard store={store} incidentId={INCIDENT} authorId="user-2" actor={staff} />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Nytt scenario' }));
+    fireEvent.change(screen.getByPlaceholderText('Titel'), { target: { value: 'Staffscenario' } });
+    fireEvent.change(screen.getByPlaceholderText('Beskrivning'), { target: { value: 'Text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    await screen.findByText('Staffscenario');
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-1');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+    // Own scenario: may edit and retract.
+    expect(screen.getByRole('button', { name: 'Redigera' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Återkalla' })).toBeInTheDocument();
+  });
+
+  it('observers: create disabled with hint, no edit/retract', async () => {
+    const store = makeStore('user-b11-sc2');
+    await seedScenario(store, 'sc-obs', { title: 'Synligt scenario', description: 'x', horizon: 'hours', likelihood: 'probable' });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScenarioBoard
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-9"
+          actor={{ userId: 'user-9', incidentId: INCIDENT, role: 'observer', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Synligt scenario');
+    expect(screen.getByRole('button', { name: 'Nytt scenario' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Redigera' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).not.toBeInTheDocument();
   });
 });

@@ -15,10 +15,11 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import SituationEditor from './SituationEditor.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, renderSnapshotText } from '@stabsstod/shared';
+import { canPushRecord, newRecord, renderSnapshotText, type Actor } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-m18';
+const CHIEF: Actor = { userId: 'user-1', incidentId: INCIDENT, role: 'chief_of_staff', functionIds: [] };
 
 function makeStore(userId: string): LocalStore {
   return new LocalStore({ userId });
@@ -59,7 +60,7 @@ describe('SituationEditor', () => {
     const store = makeStore('user-m18-0');
     render(
       <I18nextProvider i18n={i18n}>
-        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" />
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -79,7 +80,7 @@ describe('SituationEditor', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" />
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -125,7 +126,7 @@ describe('SituationEditor', () => {
     const store = makeStore('user-m18-2');
     render(
       <I18nextProvider i18n={i18n}>
-        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" />
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -182,7 +183,7 @@ describe('SituationEditor', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" />
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -239,5 +240,42 @@ describe('SituationEditor', () => {
     // Per-field difference labelled with the translated section name.
     expect(screen.getAllByText('Nuvarande').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
+  });
+});
+
+describe('SituationEditor write path (B11)', () => {
+  afterEach(cleanup);
+
+  it("a function lead's version carries their function — a record the server accepts", async () => {
+    const store = makeStore('user-b11-s1');
+    const lead: Actor = { userId: 'user-2', incidentId: INCIDENT, role: 'function_lead', functionIds: ['fn-1'] };
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor store={store} incidentId={INCIDENT} authorId="user-2" actor={lead} />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Ingen lägesbild sparad än.');
+    fireEvent.click(screen.getByRole('button', { name: 'Spara som ny version' }));
+    await waitFor(async () => expect((await store.getPendingOutbox()).length).toBe(1));
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-1');
+    expect(canPushRecord(lead, entry.record, null, {})).toBe(true);
+  });
+
+  it('staff without a function see no editor, only the hint', async () => {
+    const store = makeStore('user-b11-s2');
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SituationEditor
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-3"
+          actor={{ userId: 'user-3', incidentId: INCIDENT, role: 'staff_member', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Ingen lägesbild sparad än.');
+    expect(screen.queryByRole('button', { name: 'Spara som ny version' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
   });
 });

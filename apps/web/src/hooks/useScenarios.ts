@@ -42,7 +42,7 @@ export interface UseScenariosResult {
   scenarios: ScenarioView[];
   loading: boolean;
   error: string;
-  createScenario: (draft: ScenarioDraft) => Promise<void>;
+  createScenario: (draft: ScenarioDraft, functionId: string | null) => Promise<void>;
   editScenario: (entityId: string, draft: ScenarioDraft) => Promise<void>;
   retractScenario: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -139,10 +139,12 @@ export function useScenarios(
   );
 
   const createScenario = useCallback(
-    async (draft: ScenarioDraft): Promise<void> => {
+    async (draft: ScenarioDraft, functionId: string | null): Promise<void> => {
       if (!store) return;
       try {
-        await writeVersion(crypto.randomUUID(), [], null, draft);
+        // B11: the author's function (chief/deputy: null) — the server
+        // rejects null from anyone but chief/deputy.
+        await writeVersion(crypto.randomUUID(), [], functionId, draft);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'failed to create scenario');
       }

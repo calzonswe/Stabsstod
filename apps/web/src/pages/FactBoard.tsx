@@ -19,6 +19,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 export interface FactBoardProps {
   store: LocalStore | null;
@@ -26,6 +28,10 @@ export interface FactBoardProps {
   authorId: string;
   /** Incident membership of the signed-in user; gates conflict resolution. */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 const COLUMNS: { status: FactStatus; titleKey: string; accent: string }[] = [
@@ -34,8 +40,16 @@ const COLUMNS: { status: FactStatus; titleKey: string; accent: string }[] = [
   { status: 'info_need', titleKey: 'facts.column.infoNeed', accent: 'border-sky-300' },
 ];
 
-export default function FactBoard({ store, incidentId, authorId, actor = null }: FactBoardProps) {
+export default function FactBoard({
+  store,
+  incidentId,
+  authorId,
+  actor = null,
+  incidentStatus,
+  functions: incidentFunctions,
+}: FactBoardProps) {
   const { t } = useTranslation();
+  const target = useWriteTarget(actor, 'fact_item', incidentStatus);
   const { facts, loading, error, createFact, changeStatus, retractFact, refresh } =
     useFactItems(store, incidentId, authorId);
   const fieldLabels = useMemo(
@@ -85,12 +99,15 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
     if (!text.trim() || submitting) return;
     setSubmitting(true);
     try {
-      await createFact({
-        text: text.trim(),
-        status,
-        source: source.trim() || undefined,
-        logEntryId: logEntryId.trim() || undefined,
-      });
+      await createFact(
+        {
+          text: text.trim(),
+          status,
+          source: source.trim() || undefined,
+          logEntryId: logEntryId.trim() || undefined,
+        },
+        target.functionId,
+      );
       setText('');
       setSource('');
       setLogEntryId('');
@@ -119,17 +136,25 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
         <h2 className="text-lg font-semibold text-slate-900">{t('facts.title')}</h2>
         <button
           onClick={() => setShowForm((v) => !v)}
-          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
+          disabled={!target.canWrite}
+          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors disabled:opacity-50"
         >
           {showForm ? t('facts.closeForm') : t('facts.createFact')}
         </button>
       </div>
+      <WriteHint reason={target.blockReason} />
 
-      {showForm && (
+      {showForm && target.canWrite && (
         <form
           onSubmit={handleSubmit}
           className="bg-white border border-slate-200 rounded-lg p-4 space-y-3"
         >
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={incidentFunctions}
+          />
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -242,6 +267,8 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
                       key={fact.entityId}
                       fact={fact}
                       columnStatus={col.status}
+                      canChangeStatus={canEditEntity(actor, 'fact_item', fact, undefined, incidentStatus)}
+                      canRetract={canRetractEntity(actor, 'fact_item', fact, incidentStatus)}
                       onChangeStatus={(s) => void changeStatus(fact.entityId, s)}
                       onRetract={() => {
                         setRetractFor(fact.entityId);
@@ -251,7 +278,7 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
                         <EntityActions
                           entity={fact}
                           fieldLabels={fieldLabels}
-                          {...resolvePermissions(actor, fact)}
+                          {...resolvePermissions(actor, fact, { incidentStatus })}
                           store={store}
                           actorUserId={authorId}
                         />
@@ -303,12 +330,16 @@ export default function FactBoard({ store, incidentId, authorId, actor = null }:
 function FactCard({
   fact,
   columnStatus,
+  canChangeStatus,
+  canRetract,
   onChangeStatus,
   onRetract,
   actions,
 }: {
   fact: FactItemView;
   columnStatus: FactStatus;
+  canChangeStatus: boolean;
+  canRetract: boolean;
   onChangeStatus: (status: FactStatus) => void;
   onRetract: () => void;
   actions: ReactNode;
@@ -348,7 +379,7 @@ function FactCard({
       </div>
       {/* Status transition actions */}
       <div className="mt-2 flex gap-1 flex-wrap">
-        {columnStatus === 'assumption' && !fact.retracted && (
+        {columnStatus === 'assumption' && !fact.retracted && canChangeStatus && (
           <>
             <button
               onClick={() => onChangeStatus('verified')}
@@ -364,7 +395,7 @@ function FactCard({
             </button>
           </>
         )}
-        {columnStatus === 'info_need' && !fact.retracted && (
+        {columnStatus === 'info_need' && !fact.retracted && canChangeStatus && (
           <button
             onClick={() => onChangeStatus('verified')}
             className="px-2 py-0.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
@@ -372,7 +403,7 @@ function FactCard({
             {t('facts.action.answered')}
           </button>
         )}
-        {columnStatus === 'verified' && !fact.retracted && (
+        {columnStatus === 'verified' && !fact.retracted && canRetract && (
           <button
             onClick={onRetract}
             className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"

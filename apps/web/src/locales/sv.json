@@ -939,5 +939,10 @@
   "map.field.geometryType": "Geometrityp",
   "map.field.coordinates": "Koordinater",
   "map.field.situationSnapshot": "Lägesbild",
-  "closurePlan.field.announcedAt": "Kungjord"
+  "closurePlan.field.announcedAt": "Kungjord",
+  "write.noPermission": "Du har inte behörighet att skriva här",
+  "write.noFunction": "Du är inte placerad i någon funktion. Be administratören lägga till dig.",
+  "write.closed": "Insatsen är avslutad – endast läsning.",
+  "write.function": "Skriv för",
+  "write.wholeIncident": "Hela insatsen"
 }

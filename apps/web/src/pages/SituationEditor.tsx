@@ -25,6 +25,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 export interface SituationEditorProps {
   store: LocalStore | null;
@@ -32,6 +34,10 @@ export interface SituationEditorProps {
   authorId: string;
   /** Incident membership of the signed-in user; gates conflict resolution. */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 export default function SituationEditor({
@@ -39,8 +45,11 @@ export default function SituationEditor({
   incidentId,
   authorId,
   actor = null,
+  incidentStatus,
+  functions,
 }: SituationEditorProps) {
   const { t, i18n } = useTranslation();
+  const target = useWriteTarget(actor, 'situation_snapshot', incidentStatus);
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const { snapshot, loading, error, saveVersion, retractSnapshot, refresh } =
@@ -116,7 +125,7 @@ export default function SituationEditor({
           slutsats: slutsats.trim() || undefined,
         },
         protectedValues,
-      });
+      }, target.functionId);
     } finally {
       setSaving(false);
     }
@@ -169,7 +178,7 @@ export default function SituationEditor({
             <EntityActions
               entity={snapshot}
               fieldLabels={fieldLabels}
-              {...resolvePermissions(actor, snapshot)}
+              {...resolvePermissions(actor, snapshot, { incidentStatus })}
               store={store}
               actorUserId={authorId}
             />
@@ -180,13 +189,15 @@ export default function SituationEditor({
           >
             {t('situation.history')}
           </button>
-          <button
-            onClick={() => setRetracting(true)}
-            disabled={!snapshot || isRetracted}
-            className="px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
-          >
-            {t('history.retract')}
-          </button>
+          {snapshot && canRetractEntity(actor, 'situation_snapshot', snapshot, incidentStatus) && (
+            <button
+              onClick={() => setRetracting(true)}
+              disabled={isRetracted}
+              className="px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded hover:bg-red-50 disabled:opacity-50"
+            >
+              {t('history.retract')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -258,11 +269,20 @@ export default function SituationEditor({
         )}
       </div>
 
-      {/* Editor */}
+      <WriteHint reason={target.blockReason} />
+
+      {/* Editor — only for users whose version the server accepts (B11). */}
+      {target.canWrite && (
       <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
         <h3 className="text-sm font-semibold text-slate-700">
           {t('situation.editorTitle')}
         </h3>
+        <FunctionPicker
+          options={target.options}
+          value={target.functionId}
+          onChange={target.setFunctionId}
+          functions={functions}
+        />
         <label className="block">
           <span className="block text-xs font-medium text-slate-600 mb-1">
             {t('situation.section.whatHappened')}
@@ -364,6 +384,7 @@ export default function SituationEditor({
           </button>
         </div>
       </div>
+      )}
 
       {/* Version history + diff */}
       {showHistory && versions.length > 0 && (

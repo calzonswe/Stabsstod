@@ -25,6 +25,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { withConflictedRetractions } from '../conflictVisibility.js';
 
 export interface ScenarioBoardProps {
@@ -34,6 +36,10 @@ export interface ScenarioBoardProps {
   onTaskClick?: (taskId: string) => void;
   /** Incident membership of the signed-in user; gates conflict resolution. */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
 export default function ScenarioBoard({
@@ -42,8 +48,11 @@ export default function ScenarioBoard({
   authorId,
   onTaskClick,
   actor = null,
+  incidentStatus,
+  functions,
 }: ScenarioBoardProps) {
   const { t } = useTranslation();
+  const target = useWriteTarget(actor, 'scenario', incidentStatus);
   const fieldLabels = useMemo(
     () => ({
       title: t('scenarios.form.title'),
@@ -158,7 +167,7 @@ export default function ScenarioBoard({
         taskId: taskId.trim() || undefined,
       };
       if (dialog === 'new') {
-        await createScenario(draft);
+        await createScenario(draft, target.functionId);
       } else {
         await editScenario(dialog, draft);
       }
@@ -187,11 +196,13 @@ export default function ScenarioBoard({
         <h2 className="text-lg font-semibold text-slate-900">{t('scenarios.title')}</h2>
         <button
           onClick={openCreate}
-          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
+          disabled={!target.canWrite}
+          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors disabled:opacity-50"
         >
           {t('scenarios.createScenario')}
         </button>
       </div>
+      <WriteHint reason={target.blockReason} />
 
       {/* Grid: one row per horizon, two likelihood columns */}
       {groups.length === 0 ? (
@@ -234,11 +245,13 @@ export default function ScenarioBoard({
                                 <EntityActions
                                   entity={view}
                                   fieldLabels={fieldLabels}
-                                  {...resolvePermissions(actor, view)}
+                                  {...resolvePermissions(actor, view, { incidentStatus })}
                                   store={store}
                                   actorUserId={authorId}
                                 />
                               }
+                              canEdit={canEditEntity(actor, 'scenario', view, undefined, incidentStatus)}
+                              canRetract={canRetractEntity(actor, 'scenario', view, incidentStatus)}
                               onEdit={() => openEdit(view)}
                               onRetract={() => {
                                 setRetractFor(view.entityId);
@@ -280,6 +293,14 @@ export default function ScenarioBoard({
           widthClass="max-w-lg"
         >
           <form onSubmit={handleSubmit} className="space-y-3">
+            {dialog === 'new' && (
+              <FunctionPicker
+                options={target.options}
+                value={target.functionId}
+                onChange={target.setFunctionId}
+                functions={functions}
+              />
+            )}
             <input
               type="text"
               value={title}
@@ -435,6 +456,8 @@ export default function ScenarioBoard({
 
 function ScenarioCard({
   view,
+  canEdit,
+  canRetract,
   onEdit,
   onRetract,
   taskTitle,
@@ -443,6 +466,8 @@ function ScenarioCard({
 }: {
   view: ScenarioView;
   actions: ReactNode;
+  canEdit: boolean;
+  canRetract: boolean;
   onEdit: () => void;
   onRetract: () => void;
   taskTitle: string | null;
@@ -489,18 +514,22 @@ function ScenarioCard({
         {actions}
       </div>
       <div className="mt-2 flex gap-1">
-        <button
-          onClick={onEdit}
-          className="px-2 py-0.5 text-xs border border-slate-300 rounded hover:bg-slate-50"
-        >
-          {t('scenarios.edit')}
-        </button>
-        <button
-          onClick={onRetract}
-          className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"
-        >
-          {t('history.retract')}
-        </button>
+        {canEdit && (
+          <button
+            onClick={onEdit}
+            className="px-2 py-0.5 text-xs border border-slate-300 rounded hover:bg-slate-50"
+          >
+            {t('scenarios.edit')}
+          </button>
+        )}
+        {canRetract && (
+          <button
+            onClick={onRetract}
+            className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"
+          >
+            {t('history.retract')}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,140 @@
+// writeContext tests — B11
+//
+// The UI decides which functionId a new record gets, and whether the user
+// may write at all, with the SAME shared check the server runs on push
+// (canPushRecord). These tests pin that a record the UI would write is one
+// the server accepts, for every incident role.
+
+import { describe, expect, it } from 'vitest';
+import { canPushRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
+import {
+  canCreate,
+  canEditEntity,
+  canRetractEntity,
+  defaultFunctionIdFor,
+  writableFunctionIds,
+  writeBlockReason,
+} from './writeContext.js';
+
+const actor = (role: Actor['role'], functionIds: string[] = [], userId = 'u1'): Actor => ({
+  userId,
+  incidentId: 'inc',
+  role,
+  functionIds,
+});
+
+function put(functionId: string | null, authorId = 'u1', payload: unknown = {}): RecordEnvelope {
+  return {
+    id: `r-${Math.random()}`,
+    entityId: 'e1',
+    entityType: 'log_entry',
+    incidentId: 'inc',
+    parentIds: [],
+    functionId,
+    authorId,
+    deviceId: 'd',
+    hlc: '000000000000001-00000-d',
+    createdAtClient: '2026-01-01T00:00:00.000Z',
+    kind: 'put',
+    schemaVersion: 1,
+    payload,
+  } as RecordEnvelope;
+}
+
+/** Would the server accept a put from `a` with the functionId the UI picks? */
+function serverAccepts(a: Actor, entityType: string, payload: unknown = {}): boolean {
+  const fn = defaultFunctionIdFor(a, entityType);
+  return canPushRecord(
+    a,
+    { entityType, incidentId: 'inc', functionId: fn, authorId: a.userId, kind: 'put', payload },
+    null,
+    {},
+  );
+}
+
+describe('defaultFunctionIdFor', () => {
+  it('chief/deputy → null (whole incident)', () => {
+    expect(defaultFunctionIdFor(actor('chief_of_staff', ['fn-1']), 'log_entry')).toBeNull();
+    expect(defaultFunctionIdFor(actor('deputy_chief'), 'log_entry')).toBeNull();
+  });
+  it('others → their (first) function', () => {
+    expect(defaultFunctionIdFor(actor('staff_member', ['fn-2']), 'log_entry')).toBe('fn-2');
+    expect(defaultFunctionIdFor(actor('function_lead', ['fn-3', 'fn-4']), 'log_entry')).toBe('fn-3');
+  });
+  it('no function → null', () => {
+    expect(defaultFunctionIdFor(actor('staff_member'), 'log_entry')).toBeNull();
+    expect(defaultFunctionIdFor(null, 'log_entry')).toBeNull();
+  });
+  it('the default record is accepted by the server for every writing role with a function', () => {
+    for (const role of ['chief_of_staff', 'deputy_chief', 'function_lead', 'staff_member'] as const) {
+      for (const type of ['log_entry', 'fact_item', 'scenario', 'actor', 'resource', 'map_feature', 'attachment', 'situation_snapshot', 'evaluation', 'decision_request']) {
+        expect(serverAccepts(actor(role, ['fn-1']), type), `${role} ${type}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('writableFunctionIds', () => {
+  it('chief gets whole incident first, then own functions', () => {
+    expect(writableFunctionIds(actor('chief_of_staff', ['fn-1']), 'log_entry')).toEqual([null, 'fn-1']);
+  });
+  it('staff in two functions get both, no null', () => {
+    expect(writableFunctionIds(actor('staff_member', ['fn-1', 'fn-2']), 'log_entry')).toEqual(['fn-1', 'fn-2']);
+  });
+  it('staff without function and observers get nothing', () => {
+    expect(writableFunctionIds(actor('staff_member'), 'log_entry')).toEqual([]);
+    expect(writableFunctionIds(actor('observer', ['fn-1']), 'log_entry')).toEqual([]);
+  });
+  it('decision maker may write a decision (function-independent gate)', () => {
+    expect(writableFunctionIds(actor('decision_maker'), 'decision', { mandate: 'decision_maker' })).toEqual([null]);
+  });
+  it('type gates: briefing chief/deputy only', () => {
+    expect(writableFunctionIds(actor('function_lead', ['fn-1']), 'briefing')).toEqual([]);
+    expect(writableFunctionIds(actor('deputy_chief'), 'briefing')).toEqual([null]);
+  });
+  it('closed incident: nothing except evaluation', () => {
+    expect(writableFunctionIds(actor('chief_of_staff'), 'log_entry', {}, 'closed')).toEqual([]);
+    expect(writableFunctionIds(actor('staff_member', ['fn-1']), 'evaluation', {}, 'closed')).toEqual(['fn-1']);
+  });
+});
+
+describe('canCreate', () => {
+  it('wraps canPushRecord', () => {
+    const staff = actor('staff_member', ['fn-1']);
+    expect(canCreate(staff, { entityType: 'log_entry', functionId: 'fn-1', payload: {}, kind: 'put' })).toBe(true);
+    expect(canCreate(staff, { entityType: 'log_entry', functionId: null, payload: {}, kind: 'put' })).toBe(false);
+    expect(canCreate(staff, { entityType: 'task', functionId: 'fn-1', payload: { status: 'todo' }, kind: 'put' })).toBe(false);
+    expect(canCreate(staff, { entityType: 'task', functionId: 'fn-1', payload: { status: 'proposed' }, kind: 'put' })).toBe(true);
+    expect(canCreate(null, { entityType: 'log_entry', functionId: 'fn-1', payload: {}, kind: 'put' })).toBe(false);
+    expect(
+      canCreate(staff, { entityType: 'log_entry', functionId: 'fn-1', payload: {}, kind: 'put' }, 'closed'),
+    ).toBe(false);
+  });
+});
+
+describe('canEditEntity / canRetractEntity', () => {
+  const entity = (first: RecordEnvelope) => ({ current: first, history: [first] });
+  it('edit keeps the entity functionId', () => {
+    expect(canEditEntity(actor('staff_member', ['fn-1']), 'log_entry', entity(put('fn-1')))).toBe(true);
+    expect(canEditEntity(actor('staff_member', ['fn-2']), 'log_entry', entity(put('fn-1')))).toBe(false);
+    expect(canEditEntity(actor('chief_of_staff'), 'log_entry', entity(put('fn-1')))).toBe(true);
+  });
+  it('retract: original author (with write on the function) or chief/deputy', () => {
+    expect(canRetractEntity(actor('staff_member', ['fn-1'], 'u1'), 'log_entry', entity(put('fn-1', 'u1')))).toBe(true);
+    expect(canRetractEntity(actor('staff_member', ['fn-1'], 'u2'), 'log_entry', entity(put('fn-1', 'u1')))).toBe(false);
+    expect(canRetractEntity(actor('deputy_chief', [], 'u2'), 'log_entry', entity(put('fn-1', 'u1')))).toBe(true);
+    expect(canRetractEntity(actor('observer', [], 'u1'), 'log_entry', entity(put(null, 'u1')))).toBe(false);
+  });
+});
+
+describe('writeBlockReason', () => {
+  it('explains why the user may not write', () => {
+    expect(writeBlockReason(actor('staff_member'), 'log_entry')).toBe('noFunction');
+    expect(writeBlockReason(actor('function_lead'), 'log_entry')).toBe('noFunction');
+    expect(writeBlockReason(actor('observer'), 'log_entry')).toBe('noPermission');
+    expect(writeBlockReason(null, 'log_entry')).toBe('noPermission');
+    expect(writeBlockReason(actor('staff_member', ['fn-1']), 'briefing')).toBe('noPermission');
+    expect(writeBlockReason(actor('chief_of_staff'), 'log_entry', 'closed')).toBe('closed');
+    expect(writeBlockReason(actor('staff_member', ['fn-1']), 'log_entry')).toBeNull();
+  });
+});

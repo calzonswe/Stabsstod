@@ -15,6 +15,8 @@ import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
+import { canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 
 export interface LogbookProps {
   store: LocalStore | null;
@@ -22,13 +24,27 @@ export interface LogbookProps {
   authorId: string;
   /** Incident membership of the signed-in user; gates conflict resolution. */
   actor?: Actor | null;
+  /** Incident status: a closed incident is read-only (plan.md §7 / M36). */
+  incidentStatus?: string;
+  /** Incident functions (names for the function picker). */
+  functions?: { id: string; name: string }[];
 }
 
-export default function Logbook({ store, incidentId, authorId, actor = null }: LogbookProps) {
+export default function Logbook({
+  store,
+  incidentId,
+  authorId,
+  actor = null,
+  incidentStatus,
+  functions,
+}: LogbookProps) {
   const { t } = useTranslation();
   const tz = useDisplayTimeZone();
+  // B11: the record's functionId is one the server accepts for this user
+  // (own function; chief/deputy may also pick the whole incident).
+  const target = useWriteTarget(actor, 'log_entry', incidentStatus);
   const { entries, loading, error, createEntry, retractEntry, refresh } =
-    useLogbook(store, incidentId, authorId, actor?.functionIds[0] ?? null);
+    useLogbook(store, incidentId, authorId, target.functionId);
   const fieldLabels = useMemo(
     () => ({
       text: t('logbook.form.text'),
@@ -102,13 +118,15 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
         <h2 className="text-lg font-semibold text-slate-900">{t('logbook.title')}</h2>
         <button
           onClick={() => setShowForm((v) => !v)}
-          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
+          disabled={!target.canWrite}
+          className="px-3 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors disabled:opacity-50"
         >
           {showForm ? t('logbook.closeForm') : t('logbook.createEntry')}
         </button>
       </div>
+      <WriteHint reason={target.blockReason} />
 
-      {showForm && (
+      {showForm && target.canWrite && (
         <form
           onSubmit={handleSubmit}
           className="bg-white border border-slate-200 rounded-lg p-4 space-y-3"
@@ -124,6 +142,12 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
             rows={3}
             className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
             required
+          />
+          <FunctionPicker
+            options={target.options}
+            value={target.functionId}
+            onChange={target.setFunctionId}
+            functions={functions}
           />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <label className="block">
@@ -213,6 +237,7 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
             <LogEntryRow
               key={entry.entityId}
               entry={entry}
+              canRetract={canRetractEntity(actor, 'log_entry', entry, incidentStatus)}
               onRetract={() => {
                 setRetractFor(entry.entityId);
                 setRetractReason('');
@@ -221,7 +246,7 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
                 <EntityActions
                   entity={entry}
                   fieldLabels={fieldLabels}
-                  {...resolvePermissions(actor, entry)}
+                  {...resolvePermissions(actor, entry, { incidentStatus })}
                   store={store}
                   actorUserId={authorId}
                 />
@@ -269,10 +294,12 @@ export default function Logbook({ store, incidentId, authorId, actor = null }: L
 
 function LogEntryRow({
   entry,
+  canRetract,
   onRetract,
   actions,
 }: {
   entry: LogEntryView;
+  canRetract: boolean;
   onRetract: () => void;
   actions: ReactNode;
 }) {
@@ -322,7 +349,7 @@ function LogEntryRow({
         </div>
         <div className="flex gap-1 shrink-0 items-start">
           {actions}
-          {!entry.retracted && (
+          {!entry.retracted && canRetract && (
             <button
               onClick={onRetract}
               className="px-2 py-1 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"

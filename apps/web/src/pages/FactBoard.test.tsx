@@ -11,7 +11,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import FactBoard from './FactBoard.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
+import { canPushRecord, newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-m17';
@@ -33,7 +33,7 @@ describe('FactBoard (status transitions and history)', () => {
     const store = makeStore('user-m17-1');
     render(
       <I18nextProvider i18n={i18n}>
-        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -70,7 +70,7 @@ describe('FactBoard (status transitions and history)', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -121,7 +121,7 @@ describe('FactBoard (status transitions and history)', () => {
 
     const { container } = render(
       <I18nextProvider i18n={i18n}>
-        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -170,7 +170,7 @@ describe('FactBoard (status transitions and history)', () => {
 
     const { container } = render(
       <I18nextProvider i18n={i18n}>
-        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" />
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -294,5 +294,51 @@ describe('FactBoard (status transitions and history)', () => {
       );
       expect(mat!.conflict).toBe(false);
     });
+  });
+});
+
+describe('FactBoard write path (B11)', () => {
+  it("staff create a fact in their own function — a record the server accepts", async () => {
+    const store = makeStore('user-b11-f1');
+    const staff: Actor = { userId: 'user-2', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-1'] };
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-2" actor={staff} />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Ny post' }));
+    fireEvent.change(container.querySelector('textarea')!, { target: { value: 'Staffens fakta' } });
+    fireEvent.click(screen.getAllByText('Spara')[0]);
+    await screen.findByText('Staffens fakta');
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-1');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('observers get a disabled create button with a hint and no status buttons', async () => {
+    const store = makeStore('user-b11-f2');
+    const state = loadHlcState();
+    const { record, state: next } = newRecord({
+      entityId: 'fact-b11', entityType: 'fact_item', incidentId: INCIDENT, parentIds: [],
+      functionId: 'fn-1', authorId: 'user-2', deviceId: getDeviceId(), schemaVersion: 1,
+      payload: { text: 'Ett antagande', status: 'assumption' },
+      createdAtClient: new Date().toISOString(), kind: 'put', state,
+    });
+    saveHlcState(next, getDeviceId());
+    await store.ingestRemoteRecords([record]);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-9"
+          actor={{ userId: 'user-9', incidentId: INCIDENT, role: 'observer', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Ett antagande');
+    expect(screen.getByRole('button', { name: 'Ny post' })).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verifierad' })).not.toBeInTheDocument();
   });
 });

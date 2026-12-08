@@ -12,7 +12,7 @@ import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Logbook from './Logbook.tsx';
 import { LocalStore } from '../localStore.js';
-import { newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
+import { canPushRecord, newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 
 const INCIDENT = 'incident-m16';
@@ -68,7 +68,7 @@ describe('Logbook (offline-first write path)', () => {
     const store = makeLocalStore('user-m16-1');
     const { container } = render(
       <I18nextProvider i18n={i18n}>
-        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" />
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -152,7 +152,7 @@ describe('Logbook (offline-first write path)', () => {
 
     const { container } = render(
       <I18nextProvider i18n={i18n}>
-        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" />
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
       </I18nextProvider>,
     );
 
@@ -257,5 +257,99 @@ describe('Logbook conflict resolution permissions (B9)', () => {
     fireEvent.click(badge);
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     expect(screen.queryByText('Använd denna version')).not.toBeInTheDocument();
+  });
+});
+
+describe('Logbook write path (B11)', () => {
+  it('staff in two functions pick the function; the record is one the server accepts', async () => {
+    const store = makeLocalStore('user-b11-1');
+    const staff: Actor = {
+      userId: 'user-2',
+      incidentId: INCIDENT,
+      role: 'staff_member',
+      functionIds: ['fn-a', 'fn-b'],
+    };
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-2"
+          actor={staff}
+          functions={[{ id: 'fn-a', name: 'Analys' }, { id: 'fn-b', name: 'Beta' }]}
+        />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByText('Ny loggpost'));
+    fireEvent.change(screen.getByTestId('function-picker'), { target: { value: 'fn-b' } });
+    fireEvent.change(container.querySelector('textarea')!, { target: { value: 'Beta-logg' } });
+    fireEvent.click(screen.getAllByText('Spara')[0]);
+    await screen.findByText('Beta-logg');
+    const [entry] = await store.getPendingOutbox();
+    expect(entry.record.functionId).toBe('fn-b');
+    expect(canPushRecord(staff, entry.record, null, {})).toBe(true);
+  });
+
+  it('staff without a function see a disabled create button and a hint', async () => {
+    const store = makeLocalStore('user-b11-2');
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-3"
+          actor={{ userId: 'user-3', incidentId: INCIDENT, role: 'staff_member', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    expect(await screen.findByText('Ny loggpost')).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('inte placerad i någon funktion');
+  });
+
+  it('observers see a disabled create button; retract hidden for non-authors; closed incident is read-only', async () => {
+    const store = makeLocalStore('user-b11-3');
+    const state = loadHlcState();
+    const { record, state: next } = newRecord({
+      entityId: 'e-b11', entityType: 'log_entry', incidentId: INCIDENT, parentIds: [],
+      functionId: 'fn-a', authorId: 'someone-else', deviceId: getDeviceId(), schemaVersion: 1,
+      payload: { text: 'Annans post', category: 'info', eventTime: new Date().toISOString(), visibility: 'incident' },
+      createdAtClient: new Date().toISOString(), kind: 'put', state,
+    });
+    saveHlcState(next, getDeviceId());
+    await store.ingestRemoteRecords([record]);
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook
+          store={store}
+          incidentId={INCIDENT}
+          authorId="user-4"
+          actor={{ userId: 'user-4', incidentId: INCIDENT, role: 'observer', functionIds: [] }}
+        />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Annans post');
+    expect(screen.getByText('Ny loggpost')).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('behörighet');
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).not.toBeInTheDocument();
+
+    // Staff in the same function, but not the author: still no retract.
+    const staff: Actor = { userId: 'user-5', incidentId: INCIDENT, role: 'staff_member', functionIds: ['fn-a'] };
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-5" actor={staff} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText('Ny loggpost')).not.toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).not.toBeInTheDocument();
+
+    // Chief on a closed incident: read-only.
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} incidentStatus="closed" />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText('Ny loggpost')).toBeDisabled();
+    expect(screen.getByTestId('write-hint')).toHaveTextContent('avslutad');
+    expect(screen.queryByRole('button', { name: 'Återkalla' })).not.toBeInTheDocument();
   });
 });

@@ -353,18 +353,24 @@ export default function IncidentWorkspace() {
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
             />
             <SituationEditor
               store={localStore}
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
             />
             <ScenarioBoard
               store={localStore}
               incidentId={id!}
               authorId={user?.id ?? ''}
               actor={actor}
+              incidentStatus={incident.status}
+              functions={functions}
               onTaskClick={() => setActiveTab('coordination')}
             />
           </>
@@ -401,6 +407,8 @@ export default function IncidentWorkspace() {
             incidentId={id!}
             authorId={user?.id ?? ''}
             actor={actor}
+            incidentStatus={incident.status}
+            functions={functions}
           />
         )}
         {activeTab === 'timeline' && (

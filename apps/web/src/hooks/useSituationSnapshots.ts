@@ -38,7 +38,7 @@ export interface UseSituationSnapshotsResult {
   snapshot: SituationVersionView | null;
   loading: boolean;
   error: string;
-  saveVersion: (payload: SituationSnapshotPayloadShape) => Promise<void>;
+  saveVersion: (payload: SituationSnapshotPayloadShape, functionId: string | null) => Promise<void>;
   retractSnapshot: (reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -104,7 +104,7 @@ export function useSituationSnapshots(
   }, [refresh, store]);
 
   const saveVersion = useCallback(
-    async (payload: SituationSnapshotPayloadShape): Promise<void> => {
+    async (payload: SituationSnapshotPayloadShape, functionId: string | null): Promise<void> => {
       if (!store) return;
       try {
         const records = await store.getRecordsByIncident(incidentId);
@@ -120,7 +120,9 @@ export function useSituationSnapshots(
           entityType: 'situation_snapshot',
           incidentId,
           parentIds: heads.map((h) => h.id),
-          functionId: null,
+          // B11: the writer's function (chief/deputy: null) — the server
+          // rejects null from anyone but chief/deputy.
+          functionId,
           authorId,
           deviceId,
           schemaVersion: 1,
@@ -152,7 +154,7 @@ export function useSituationSnapshots(
           entityType: 'situation_snapshot',
           incidentId,
           parentIds: mat.heads.map((h) => h.id),
-          functionId: null,
+          functionId: mat.current?.functionId ?? null,
           authorId,
           deviceId,
           schemaVersion: 1,

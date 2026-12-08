@@ -939,5 +939,10 @@
   "map.field.geometryType": "Geometry type",
   "map.field.coordinates": "Coordinates",
   "map.field.situationSnapshot": "Situation picture",
-  "closurePlan.field.announcedAt": "Announced"
+  "closurePlan.field.announcedAt": "Announced",
+  "write.noPermission": "You do not have permission to write here",
+  "write.noFunction": "You are not placed in any function. Ask the administrator to add you.",
+  "write.closed": "The incident is closed – read only.",
+  "write.function": "Write for",
+  "write.wholeIncident": "Whole incident"
 }

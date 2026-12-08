@@ -41,7 +41,7 @@ export interface UseFactItemsResult {
   facts: FactItemView[];
   loading: boolean;
   error: string;
-  createFact: (draft: FactDraft) => Promise<void>;
+  createFact: (draft: FactDraft, functionId: string | null) => Promise<void>;
   changeStatus: (entityId: string, status: FactStatus) => Promise<void>;
   retractFact: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -118,7 +118,7 @@ export function useFactItems(
   }, [refresh, store]);
 
   const createFact = useCallback(
-    async (draft: FactDraft): Promise<void> => {
+    async (draft: FactDraft, functionId: string | null): Promise<void> => {
       if (!store) return;
       try {
         const state = loadHlcState();
@@ -128,7 +128,9 @@ export function useFactItems(
           entityType: 'fact_item',
           incidentId,
           parentIds: [],
-          functionId: null,
+          // B11: the author's function (writableFunctionIds) — the server
+          // rejects null from anyone but chief/deputy.
+          functionId,
           authorId,
           deviceId,
           schemaVersion: 1,
