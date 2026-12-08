@@ -95,6 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return onAuthBroadcast((evt) => {
       if (evt.type !== 'wipe' || evt.userId !== userId) return;
       console.warn('Local data is being deleted in another tab: stopping sync and signing out.');
+      // Same as the wiping tab: drop the names cache and block late re-writes.
+      clearIncidentMetaCache();
       void shutdownAllSync()
         .catch((err: unknown) => console.error('Could not stop sync for the wipe:', err))
         .finally(() => {
