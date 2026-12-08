@@ -270,6 +270,21 @@ describe('attachment endpoints — plan.md §5.6 / B12', () => {
       expect(readdirSync(ATTACHMENTS_DIR)).not.toContain('b'.repeat(64));
     });
 
+    it('over a real HTTP socket: 5 MB is stored and 26 MB gets a 413 the client can read', async () => {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+      const post = (bytes: Buffer) =>
+        fetch(`${address}/api/attachments?incidentId=${incidentId}&hash=${sha256(bytes)}`, {
+          method: 'POST',
+          headers: { cookie: `session=${userToken}`, 'content-type': 'application/octet-stream' },
+          body: new Uint8Array(bytes),
+        });
+      const ok = await post(Buffer.alloc(5 * 1024 * 1024, 9));
+      expect(ok.status).toBe(201);
+      const tooBig = await post(Buffer.alloc(26 * 1024 * 1024, 3));
+      expect(tooBig.status).toBe(413);
+      expect(((await tooBig.json()) as { error: string }).error).toMatch(/max 25 MB/);
+    });
+
     it('rejects a wrong sha256 hash and leaves no file behind', async () => {
       const wrongHash = '0'.repeat(64);
       const res = await upload(app, userToken, incidentId, Buffer.from('hello attachment'), wrongHash);

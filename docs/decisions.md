@@ -197,3 +197,28 @@ ordinary ids, with no special case to maintain.
 
 **Rejected:** locking only reserved ids (leaves the race for ordinary ids); a database
 unique constraint on (incident, entity) type (needs a migration on real data).
+
+## B12 — Attachment uploads: raw bytes, streamed, permission-checked
+
+**Chosen:** `POST /api/attachments?incidentId=<id>&hash=<sha256>` with the file bytes as
+the request body (`application/octet-stream`), instead of multipart. The server streams the
+bytes to a temp file inside `ATTACHMENTS_DIR` (name starts with `.`, so it can never be
+served) while computing sha256, and renames it to `<hash>` only when the hash matches
+(atomic: no half-written files). The size limit `MAX_UPLOAD_MB` is checked against the
+`Content-Length` header and again while streaming → 413 "file too large: max N MB".
+Who may upload: a member of the incident who could push an `attachment` record there
+(shared `canPushRecord` with their own function, or chief/deputy with none). So observers,
+staff without a function, non-members and closed incidents are refused (403).
+`GET /api/attachments/:hash` accepts only 64 lowercase hex characters (400 otherwise),
+checks membership before touching the disk, and answers 404 alike for "no access" and "no
+such file". The shared attachment schema requires the same hash format.
+
+**Why:** the old code turned the body into text, which corrupted every photo/PDF; it used
+Fastify's 1 MiB default body limit; any signed-in user could upload; and an unchecked
+hash let a member read files outside the attachments directory (path traversal). Raw
+bytes are the simplest format the browser can send from the offline blob queue, need no
+new dependency (`@fastify/multipart` is not installed) and make streaming easy.
+
+**Rejected:** `@fastify/multipart` (new dependency; earlier trouble with test injection);
+fixing the hand-written multipart parser on Buffers (more code, still buffers the whole
+file in memory); returning 403 vs 404 for downloads (would reveal which files exist).
