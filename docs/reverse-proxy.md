@@ -90,8 +90,17 @@ number such as `2` (two proxies in a chain), or a list of proxy addresses such a
 `10.0.0.5,192.168.1.0/24`. `true` also works but is **discouraged**: it believes
 whatever address the client claims, so it is only safe if the proxy overwrites the header.
 
-Also keep the app's port closed to everyone but the proxy. Apply the change with
-`docker compose up -d` in the project folder.
+**Read this:** `TRUST_PROXY=1` protects the client address (and so the login lockout)
+**only while port 3000 can be reached by the proxy and nobody else.** Anyone who can
+connect to port 3000 directly can claim any address they like. So keep
+`BIND_ADDRESS=127.0.0.1` (proxy on the same machine) or firewall port 3000 so only the
+proxy machine may connect.
+
+The strictest option, when the proxy's address never changes, is to list it:
+`TRUST_PROXY=10.0.0.5`. Then the app believes the forwarded address only when the
+connection really comes from that machine.
+
+Apply the change with `docker compose up -d` in the project folder.
 
 ## Example nginx configuration
 

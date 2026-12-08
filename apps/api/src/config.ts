@@ -1,4 +1,15 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
+
+// "10.0.0.5" or "10.0.0.0/8" (IPv4 or IPv6, prefix within range).
+function isIpOrCidr(entry: string): boolean {
+  const [addr, prefix, ...rest] = entry.split('/');
+  const version = isIP(addr ?? '');
+  if (rest.length > 0 || version === 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (version === 4 ? 32 : 128);
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -22,9 +33,18 @@ const envSchema = z.object({
       if (/^\d+$/.test(v)) return Number(v);
       return v;
     })
-    .refine((v) => typeof v !== 'string' || /^[0-9a-fA-F:.,/\s]+$/.test(v), {
-      message: 'must be false, true, a number, or a comma-separated list of IP/CIDR addresses',
-    }),
+    .refine(
+      (v) =>
+        typeof v !== 'string' ||
+        v
+          .split(',')
+          .map((x) => x.trim())
+          .every(isIpOrCidr),
+      {
+        message:
+          'must be false, true, a number, or a comma-separated list of IP addresses or CIDR ranges (for example 10.0.0.5,192.168.1.0/24)',
+      },
+    ),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
 });
 

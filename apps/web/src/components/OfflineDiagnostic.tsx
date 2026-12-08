@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getSwRegistrationError } from '../swStatus.js';
+import { getSwRegistrationError, subscribeSwRegistrationError } from '../swStatus.js';
 
 type State =
   | { kind: 'checking' }
@@ -52,8 +52,18 @@ export function OfflineDiagnostic() {
         });
       }
     })();
+    // The registration error can arrive after this page has already looked.
+    const unsubscribe = subscribeSwRegistrationError((message) => {
+      if (!message) return;
+      setState((prev) =>
+        prev.kind === 'active'
+          ? prev
+          : { kind: 'unavailable', reasonKey: 'offlineDiagnostic.reason.error', detail: message },
+      );
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 

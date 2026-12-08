@@ -1,7 +1,7 @@
 // OfflineDiagnostic tests — C1
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '../i18n.ts';
 import { OfflineDiagnostic } from './OfflineDiagnostic.js';
@@ -80,5 +80,14 @@ describe('OfflineDiagnostic', () => {
     renderIt();
     expect(await screen.findByText(/Offline-stöd: inte tillgängligt/)).toBeInTheDocument();
     expect(screen.getByText(/SSL certificate error/)).toBeInTheDocument();
+  });
+
+  it('updates when the registration error arrives after the first look', async () => {
+    stubSecure(true);
+    stubServiceWorker({ getRegistration: () => Promise.resolve(undefined) });
+    renderIt();
+    expect(await screen.findByText(/ännu inte installerad/)).toBeInTheDocument();
+    act(() => setSwRegistrationError('late-failure'));
+    expect(await screen.findByText(/late-failure/)).toBeInTheDocument();
   });
 });

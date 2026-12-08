@@ -83,7 +83,9 @@ Wait about 15 seconds, then run `docker compose ps`; both should say `healthy`.
 
 Stabsstöd has no HTTPS of its own: your organisation's reverse proxy provides it, and
 offline mode only works over HTTPS (or on `localhost`). In `.env` set `TRUST_PROXY=1`
-(and `BIND_ADDRESS`, see below) when a proxy is in front. The requirements, an example
+(and `BIND_ADDRESS`, see below) when a proxy is in front. This is only safe while port
+3000 is reachable by the proxy alone: keep `BIND_ADDRESS=127.0.0.1` or firewall the port.
+If the proxy's address is fixed, `TRUST_PROXY=<that address>` is the strictest choice. The requirements, an example
 nginx file, certificate advice and a step-by-step check are in
 [docs/reverse-proxy.md](docs/reverse-proxy.md).
 
