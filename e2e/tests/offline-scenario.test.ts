@@ -70,8 +70,7 @@ function focusSync(page: Page): Promise<void> {
 }
 
 /**
- * The fact card: the <p> holding the fact text (exact — the conflict
- * banner's <pre> holds the text only as part of a JSON payload) and its
+ * The fact card: the <p> holding the fact text (exact match) and its
  * nearest card container.
  */
 function factCard(page: Page, text: string) {
@@ -303,11 +302,14 @@ test('offline edits converge and the append-only history is complete', async ({
   // a merge record carrying BOTH heads as parents (the conflict collapses).
   // ---------------------------------------------------------------------------
   await conflictBadge.click();
-  const verifiedPre = pageA.locator('pre', { hasText: '"status": "verified"' }).first();
-  await expect(verifiedPre).toBeVisible({ timeout: 10_000 });
-  const verifiedCard = verifiedPre.locator(
-    'xpath=ancestor::div[contains(@class, "rounded")][1]',
-  );
+  // The conflict view (B9) lists each head as a card with the fields that
+  // differ between the heads (here: status) — pick the 'verified' head.
+  const banner = pageA.getByTestId('conflict-banner');
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  const verifiedCard = banner
+    .locator('div.rounded')
+    .filter({ has: pageA.locator('dd', { hasText: /^verified$/ }) });
+  await expect(verifiedCard).toHaveCount(1, { timeout: 10_000 });
   await verifiedCard.getByRole('button').click();
 
   // The merge record made the entity single-headed: badge gone, and the

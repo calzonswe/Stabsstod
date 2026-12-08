@@ -10,6 +10,7 @@
 // the existing dialog layouts.
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 const FOCUSABLE =
@@ -68,7 +69,11 @@ export function Dialog({ title, onClose, children, widthClass = 'max-w-md' }: Di
     };
   }, []);
 
-  return (
+  // Rendered into document.body (portal): a dialog opened from inside a card
+  // or a sticky/transformed container would otherwise be trapped in that
+  // container's stacking context and painted below the page (B11 e2e: the
+  // conflict dialog's buttons were covered by its own backdrop).
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
         className="fixed inset-0 bg-black/50"
@@ -81,7 +86,7 @@ export function Dialog({ title, onClose, children, widthClass = 'max-w-md' }: Di
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`bg-white rounded-lg p-6 ${widthClass} w-full shadow-xl outline-none`}
+        className={`relative bg-white rounded-lg p-6 ${widthClass} w-full max-h-[90vh] overflow-y-auto shadow-xl outline-none`}
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
@@ -96,6 +101,7 @@ export function Dialog({ title, onClose, children, widthClass = 'max-w-md' }: Di
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

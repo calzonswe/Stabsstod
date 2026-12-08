@@ -242,8 +242,9 @@ describe('Actors (M26)', () => {
 
     const row = await screen.findByTestId('actor-card-actor-a');
     fireEvent.click(within(row).getByRole('button', { name: 'Ta bort' }));
-    fireEvent.change(within(row).getByPlaceholderText('Anledning (obligatorisk)'), { target: { value: 'Felaktig post' } });
-    const confirms = within(row).getAllByRole('button', { name: 'Ta bort' });
+    // The dialog is portalled to document.body.
+    fireEvent.change(screen.getByPlaceholderText('Anledning (obligatorisk)'), { target: { value: 'Felaktig post' } });
+    const confirms = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ta bort' });
     fireEvent.click(confirms[confirms.length - 1]);
 
     await waitFor(() => expect(screen.queryByTestId('actor-card-actor-a')).toBeNull());

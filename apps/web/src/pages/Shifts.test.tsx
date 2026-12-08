@@ -359,11 +359,10 @@ describe('Shifts (M25)', () => {
     const row = await screen.findByTestId('shift-row-sh-7');
     fireEvent.click(within(row).getByRole('button', { name: 'Ta bort' }));
     fireEvent.change(
-      within(row).getByPlaceholderText('Anledning (obligatorisk)'),
+      screen.getByPlaceholderText('Anledning (obligatorisk)'), // dialog is portalled
       { target: { value: 'Fel planering' } },
     );
-    // Two buttons named "Ta bort" (toggle + confirm); confirm is last.
-    const confirmButtons = within(row).getAllByRole('button', { name: 'Ta bort' });
+    const confirmButtons = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ta bort' });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
     await waitFor(() => {

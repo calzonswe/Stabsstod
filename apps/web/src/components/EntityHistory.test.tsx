@@ -87,13 +87,16 @@ describe('EntityHistory', () => {
 
   it('calls onClose when close button is clicked', () => {
     const onClose = vi.fn();
-    const { container } = render(
+    render(
       <I18nextProvider i18n={i18n}>
         <EntityHistory entityId="entity-1" history={history} isOpen={true} onClose={onClose} />
       </I18nextProvider>,
     );
 
-    const closeBtn = container.querySelector('button[aria-label="Stäng"]');
+    // The dialog is portalled to <body>; earlier tests' dialogs are still
+    // mounted (no auto-cleanup), so take the newest one.
+    const closeBtns = document.body.querySelectorAll('button[aria-label="Stäng"]');
+    const closeBtn = closeBtns[closeBtns.length - 1];
     expect(closeBtn).not.toBeNull();
     fireEvent.click(closeBtn!);
     expect(onClose).toHaveBeenCalledTimes(1);

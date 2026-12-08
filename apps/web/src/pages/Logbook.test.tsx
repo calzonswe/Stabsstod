@@ -168,8 +168,8 @@ describe('Logbook (offline-first write path)', () => {
     expect(rowRetract).toBeTruthy();
     fireEvent.click(rowRetract!);
 
-    const reasonInput = container.querySelector(
-      'input[placeholder="Anledning"]',
+    const reasonInput = document.body.querySelector(
+      'input[placeholder="Anledning"]', // the dialog is portalled to <body>
     ) as HTMLInputElement;
     fireEvent.change(reasonInput, { target: { value: 'Felinmatat' } });
 

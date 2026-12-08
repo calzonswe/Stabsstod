@@ -242,11 +242,11 @@ describe('Resources (M27)', () => {
     const row = await screen.findByTestId('resource-row-res-2');
     fireEvent.click(within(row).getByTestId('resource-retract-toggle-res-2'));
     fireEvent.change(
-      within(row).getByPlaceholderText('Anledning (obligatorisk)'),
+      screen.getByPlaceholderText('Anledning (obligatorisk)'), // dialog is portalled
       { target: { value: 'Avvecklad' } },
     );
     fireEvent.click(
-      within(row).getByTestId('resource-retract-confirm-res-2'),
+      screen.getByTestId('resource-retract-confirm-res-2'),
     );
 
     await waitFor(() =>
