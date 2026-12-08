@@ -89,7 +89,7 @@ export {
   flattenPayload,
   renderSnapshotText,
 } from './diff.js';
-export { getEntitySchema, validateEntityPayload } from './entityRegistry.js';
+export { getEntitySchema, isValidRecordPayload, retractPayloadSchema, validateEntityPayload } from './entityRegistry.js';
 export type { ScenarioGroup, ScenarioGroupItem } from './scenarios.js';
 export { groupScenarios, HORIZON_ORDER, LIKELIHOOD_ORDER } from './scenarios.js';
 export type { Actor, IncidentRole, Action, RecordLike, CanContext, ExistingVersion, PushableRecord } from './permissions.js';

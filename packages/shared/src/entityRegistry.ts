@@ -179,8 +179,10 @@ const decisionRequestSchema = z.object({
   options: z.array(
     z.object({
       title: z.string().min(1),
-      pros: z.array(z.string()).min(1),
-      cons: z.array(z.string()).min(1),
+      // May be empty (D5): the form does not require pros/cons, and an
+      // option without them is still a valid option to decide on.
+      pros: z.array(z.string()),
+      cons: z.array(z.string()),
     }),
   ).min(1),
   recommendation: z.string().optional(),
@@ -650,6 +652,24 @@ export function validateEntityPayload(
     return { success: true, data: result.data };
   }
   return { success: false, errors: result.error.issues };
+}
+
+/** A retract record carries only a non-empty reason. */
+export const retractPayloadSchema = z.object({ reason: z.string().trim().min(1).max(2000) }).strict();
+
+/**
+ * Would the server accept this record's payload? The one check shared by the
+ * server's push and the client's local write (D5), so a record the server
+ * would reject is refused before it is stored locally.
+ */
+export function isValidRecordPayload(record: {
+  kind: 'put' | 'retract';
+  entityType: string;
+  payload: unknown;
+}): boolean {
+  return record.kind === 'retract'
+    ? retractPayloadSchema.safeParse(record.payload).success
+    : validateEntityPayload(record.entityType as EntityType, record.payload).success;
 }
 
 export type LogEntryPayload = z.infer<typeof logEntrySchema>;

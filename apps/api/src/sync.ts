@@ -18,11 +18,10 @@ import {
   existingVersionOf,
   recordLikeFromEnvelope,
   type ExistingVersion,
-  type EntityType,
   type Actor,
   type Action,
   RecordEnvelopeSchema,
-  validateEntityPayload,
+  isValidRecordPayload,
   isEntityIdAllowed,
 } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
@@ -150,7 +149,6 @@ const pushBodySchema = z.object({
   records: z.array(RecordEnvelopeSchema).max(100),
 });
 
-const retractPayloadSchema = z.object({ reason: z.string().trim().min(1).max(2000) }).strict();
 
 type PushResult =
   | { status: 'accepted'; serverSeq: number }
@@ -347,13 +345,7 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
 
           // Payload validation via entity registry.
           // A retract carries only { reason }, not the entity's own payload.
-          const validation =
-            record.kind === 'retract'
-              ? retractPayloadSchema.safeParse(record.payload).success
-                ? { success: true as const }
-                : { success: false as const }
-              : validateEntityPayload(record.entityType as EntityType, record.payload);
-          if (!validation.success) {
+          if (!isValidRecordPayload(record)) {
             return {
               status: 'rejected',
               reason: `invalid payload for ${record.entityType}`,

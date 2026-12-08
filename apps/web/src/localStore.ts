@@ -20,7 +20,7 @@
 // Vitest does not provide it until test setup runs.
 
 import { type Table } from 'dexie';
-import { materialize, type RecordEnvelope } from '@stabsstod/shared';
+import { isValidRecordPayload, materialize, type RecordEnvelope } from '@stabsstod/shared';
 
 export interface LocalStoreOptions {
   userId: string;
@@ -206,6 +206,13 @@ export class LocalStore {
   // ---------------------------------------------------------------------------
 
   async addLocalRecord(record: RecordEnvelope): Promise<void> {
+    // Refuse what the server would reject (same shared check as its push):
+    // otherwise the user sees the item as saved and it later lands in "sync
+    // problems" (D5). Callers show the error.
+    if (!isValidRecordPayload(record)) {
+      console.error('LocalStore: refused record with invalid payload', record.entityType, record.payload);
+      throw new Error(`invalid payload for ${record.entityType}`);
+    }
     const db = await this.ensureDb();
     await db.records.put(record);
     await db.outbox.put({

@@ -1035,3 +1035,14 @@ describe('situation_snapshot protected values (MSB)', () => {
     ]);
   });
 });
+
+describe('decision_request options (D5)', () => {
+  it('accepts an option without pros or cons', () => {
+    const r = validateEntityPayload(EntityType.decisionRequest, {
+      question: 'Utrymma?',
+      options: [{ title: 'Ja', pros: [], cons: [] }],
+      status: 'open',
+    });
+    expect(r.success).toBe(true);
+  });
+});

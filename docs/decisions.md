@@ -389,3 +389,9 @@ ownership automatically (the container would run privileged code at every start)
 - **Why default on:** the literal reading of §5.2; the toggle lets a busy user hide them. A retraction in conflict stays visible either way so it can be resolved (B9).
 - **Rejected:** default off (retracted items would only be found by those who know about the toggle); separate "Retracted" pages per module (more UI, same data).
 - **Retract UI added** to tasks, decision requests, decisions, mission and direction (the hooks existed, the pages did not offer it). Same rule as the server: original author or chief/deputy, plus the type gate (so the chief cannot retract a mission, see above).
+
+## D5: Invalid payloads are refused locally; decision options may lack pros/cons (2026-12-08)
+
+- **Found by the D5 sweep:** the decision-request form let a user save an option without pros or cons; the record showed as saved but the server rejected it ("invalid payload"), so the request never reached anyone else.
+- **Chosen:** (1) `pros`/`cons` of a decision option may be empty lists (the schema only got looser: every old record stays valid; no migration). (2) One shared check `isValidRecordPayload` (packages/shared) is used by the server's push **and** by `LocalStore.addLocalRecord`, so a record the server would reject is refused before it is stored locally and the page shows the error instead of a silent "sync problem".
+- **Rejected:** making pros/cons mandatory in the form (slows down urgent requests; the handbook does not require both for every option).

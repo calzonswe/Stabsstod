@@ -26,7 +26,7 @@ async function seedTwoHeads(store: LocalStore, entityId: string): Promise<Record
       authorId: `author-${i}`,
       deviceId: `device-${i}`,
       schemaVersion: 1,
-      payload: { text, status: 'unconfirmed' },
+      payload: { text, status: 'assumption' },
       createdAtClient: new Date().toISOString(),
       kind: 'put',
       state: loadHlcState(),

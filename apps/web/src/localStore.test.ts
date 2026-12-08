@@ -66,6 +66,15 @@ describe('LocalStore — add/read', () => {
     expect(outbox[0].status).toBe('pending');
   });
 
+  it('refuses a record the server would reject as an invalid payload (D5)', async () => {
+    const bad = makeRecord({ payload: { category: 'info' } }); // no text
+    await expect(store.addLocalRecord(bad)).rejects.toThrow(/invalid payload for log_entry/);
+    expect(await store.getRecordsByIncident(INCIDENT)).toEqual([]);
+    expect(await store.getOutbox()).toEqual([]);
+    const badRetract = makeRecord({ kind: 'retract', payload: { reason: '' } });
+    await expect(store.addLocalRecord(badRetract)).rejects.toThrow(/invalid payload/);
+  });
+
   it('ingestRemoteRecords stores records', async () => {
     const r1 = makeRecord({ id: 'rec-1' });
     const r2 = makeRecord({ id: 'rec-2', entityId: 'entity-2' });
