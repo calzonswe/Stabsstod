@@ -64,7 +64,11 @@ const settingsSchema = z.object({
   wallRotateEverySeconds: z.number().int().positive().optional(),
 });
 
-export function registerAdmin(app: FastifyInstance, pool: Pool) {
+export function registerAdmin(
+  app: FastifyInstance,
+  pool: Pool,
+  opts: { maxUploadMb: number } = { maxUploadMb: 25 },
+) {
   // ---------------------------------------------------------------------------
   // Admin users
   // ---------------------------------------------------------------------------
@@ -193,7 +197,10 @@ export function registerAdmin(app: FastifyInstance, pool: Pool) {
     return reply.send({
       timezone: byKey.timezone ?? 'Europe/Stockholm',
       map: { onlineTileUrl: byKey['map.onlineTileUrl'] ?? null },
-      maxUploadMB: byKey.maxUploadMB ?? 25,
+      maxUploadMB: byKey.maxUploadMB ?? opts.maxUploadMb,
+      // What the upload route enforces: the setting, capped by MAX_UPLOAD_MB.
+      // The web client checks file sizes against this before queueing.
+      uploadLimitMB: Math.min(Number(byKey.maxUploadMB ?? opts.maxUploadMb), opts.maxUploadMb),
       wallRotateEverySeconds: byKey['wall.rotateEverySeconds'] ?? 30,
     });
   });

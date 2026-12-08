@@ -11,13 +11,15 @@
 
 import { Pool } from 'pg';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { hash as argonHash } from '@node-rs/argon2';
-import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
+import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs, testEnv } from './testing/testDb.js';
+import { buildApp } from './app.js';
+import { loadConfig } from './config.js';
 
 type App = Awaited<ReturnType<typeof appWithDb>>;
 
@@ -171,6 +173,8 @@ describe('attachment endpoints — plan.md §5.6 / B12', () => {
     adminId = users.m28admin;
 
     await pool.query('TRUNCATE records, staff_functions, incident_members, incidents CASCADE');
+    // Other test files change the admin upload setting; start from the default.
+    await pool.query("DELETE FROM settings WHERE key = 'maxUploadMB'");
     await pool.end();
 
     app = await appWithDb();
@@ -446,6 +450,168 @@ describe('attachment endpoints — plan.md §5.6 / B12', () => {
         url: '/api/attachments/' + 'a'.repeat(64),
       });
       expect(res.statusCode).toBe(401);
+    });
+  });
+
+  describe('fix round 1', () => {
+    async function pushAndUpload(content: string, payload: Record<string, unknown>) {
+      const bytes = Buffer.from(content);
+      const hash = sha256(bytes);
+      await pushRecord(app, adminToken, incidentId, makeAttachmentRecord(incidentId, adminId, hash, payload));
+      expect((await upload(app, userToken, incidentId, bytes, hash)).statusCode).toBe(201);
+      return app.inject({
+        method: 'GET',
+        url: `/api/attachments/${hash}`,
+        headers: { cookie: `session=${userToken}` },
+      });
+    }
+
+    it('serves active content types (html, svg, xml, javascript, css) as application/octet-stream', async () => {
+      for (const mime of [
+        'text/html',
+        'image/svg+xml',
+        'application/xhtml+xml',
+        'text/xml',
+        'application/xml',
+        'text/javascript',
+        'application/javascript',
+        'application/x-javascript',
+        'text/css',
+      ]) {
+        const res = await pushAndUpload(`active ${mime}`, { mime });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['content-type']).toBe('application/octet-stream');
+      }
+      const png = await pushAndUpload('passive png', { mime: 'image/png' });
+      expect(png.headers['content-type']).toBe('image/png');
+    });
+
+    it('sends a sandboxing Content-Security-Policy on downloads', async () => {
+      const res = await pushAndUpload('csp check', { mime: 'application/pdf' });
+      const csp = String(res.headers['content-security-policy']);
+      expect(csp).toContain('sandbox');
+      expect(csp).toContain("default-src 'none'");
+    });
+
+    it('honours the admin upload setting below the server ceiling, and reports the effective limit', async () => {
+      const put = await app.inject({
+        method: 'PUT',
+        url: '/api/settings',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ maxUploadMB: 1 }),
+      });
+      expect(put.statusCode).toBe(200);
+      try {
+        const settings = await app.inject({
+          method: 'GET',
+          url: '/api/settings',
+          headers: { cookie: `session=${userToken}` },
+        });
+        expect(settings.json().uploadLimitMB).toBe(1);
+        const big = Buffer.alloc(2 * 1024 * 1024, 5);
+        const res = await upload(app, userToken, incidentId, big, sha256(big));
+        expect(res.statusCode).toBe(413);
+        expect(res.json().error).toMatch(/max 1 MB/);
+
+        // A setting above the server ceiling (MAX_UPLOAD_MB) is capped.
+        await app.inject({
+          method: 'PUT',
+          url: '/api/settings',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ maxUploadMB: 500 }),
+        });
+        const capped = await app.inject({
+          method: 'GET',
+          url: '/api/settings',
+          headers: { cookie: `session=${userToken}` },
+        });
+        expect(capped.json().uploadLimitMB).toBe(25);
+      } finally {
+        await app.inject({
+          method: 'PUT',
+          url: '/api/settings',
+          headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ maxUploadMB: 25 }),
+        });
+      }
+    });
+
+    it('times out a stalled upload (408) and removes its temp file', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'stabsstod-att-idle-'));
+      const idleApp = await buildApp({
+        config: loadConfig({ ...process.env, ...testEnv() }),
+        attachments: { attachmentsDir: dir, idleTimeoutMs: 200 },
+      });
+      try {
+        const token = await loginAs(idleApp, 'm28user', 'user123');
+        let pushed = false;
+        const stalled = new Readable({
+          read() {
+            if (!pushed) {
+              pushed = true;
+              this.push(Buffer.alloc(1024, 1));
+            }
+            // then nothing: the client stalls
+          },
+        });
+        const res = await upload(idleApp, token, incidentId, stalled, 'd'.repeat(64));
+        expect(res.statusCode).toBe(408);
+        expect(readdirSync(dir).filter((f) => f.startsWith('.'))).toEqual([]);
+      } finally {
+        await idleApp.close();
+      }
+    });
+
+    it('removes leftover .upload-* temp files at startup', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'stabsstod-att-sweep-'));
+      writeFileSync(join(dir, '.upload-leftover1'), 'partial');
+      writeFileSync(join(dir, 'f'.repeat(64)), 'kept');
+      const sweepApp = await buildApp({
+        config: loadConfig({ ...process.env, ...testEnv() }),
+        attachments: { attachmentsDir: dir },
+      });
+      try {
+        await sweepApp.ready();
+        expect(existsSync(join(dir, '.upload-leftover1'))).toBe(false);
+        expect(existsSync(join(dir, 'f'.repeat(64)))).toBe(true);
+      } finally {
+        await sweepApp.close();
+      }
+    });
+
+    it('answers unexpected errors app-wide with a generic 500 (no details)', async () => {
+      const failingPool = {
+        query: async () => {
+          throw new Error('connect ECONNREFUSED 10.0.0.1:5432 secret-detail');
+        },
+        end: async () => undefined,
+      } as unknown as Pool;
+      const brokenApp = await buildApp({
+        config: loadConfig({ ...process.env, ...testEnv() }),
+        pool: failingPool,
+      });
+      try {
+        for (const req of [
+          { method: 'GET' as const, url: `/api/attachments/${'a'.repeat(64)}` },
+          { method: 'GET' as const, url: `/api/sync/pull?incidentId=x` },
+        ]) {
+          const res = await brokenApp.inject({ ...req, headers: { cookie: 'session=abc' } });
+          expect(res.statusCode).toBe(500);
+          expect(res.body).not.toContain('ECONNREFUSED');
+          expect(res.body).not.toContain('secret-detail');
+          expect(res.json().error).toBe('internal error');
+        }
+        // Client errors keep their status and message.
+        const bad = await brokenApp.inject({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'content-type': 'application/json' },
+          body: '{not json',
+        });
+        expect(bad.statusCode).toBe(400);
+      } finally {
+        await brokenApp.close();
+      }
     });
   });
 });

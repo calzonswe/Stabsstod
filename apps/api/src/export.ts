@@ -19,8 +19,8 @@ import { ZipArchive } from 'archiver';
 import { z } from 'zod';
 import type { Actor } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
+import { defaultAttachmentsDir } from './attachmentsDir.js';
 
-const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR ?? join(process.cwd(), 'attachments');
 
 const ENTITY_TYPE_ATTACHMENT = 'attachment';
 const ENTITY_TYPE_LOG_ENTRY = 'log_entry';
@@ -289,13 +289,14 @@ export function registerExport(app: FastifyInstance, pool: Pool) {
       [incidentId, ENTITY_TYPE_ATTACHMENT],
     );
 
+    const attachmentsDir = defaultAttachmentsDir();
     const attachments: AttachmentFile[] = [];
     for (const row of attachmentRows) {
       const hash: string = row.hash;
       // Only a real sha256 name may become a path (B12): older rows were not
       // schema-checked, so never trust them to stay inside ATTACHMENTS_DIR.
       if (!/^[0-9a-f]{64}$/.test(hash)) continue;
-      const filePath = join(ATTACHMENTS_DIR, hash);
+      const filePath = join(attachmentsDir, hash);
       let exists = false;
       try {
         await fsPromises.stat(filePath);

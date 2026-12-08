@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
+import { STATUS_CODES } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance } from 'fastify';
 import fastifyCookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import { Pool } from 'pg';
@@ -12,7 +13,7 @@ import { registerAuth } from './auth.js';
 import { registerAdmin } from './admin.js';
 import { registerIncidents } from './incidents.js';
 import { registerSync } from './sync.js';
-import { registerAttachments } from './attachments.js';
+import { registerAttachments, type AttachmentOptions } from './attachments.js';
 import { registerExport } from './export.js';
 import { registerGeo } from './geo.js';
 
@@ -23,6 +24,8 @@ const DEFAULT_MAPS_DIR = __dirname + '/../../../data/maps'; // /app/data/maps
 export interface BuildAppOptions {
   config?: Env;
   pool?: Pool;
+  /** Overrides for the attachment routes (tests: temp dir, short idle timeout). */
+  attachments?: Partial<AttachmentOptions>;
 }
 
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -54,7 +57,31 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     reply.header('Strict-Transport-Security', 'max-age=31536000');
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    // A route may set a stricter policy of its own (attachment downloads).
+    if (!reply.hasHeader('Content-Security-Policy')) {
+      reply.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    }
+  });
+
+  // App-wide error handler (B12 fix round 1): an unexpected error (e.g. the
+  // database is unreachable) answers with a generic 500; the details go to
+  // the log only. Client errors (4xx, e.g. malformed JSON) keep their status
+  // and Fastify's message, which never contains internals.
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    const status =
+      typeof err.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 500
+        ? err.statusCode
+        : 500;
+    if (status >= 500) {
+      console.error(`[api] ${req.method} ${req.url} failed:`, err);
+      return reply.status(500).send({ error: 'internal error' });
+    }
+    return reply.status(status).send({
+      statusCode: status,
+      code: err.code,
+      error: STATUS_CODES[status] ?? 'Error',
+      message: err.message,
+    });
   });
 
   await app.register(fastifyCookie);
@@ -117,10 +144,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   });
 
   registerAuth(app, config, pool);
-  registerAdmin(app, pool);
+  registerAdmin(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB });
   registerIncidents(app, pool);
   registerSync(app, pool);
-  registerAttachments(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB });
+  registerAttachments(app, pool, { maxUploadMb: config.MAX_UPLOAD_MB, ...opts.attachments });
   registerExport(app, pool);
   registerGeo(app, pool);
 

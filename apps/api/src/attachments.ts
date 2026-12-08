@@ -15,17 +15,23 @@
 //
 // Every path is built from a hash that matched /^[0-9a-f]{64}$/ and is then
 // checked to stay inside ATTACHMENTS_DIR (defence in depth).
+//
+// Fix round 1: the size limit is the admin setting `maxUploadMB`, capped by
+// MAX_UPLOAD_MB (env, the hard ceiling); a stalled upload times out (408);
+// the temp file is fsync'ed before the rename; leftover temp files are swept
+// at startup; active content types are never served as such and downloads
+// carry `Content-Security-Policy: sandbox`.
 
 import type { FastifyInstance } from 'fastify';
 import { Pool } from 'pg';
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fsPromises, createReadStream, createWriteStream } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
-import { tmpdir } from 'node:os';
+import { resolve, sep } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { canPushRecord, type Actor } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
+import { defaultAttachmentsDir } from './attachmentsDir.js';
 
 export const ATTACHMENT_HASH_RE = /^[0-9a-f]{64}$/;
 
@@ -37,14 +43,80 @@ const ENTITY_TYPE_ATTACHMENT = 'attachment';
 // (parameters, CR/LF, garbage) becomes application/octet-stream.
 const SAFE_MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
+// Content types a browser would run or render as a document. Served as
+// application/octet-stream so a member can never host same-origin script,
+// HTML or SVG through an attachment.
+const ACTIVE_MIME_RE =
+  /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/xml|application\/xml|text\/css|[a-z]+\/[a-z0-9.+-]*(javascript|ecmascript|xml)[a-z0-9.+-]*)$/i;
+
+// Downloads may not run anything even if opened in the browser.
+const DOWNLOAD_CSP = "sandbox; default-src 'none'";
+
+const DEFAULT_IDLE_TIMEOUT_MS = 120_000;
+
 export interface AttachmentOptions {
-  /** Directory holding ATTACHMENTS_DIR/<sha256>. */
+  /** Directory holding ATTACHMENTS_DIR/<sha256>. Default: defaultAttachmentsDir(). */
   attachmentsDir?: string;
-  /** Upload size limit in MiB. */
+  /** Hard ceiling in MiB (env MAX_UPLOAD_MB); the admin setting may only lower it. */
   maxUploadMb: number;
+  /** An upload that sends nothing for this long is aborted (408). Default 120 s. */
+  idleTimeoutMs?: number;
 }
 
 class UploadTooLargeError extends Error {}
+class UploadStalledError extends Error {}
+class UploadAbortedError extends Error {}
+
+/**
+ * The upload limit in MiB that applies right now: the admin setting
+ * `maxUploadMB` (settings table), but never above the MAX_UPLOAD_MB ceiling.
+ */
+export async function effectiveUploadLimitMb(pool: Pool, ceilingMb: number): Promise<number> {
+  const { rows } = await pool.query("SELECT value FROM settings WHERE key = 'maxUploadMB'");
+  const configured = Number(rows[0]?.value);
+  if (!Number.isFinite(configured) || configured <= 0) return ceilingMb;
+  return Math.min(configured, ceilingMb);
+}
+
+/** Remove temp files left by a crash or power loss (one API process per dir). */
+async function sweepTempFiles(dir: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await fsPromises.readdir(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  for (const name of names) {
+    if (!name.startsWith('.upload-')) continue;
+    await fsPromises.rm(pathInside(dir, name), { force: true });
+    console.warn(`[attachments] removed leftover temp file ${name}`);
+  }
+}
+
+/** fsync a file so its bytes are on disk before it is renamed into place. */
+async function syncFile(file: string): Promise<void> {
+  const fh = await fsPromises.open(file, 'r');
+  try {
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+}
+
+async function syncDir(dir: string): Promise<void> {
+  try {
+    const dh = await fsPromises.open(dir, 'r');
+    try {
+      await dh.sync();
+    } finally {
+      await dh.close();
+    }
+  } catch (err) {
+    // Not every filesystem allows fsync on a directory; the file itself is synced.
+    console.warn('[attachments] could not fsync attachments dir:', err);
+  }
+}
 
 async function getSessionUser(
   cookies: Record<string, string | undefined>,
@@ -154,12 +226,18 @@ export function registerAttachments(
   pool: Pool,
   opts: AttachmentOptions,
 ) {
-  const attachmentsDir = resolve(
-    opts.attachmentsDir ?? process.env.ATTACHMENTS_DIR ?? join(tmpdir(), 'stabsstod-attachments'),
-  );
-  const maxUploadMb = opts.maxUploadMb;
-  const maxUploadBytes = maxUploadMb * 1024 * 1024;
-  const tooLarge = { error: `file too large: max ${maxUploadMb} MB` };
+  const attachmentsDir = resolve(opts.attachmentsDir ?? defaultAttachmentsDir());
+  const ceilingMb = opts.maxUploadMb;
+  const idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+
+  // Startup sweep (power loss / crash mid-upload leaves .upload-* files).
+  app.addHook('onReady', async () => {
+    try {
+      await sweepTempFiles(attachmentsDir);
+    } catch (err) {
+      logError(app, err, 'startup sweep of temp files failed');
+    }
+  });
 
   // Encapsulated scope: the octet-stream parser only applies to these routes.
   app.register(async (scope) => {
@@ -200,6 +278,8 @@ export function registerAttachments(
       // file is gone before the client sees the response.
       let tmpPath: string | null = null;
       let answer: { status: number; body: unknown };
+      let limitMb = ceilingMb;
+      let idleTimer: ReturnType<typeof setTimeout> | null = null;
       try {
         answer = await (async () => {
           const actor = await getIncidentActor(pool, sessionUser.user_id, incidentId);
@@ -213,9 +293,11 @@ export function registerAttachments(
             return { status: 403, body: { error: 'forbidden: may not add attachments' } };
           }
 
+          limitMb = await effectiveUploadLimitMb(pool, ceilingMb);
+          const maxUploadBytes = limitMb * 1024 * 1024;
           const declared = Number(req.headers['content-length']);
           if (Number.isFinite(declared) && declared > maxUploadBytes) {
-            return { status: 413, body: tooLarge };
+            throw new UploadTooLargeError();
           }
 
           await fsPromises.mkdir(attachmentsDir, { recursive: true });
@@ -226,8 +308,14 @@ export function registerAttachments(
 
           const hasher = createHash('sha256');
           let size = 0;
-          const meter = new Transform({
+          // Idle timer: reset on every chunk; fires if the client stalls.
+          const armIdle = () => {
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => meter.destroy(new UploadStalledError()), idleTimeoutMs);
+          };
+          const meter: Transform = new Transform({
             transform(chunk: Buffer, _enc, cb) {
+              armIdle();
               size += chunk.length;
               if (size > maxUploadBytes) {
                 cb(new UploadTooLargeError());
@@ -242,14 +330,18 @@ export function registerAttachments(
           // socket before the 413 answer is sent.
           const written = pipeline(meter, createWriteStream(tmp, { flags: 'wx' }));
           const abort = (e?: Error) => {
-            if (!body.readableEnded) meter.destroy(e ?? new Error('upload aborted by client'));
+            if (!body.readableEnded) {
+              meter.destroy(new UploadAbortedError(e?.message ?? 'connection closed'));
+            }
           };
           body.once('error', abort);
           body.once('close', abort);
+          armIdle();
           body.pipe(meter);
           try {
             await written;
           } finally {
+            if (idleTimer) clearTimeout(idleTimer);
             body.unpipe(meter);
             body.off('error', abort);
             body.off('close', abort);
@@ -260,14 +352,25 @@ export function registerAttachments(
             return { status: 400, body: { error: 'hash mismatch' } };
           }
 
-          // Atomic: the final name either does not exist or holds all bytes.
+          // Bytes on disk first, then the atomic rename, then the directory
+          // entry on disk: after a power cut the final name either does not
+          // exist or holds all bytes.
+          await syncFile(tmp);
           await fsPromises.rename(tmp, pathInside(attachmentsDir, actualHash));
           tmpPath = null;
+          await syncDir(attachmentsDir);
           return { status: 201, body: { hash: actualHash, size } };
         })();
       } catch (err) {
         if (err instanceof UploadTooLargeError) {
-          answer = { status: 413, body: tooLarge };
+          answer = { status: 413, body: { error: `file too large: max ${limitMb} MB` } };
+        } else if (err instanceof UploadStalledError) {
+          console.warn(`[attachments] upload stalled for ${idleTimeoutMs} ms; aborted`);
+          reply.header('Connection', 'close');
+          answer = { status: 408, body: { error: 'upload timed out' } };
+        } else if (err instanceof UploadAbortedError) {
+          console.warn(`[attachments] client aborted upload: ${err.message}`);
+          answer = { status: 400, body: { error: 'upload aborted' } };
         } else {
           logError(app, err, 'upload failed');
           answer = { status: 500, body: { error: 'internal error' } };
@@ -280,6 +383,7 @@ export function registerAttachments(
           logError(app, e, `could not remove temp file ${leftover}`);
         });
       }
+      if (idleTimer) clearTimeout(idleTimer);
       // Discard anything left unread so the connection stays usable.
       if (!body.readableEnded) body.resume();
       return reply.status(answer.status).send(answer.body);
@@ -328,7 +432,9 @@ export function registerAttachments(
 
       const payload = rows[0].payload as { mime?: unknown; filename?: unknown };
       const mime =
-        typeof payload.mime === 'string' && SAFE_MIME_RE.test(payload.mime)
+        typeof payload.mime === 'string' &&
+        SAFE_MIME_RE.test(payload.mime) &&
+        !ACTIVE_MIME_RE.test(payload.mime)
           ? payload.mime
           : 'application/octet-stream';
       const filename = typeof payload.filename === 'string' ? payload.filename : hash;
@@ -336,6 +442,7 @@ export function registerAttachments(
       return reply
         .type(mime)
         .header('Content-Disposition', contentDisposition(filename))
+        .header('Content-Security-Policy', DOWNLOAD_CSP)
         .send(createReadStream(filePath));
     } catch (err) {
       logError(app, err, 'download failed');
