@@ -25,4 +25,9 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, TRUST_PROXY: '10.0.0.1,,' })).toThrow(/TRUST_PROXY/);
     expect(loadConfig({ ...base, TRUST_PROXY: '::1,fd00::/8' }).TRUST_PROXY).toBe('::1,fd00::/8');
   });
+  it('parses LOG_LEVEL (default info)', () => {
+    expect(loadConfig(base).LOG_LEVEL).toBe('info');
+    expect(loadConfig({ ...base, LOG_LEVEL: 'debug' }).LOG_LEVEL).toBe('debug');
+    expect(() => loadConfig({ ...base, LOG_LEVEL: 'loud' })).toThrow(/LOG_LEVEL/);
+  });
 });

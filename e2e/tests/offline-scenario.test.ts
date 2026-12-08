@@ -106,12 +106,7 @@ async function openIncidentWorkspace(page: Page, incidentId: string): Promise<vo
 }
 
 async function createUser(page: Page, username: string, displayName: string): Promise<string> {
-  const res = await page.request.post('/api/admin/users', {
-    data: { username, password: PASSWORD, displayName },
-  });
-  expect(res.status()).toBe(201);
-  const body = (await res.json()) as { user: { id: string } };
-  return body.user.id;
+  return createUsableUser(page.request, username, PASSWORD, displayName);
 }
 
 async function createIncident(page: Page, memberA: string, memberB: string): Promise<string> {
@@ -431,6 +426,7 @@ test('offline edits converge and the append-only history is complete', async ({
 import {
   PASSWORD as E1_PASSWORD,
   createFixture,
+  createUsableUser,
   loginAs as e1LoginAs,
   openIncidentWorkspace as e1Open,
   outboxCount,

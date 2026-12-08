@@ -13,6 +13,7 @@
 // Results are recorded in docs/acceptance-v1.md.
 
 import { test, expect, request as pwRequest, type Browser, type Page } from '@playwright/test';
+import { createUsableUser } from '../lib/helpers.js';
 
 const BASE_URL = 'http://localhost:3101';
 // Per worker: each Playwright worker runs beforeAll with its own users and incident.
@@ -50,11 +51,7 @@ test.beforeAll(async () => {
   });
   expect(login.ok()).toBeTruthy();
   for (const who of ['lead', 'staff', 'dm', 'observer'] as const) {
-    const res = await admin.post('/api/admin/users', {
-      data: { username: USERNAMES[who], password: PASSWORD, displayName: `D5 ${who}` },
-    });
-    expect(res.status()).toBe(201);
-    userIds[who] = ((await res.json()) as { user: { id: string } }).user.id;
+    userIds[who] = await createUsableUser(admin, USERNAMES[who], PASSWORD, `D5 ${who}`);
   }
   const created = await admin.post('/api/incidents', {
     data: {

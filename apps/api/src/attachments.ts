@@ -214,11 +214,9 @@ export function contentDisposition(filename: string): string {
 }
 
 function logError(app: FastifyInstance, err: unknown, what: string): void {
-  app.log.error({ err }, what);
-  // Also to stderr: the app logger is off (Fastify({ logger: false })), and
-  // a failure must always leave a log line (CLAUDE.md). Details go here
-  // only, never into the HTTP response.
-  console.error(`[attachments] ${what}:`, err);
+  // A failure must always leave a log line (CLAUDE.md). Details go to the
+  // log only, never into the HTTP response.
+  app.log.error({ err }, `[attachments] ${what}`);
 }
 
 export function registerAttachments(

@@ -12,6 +12,10 @@
 //               e2e/.auth/credentials.json); used by two-users.test.ts
 //   e2e-staff   temporary password with must-change-password ON (written to
 //               e2e/.auth/credentials.json, git-ignored)
+//
+// Admin-created accounts must change their password at first login (final
+// review I6). The usable users are therefore taken through change-password
+// here, by API, with their own session.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -76,35 +80,40 @@ export default async function globalSetup(): Promise<void> {
     newPassword: adminPassword,
   }, 200);
 
-  // e2e-chief: known password, usable immediately.
-  await admin.must('POST', '/api/admin/users', {
-    username: 'e2e-chief',
-    password: chiefPassword,
-    displayName: 'E2E Chief',
-  }, 201);
+  // Create a user and complete the first-login password change for them.
+  const createUsable = async (username: string, password: string, displayName: string) => {
+    const initial = `${password}-initial-0`;
+    await admin.must('POST', '/api/admin/users', { username, password: initial, displayName }, 201);
+    const own = new Session();
+    const first = await own.must<{ user: { mustChangePassword: boolean } }>(
+      'POST',
+      '/api/auth/login',
+      { username, password: initial },
+      200,
+    );
+    if (first.user.mustChangePassword !== true) {
+      throw new Error(`Expected new user ${username} to require a password change`);
+    }
+    await own.must('POST', '/api/auth/change-password', { currentPassword: initial, newPassword: password }, 200);
+    await own.must('POST', '/api/auth/logout', undefined, 200);
+  };
 
-  // e2e-staff: create, then admin-reset so must-change-password is ON and the
-  // temporary password is known (admin-created users start with it OFF).
-  const staff = await admin.must<{ user: { id: string } }>('POST', '/api/admin/users', {
+  // e2e-chief: known password, usable immediately.
+  await createUsable('e2e-chief', chiefPassword, 'E2E Chief');
+
+  // e2e-staff: admin-created, so must-change-password is ON and the
+  // temporary password is known.
+  const staffTempPassword = 'Staff-e2e-initial-2026';
+  await admin.must('POST', '/api/admin/users', {
     username: 'e2e-staff',
-    password: 'Staff-e2e-initial-2026',
+    password: staffTempPassword,
     displayName: 'E2E Staff',
   }, 201);
-  const reset = await admin.must<{ tempPassword: string }>(
-    'POST',
-    `/api/admin/users/${staff.user.id}/reset-password`,
-    {},
-    200,
-  );
 
   // e2e-staff2: usable staff user for tests that must not touch e2e-staff
   // (reserved for the first-login test, which changes its password).
   const staff2Password = 'Staff2-e2e-password-2026';
-  await admin.must('POST', '/api/admin/users', {
-    username: 'e2e-staff2',
-    password: staff2Password,
-    displayName: 'E2E Staff2',
-  }, 201);
+  await createUsable('e2e-staff2', staff2Password, 'E2E Staff2');
 
   mkdirSync(join(here, '.auth'), { recursive: true });
   writeFileSync(
@@ -112,7 +121,7 @@ export default async function globalSetup(): Promise<void> {
     JSON.stringify(
       {
         staffUsername: 'e2e-staff',
-        staffTempPassword: reset.tempPassword,
+        staffTempPassword,
         staff2Username: 'e2e-staff2',
         staff2Password,
       },

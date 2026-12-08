@@ -4,12 +4,46 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, request as pwRequest, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(here, '..', '..');
 
 export const PASSWORD = 'E1-resilience-pass-1';
+
+/**
+ * Admin creates a user who can log in straight away with `password`.
+ * Admin-created accounts must change their password at first login (final
+ * review I6), so the user is created with a throwaway initial password and
+ * then changes it to `password` through the real change-password API.
+ * `admin` must be a request context signed in as an admin.
+ */
+export async function createUsableUser(
+  admin: APIRequestContext,
+  username: string,
+  password: string,
+  displayName: string = username,
+): Promise<string> {
+  const initial = `${password}-initial-0`;
+  const res = await admin.post('/api/admin/users', {
+    data: { username, password: initial, displayName },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { user: { id: string } }).user.id;
+  const own = await pwRequest.newContext({ baseURL: 'http://localhost:3101' });
+  try {
+    const login = await own.post('/api/auth/login', { data: { username, password: initial } });
+    expect(login.status()).toBe(200);
+    const change = await own.post('/api/auth/change-password', {
+      data: { currentPassword: initial, newPassword: password },
+    });
+    expect(change.status()).toBe(200);
+    await own.post('/api/auth/logout');
+  } finally {
+    await own.dispose();
+  }
+  return id;
+}
 
 export async function loginAs(page: Page, username: string, password: string): Promise<void> {
   await page.goto('/login');
@@ -43,13 +77,8 @@ export async function createFixture(
   incidentName: string,
 ): Promise<Fixture> {
   await loginAs(adminPage, 'admin', process.env.E2E_ADMIN_PASSWORD ?? '');
-  const mk = async (username: string): Promise<string> => {
-    const res = await adminPage.request.post('/api/admin/users', {
-      data: { username, password: PASSWORD, displayName: username },
-    });
-    expect(res.status()).toBe(201);
-    return ((await res.json()) as { user: { id: string } }).user.id;
-  };
+  const mk = (username: string): Promise<string> =>
+    createUsableUser(adminPage.request, username, PASSWORD);
   const userA = await mk(usernameA);
   const userB = await mk(usernameB);
   const res = await adminPage.request.post('/api/incidents', {

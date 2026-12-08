@@ -26,6 +26,8 @@ export interface BuildAppOptions {
   pool?: Pool;
   /** Overrides for the attachment routes (tests: temp dir, short idle timeout). */
   attachments?: Partial<AttachmentOptions>;
+  /** Where log lines go (tests capture them); default stdout. */
+  logStream?: { write(msg: string): void };
 }
 
 export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -37,7 +39,29 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     typeof config.TRUST_PROXY === 'number'
       ? (_addr: string, hop: number) => hop < (config.TRUST_PROXY as number)
       : config.TRUST_PROXY;
-  const app = Fastify({ logger: false, trustProxy });
+  // Logger (pino, built into Fastify): one JSON line per event on stdout,
+  // which Docker keeps (docker compose logs api). Fastify's own per-request
+  // lines are off: the reverse proxy keeps the access log, and the sync
+  // polling would drown the lines that matter (errors, status changes).
+  // Cookies and Authorization headers are never written.
+  const app = Fastify({
+    logger: {
+      level: config.LOG_LEVEL,
+      redact: {
+        paths: [
+          'req.headers.cookie',
+          'req.headers.authorization',
+          'headers.cookie',
+          'headers.authorization',
+          'res.headers["set-cookie"]',
+        ],
+        censor: '[redacted]',
+      },
+      ...(opts.logStream ? { stream: opts.logStream } : {}),
+    },
+    disableRequestLogging: true,
+    trustProxy,
+  });
 
   // ---------------------------------------------------------------------------
   // Security headers (plan.md §7 / M38). Set on every response from this
@@ -78,7 +102,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
         ? err.statusCode
         : 500;
     if (status >= 500) {
-      console.error(`[api] ${req.method} ${req.url} failed:`, err);
+      req.log.error({ err, method: req.method, url: req.url }, 'request failed');
       return reply.status(500).send({ error: 'internal error' });
     }
     return reply.status(status).send({

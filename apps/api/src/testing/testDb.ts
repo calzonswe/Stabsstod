@@ -62,6 +62,7 @@ export function testEnv(overrides: Record<string, string> = {}): Record<string, 
     ADMIN_USERNAME: 'admin',
     ADMIN_PASSWORD: 'admin-secret-test',
     MAX_UPLOAD_MB: '25',
+    LOG_LEVEL: 'silent', // keep test output readable; logging.test.ts turns it on
     ...overrides,
   };
 }

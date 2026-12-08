@@ -107,6 +107,9 @@ describe('admin users and settings', () => {
       expect(body.user.username).toBe(uniqueUser);
       expect(body.user.role).toBe('user');
       expect(body.user.display_name).toBe('New User');
+      // The admin chose this password, so the user must replace it at first
+      // login (docs/admin.md; final review I6).
+      expect(body.user.must_change_password).toBe(true);
     });
 
     it('returns 403 for non-admin', async () => {

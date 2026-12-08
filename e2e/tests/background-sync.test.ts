@@ -8,6 +8,7 @@
 //   3. The network returns: the app-level BackgroundSync pushes the record.
 //   4. The server has it (checked with the pull API, no incident screen open).
 import { test, expect, type Page } from '@playwright/test';
+import { createUsableUser } from '../lib/helpers.js';
 
 const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 10_000)}`;
 const USERNAME = `b13-${SUFFIX}`;
@@ -38,11 +39,7 @@ test('a record written offline syncs after leaving the incident, without reopeni
   test.setTimeout(120_000);
 
   await loginAs(page, 'admin', process.env.E2E_ADMIN_PASSWORD ?? '');
-  const userRes = await page.request.post('/api/admin/users', {
-    data: { username: USERNAME, password: PASSWORD, displayName: 'B13 user' },
-  });
-  expect(userRes.status()).toBe(201);
-  const userId = ((await userRes.json()) as { user: { id: string } }).user.id;
+  const userId = await createUsableUser(page.request, USERNAME, PASSWORD, 'B13 user');
   const incRes = await page.request.post('/api/incidents', {
     data: {
       name: `B13 background ${SUFFIX}`,

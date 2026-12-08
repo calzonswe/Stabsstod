@@ -46,6 +46,8 @@ const envSchema = z.object({
       },
     ),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
+  // How much the API writes to its log (docker compose logs api).
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -118,11 +118,13 @@ export function registerAdmin(
 
     const id = randomUUID();
     const passwordHash = await hash(password);
+    // must_change_password = true: the admin chose this password, so the
+    // user replaces it at first login (docs/admin.md; final review I6).
     await pool.query(
       `INSERT INTO users
          (id, username, role, must_change_password, disabled, preferred_language, password_hash, display_name)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, username, role ?? 'user', false, false, 'sv', passwordHash, displayName ?? null],
+      [id, username, role ?? 'user', true, false, 'sv', passwordHash, displayName ?? null],
     );
 
     const { rows } = await pool.query(
