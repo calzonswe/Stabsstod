@@ -6,6 +6,16 @@ import './i18n.ts';
 import { registerSW } from 'virtual:pwa-register';
 import { setSwRegistrationError } from './swStatus.js';
 
+// A lazily loaded chunk that is gone (stale tab after an update) cannot be
+// recovered by retrying: reload once to pick up the new build. The session
+// flag stops a reload loop if the reload does not help.
+window.addEventListener('vite:preloadError', (event) => {
+  if (sessionStorage.getItem('chunkReloaded') === '1') return;
+  sessionStorage.setItem('chunkReloaded', '1');
+  event.preventDefault();
+  window.location.reload();
+});
+
 // Register the PWA service worker for offline support.
 registerSW({
   onNeedRefresh: () => {

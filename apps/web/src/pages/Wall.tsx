@@ -26,6 +26,7 @@ import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { PageLoading } from '../components/PageLoading.js';
+import { LoadErrorBoundary } from '../components/LoadErrorBoundary.js';
 
 // maplibre-gl, terra-draw and pmtiles live in this on-demand chunk.
 const Map = lazy(() => import('./Map.js'));
@@ -556,9 +557,11 @@ function MapView({ data }: { data: SitrepSectionData }) {
           <p className="text-slate-400 text-xl">{t('map.noFeatures')}</p>
         </div>
       ) : (
-        <Suspense fallback={<PageLoading />}>
-          <Map readonlyFeatures={data.map} />
-        </Suspense>
+        <LoadErrorBoundary>
+          <Suspense fallback={<PageLoading />}>
+            <Map readonlyFeatures={data.map} />
+          </Suspense>
+        </LoadErrorBoundary>
       )}
     </div>
   );

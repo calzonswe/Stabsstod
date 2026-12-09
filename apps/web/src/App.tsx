@@ -16,6 +16,7 @@ import IncidentLayout from './layout/IncidentLayout.js';
 import { useBackgroundSync } from './sync/useBackgroundSync.js';
 import { GlobalSyncIndicator } from './sync/GlobalSyncIndicator.js';
 import { PageLoading } from './components/PageLoading.js';
+import { LoadErrorNotice } from './components/LoadErrorBoundary.js';
 
 // Heavy, rarely-first pages load on demand. Their chunks are in the offline
 // cache (checked at build time by scripts/check-precache.mjs).
@@ -202,81 +203,86 @@ export default function App() {
     () =>
       createBrowserRouter([
         {
-          path: '/login',
-          element: <Login />,
-        },
-        {
-          path: '/change-password',
-          element: (
-            <RequireLogin>
-              <ChangePassword />
-            </RequireLogin>
-          ),
-        },
-        {
-          path: '/',
-          element: (
-            <RequireAuth>
-              <Layout />
-            </RequireAuth>
-          ),
+          errorElement: <LoadErrorNotice />,
           children: [
-            { index: true, element: <Home /> },
             {
-              path: 'users',
+              path: '/login',
+              element: <Login />,
+            },
+            {
+              path: '/change-password',
               element: (
-                <RequireAdmin>
-                  <Users />
-                </RequireAdmin>
+                <RequireLogin>
+                  <ChangePassword />
+                </RequireLogin>
               ),
             },
             {
-              path: 'settings',
-              element: (
-                <RequireAdmin>
-                  <Settings />
-                </RequireAdmin>
-              ),
-            },
-            {
-              path: 'account',
+              path: '/',
               element: (
                 <RequireAuth>
-                  <Account />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents',
-              element: (
-                <RequireAuth>
-                  <Incidents />
-                </RequireAuth>
-              ),
-            },
-            {
-              path: 'incidents/create',
-              element: (
-                <RequireAdmin>
-                  <CreateIncident />
-                </RequireAdmin>
-              ),
-            },
-            {
-              path: 'incidents/:id',
-              element: (
-                <RequireAuth>
-                  <IncidentLayout />
+                  <Layout />
                 </RequireAuth>
               ),
               children: [
-                { index: true, element: <IncidentDetail /> },
-                { path: 'dashboard', element: <DashboardPage /> },
-                { path: 'home', element: <FunctionHomePage /> },
-                { path: 'sitrep', element: <SitrepPage /> },
-                { path: 'closure-plan', element: <ClosurePlanPage /> },
-                { path: 'evaluation', element: <EvaluationPage /> },
-                { path: 'wall', element: <WallPage /> },
+                { index: true, element: <Home /> },
+                {
+                  path: 'users',
+                  element: (
+                    <RequireAdmin>
+                      <Users />
+                    </RequireAdmin>
+                  ),
+                },
+                {
+                  path: 'settings',
+                  element: (
+                    <RequireAdmin>
+                      <Settings />
+                    </RequireAdmin>
+                  ),
+                },
+                {
+                  path: 'account',
+                  element: (
+                    <RequireAuth>
+                      <Account />
+                    </RequireAuth>
+                  ),
+                },
+                {
+                  path: 'incidents',
+                  element: (
+                    <RequireAuth>
+                      <Incidents />
+                    </RequireAuth>
+                  ),
+                },
+                {
+                  path: 'incidents/create',
+                  element: (
+                    <RequireAdmin>
+                      <CreateIncident />
+                    </RequireAdmin>
+                  ),
+                },
+                {
+                  path: 'incidents/:id',
+                  element: (
+                    <RequireAuth>
+                      <IncidentLayout />
+                    </RequireAuth>
+                  ),
+                  children: [
+                    { index: true, element: <IncidentDetail /> },
+                    { path: 'dashboard', element: <DashboardPage /> },
+                    { path: 'home', element: <FunctionHomePage /> },
+                    { path: 'sitrep', element: <SitrepPage /> },
+                    { path: 'closure-plan', element: <ClosurePlanPage /> },
+                    { path: 'evaluation', element: <EvaluationPage /> },
+                    { path: 'wall', element: <WallPage /> },
+                  ],
+                },
               ],
             },
           ],

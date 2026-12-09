@@ -28,6 +28,7 @@ import Actors from './Actors.js';
 import Attachments from './Attachments.js';
 import Briefings from './Briefings.js';
 import { PageLoading } from '../components/PageLoading.js';
+import { LoadErrorBoundary } from '../components/LoadErrorBoundary.js';
 import Resources from './Resources.js';
 import Shifts from './Shifts.js';
 import Reports from './Reports.js';
@@ -472,16 +473,18 @@ export default function IncidentWorkspace() {
             </h2>
             {/* Tall enough to draw on, with the tools and panels on top. */}
             <div className="h-[70vh] min-h-96 w-full">
-              <Suspense fallback={<PageLoading />}>
-                <Map
-                  store={localStore}
-                  incidentId={id!}
-                  authorId={user?.id ?? ''}
-                  actor={actor}
-                  incidentStatus={incident.status}
-                  functions={functions}
-                />
-              </Suspense>
+              <LoadErrorBoundary>
+                <Suspense fallback={<PageLoading />}>
+                  <Map
+                    store={localStore}
+                    incidentId={id!}
+                    authorId={user?.id ?? ''}
+                    actor={actor}
+                    incidentStatus={incident.status}
+                    functions={functions}
+                  />
+                </Suspense>
+              </LoadErrorBoundary>
             </div>
           </div>
         )}

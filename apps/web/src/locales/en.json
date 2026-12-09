@@ -29,6 +29,8 @@
   "auth.nav.logout": "Log out",
   "account.title": "Account",
   "account.subtitle": "Your sign-in and your active sessions.",
+  "common.loadError": "This part could not be loaded. Reload the page.",
+  "common.reload": "Reload",
   "common.loading": "Loading…",
   "account.loading": "Loading sessions…",
   "account.error": "Could not load sessions.",

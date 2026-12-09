@@ -29,6 +29,8 @@
   "auth.nav.logout": "Logga ut",
   "account.title": "Konto",
   "account.subtitle": "Din inloggning och dina aktiva inloggningar.",
+  "common.loadError": "Den här delen kunde inte laddas. Ladda om sidan.",
+  "common.reload": "Ladda om",
   "common.loading": "Laddar…",
   "account.loading": "Hämtar inloggningar…",
   "account.error": "Kunde inte hämta inloggningar.",
