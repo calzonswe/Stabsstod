@@ -2,10 +2,7 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { indexedDB } from 'fake-indexeddb';
-
-// Set global IndexedDB before any test imports Dexie
-(globalThis as { indexedDB: unknown }).indexedDB = indexedDB;
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   build: {
@@ -36,13 +33,6 @@ export default defineConfig({
         enabled: true,
         type: 'module',
       },
-      includeAssets: [
-        'pwa-192x192.svg',
-        'pwa-512x512.svg',
-        'pwa-maskable-192x192.svg',
-        'pwa-maskable-512x512.svg',
-        'pwa-screenshot-1280x720.svg',
-      ],
       manifest: {
         id: '/',
         name: 'Stabsstöd',
@@ -52,7 +42,7 @@ export default defineConfig({
         display: 'standalone',
         background_color: '#ffffff',
         theme_color: '#4f46e5',
-        orientation: 'portrait',
+        orientation: 'any',
         scope: '/',
         lang: 'sv',
         dir: 'ltr',
@@ -93,15 +83,9 @@ export default defineConfig({
         ],
         shortcuts: [
           {
-            name: 'Incidents',
-            short_name: 'Incidents',
+            name: 'Insatser',
+            short_name: 'Insatser',
             url: '/incidents',
-            icons: [{ src: '/pwa-192x192.svg', sizes: '192x192' }]
-          },
-          {
-            name: 'Logbook',
-            short_name: 'Logbook',
-            url: '/incidents/:id',
             icons: [{ src: '/pwa-192x192.svg', sizes: '192x192' }]
           }
         ]
@@ -114,7 +98,7 @@ export default defineConfig({
     passWithNoTests: true,
     resolve: {
       alias: {
-        '@stabsstod/shared': '/home/calzon/projects/stabsstod/packages/shared/src/index.ts',
+        '@stabsstod/shared': fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url)),
       },
     },
   },
