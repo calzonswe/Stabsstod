@@ -77,7 +77,10 @@ const settingsSchema = z.object({
     .object({
       onlineTileUrl: z
         .string()
-        .refine((v) => tileOriginFrom(v) !== null, { message: 'must be an https:// URL' })
+        .refine((v) => tileOriginFrom(v) !== null, {
+          message:
+            'must be an https:// URL with a plain host name (letters, digits, dots, hyphens) or IP address, and an optional port',
+        })
         .nullable()
         .optional(),
     })

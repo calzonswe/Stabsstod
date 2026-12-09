@@ -323,7 +323,14 @@ describe('admin users and settings', () => {
     });
 
     it('rejects an online tile URL that is not https (final review I5)', async () => {
-      for (const onlineTileUrl of ['http://tiles.example.org/{z}/{x}/{y}.png', 'javascript:alert(1)', 'nonsense']) {
+      for (const onlineTileUrl of [
+        'http://tiles.example.org/{z}/{x}/{y}.png',
+        'javascript:alert(1)',
+        'nonsense',
+        'https://*/{z}/{x}/{y}.png',
+        'https://a;sandbox/x',
+        'https://a%3bb.com/x',
+      ]) {
         const res = await app.inject({
           method: 'PUT',
           url: '/api/settings',
@@ -331,6 +338,7 @@ describe('admin users and settings', () => {
           body: JSON.stringify({ map: { onlineTileUrl } }),
         });
         expect(res.statusCode, onlineTileUrl).toBe(400);
+        expect(JSON.stringify(res.json()), onlineTileUrl).toContain('https://');
       }
     });
 

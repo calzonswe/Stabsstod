@@ -15,6 +15,13 @@ export function tileOriginFrom(value: unknown): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || !url.hostname) return null;
+  // The URL parser allows (and percent-decodes into) characters such as
+  // '*', ';' and ',' in host names. In a CSP those would match every host or
+  // end the directive and inject a new one (re-review N1). Only plain host
+  // names (letters, digits, dots, hyphens) or a bracketed IPv6 literal, with
+  // an optional numeric port, are allowed.
+  const plainHost = /^[a-z0-9.-]+$/i.test(url.hostname) || /^\[[0-9a-f:.]+\]$/i.test(url.hostname);
+  if (!plainHost || !/^\d*$/.test(url.port)) return null;
   return url.origin;
 }
 

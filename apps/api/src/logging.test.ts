@@ -63,6 +63,8 @@ describe('API logging', () => {
     const all = lines.join('');
     expect(all).toContain('incident status changed active -> winding_down');
     expect(all).not.toContain(token);
+    // Per-request lines stay off (the reverse proxy keeps the access log).
+    expect(all).not.toContain('incoming request');
   });
 
   it('uses the configured level', () => {
