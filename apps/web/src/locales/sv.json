@@ -29,6 +29,7 @@
   "auth.nav.logout": "Logga ut",
   "account.title": "Konto",
   "account.subtitle": "Din inloggning och dina aktiva inloggningar.",
+  "common.loading": "Laddar…",
   "account.loading": "Hämtar inloggningar…",
   "account.error": "Kunde inte hämta inloggningar.",
   "account.sessions.title": "Aktiva inloggningar",

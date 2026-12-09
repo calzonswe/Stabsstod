@@ -11,10 +11,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const swPath = join(dist, 'sw.js');
 const assetsDir = join(dist, 'assets');
-// Target is 1.5 MiB (well under Workbox's 3 MiB setting in vite.config.ts).
-// Temporarily 2.5 MiB: the single app file is still ~2 MiB until Task BW3
-// splits it. BW3 must lower this back to 1.5 MiB.
-const LIMIT = 2.5 * 1024 * 1024;
+// 1.5 MiB per file (well under Workbox's 3 MiB setting in vite.config.ts).
+// The largest file today is the on-demand map chunk, ~1 MB.
+const LIMIT = 1.5 * 1024 * 1024;
 const EXT = /\.(js|css|woff2)$/;
 
 if (!existsSync(swPath) || !existsSync(assetsDir)) {
@@ -23,7 +22,16 @@ if (!existsSync(swPath) || !existsSync(assetsDir)) {
 }
 
 const sw = readFileSync(swPath, 'utf8');
-const precached = new Set([...sw.matchAll(/url:"([^"]+)"/g)].map((m) => m[1]));
+// Workbox writes each entry as {url:"…",revision:…}.
+const precached = new Set([...sw.matchAll(/\{url:"([^"]+)",revision:/g)].map((m) => m[1]));
+if (precached.size === 0) {
+  console.error('precache check failed: no entries found in sw.js (did the sw.js format change?)');
+  process.exit(1);
+}
+if (!precached.has('index.html')) {
+  console.error('precache check failed: index.html is not in the offline cache list');
+  process.exit(1);
+}
 const problems = [];
 
 for (const name of readdirSync(assetsDir)) {

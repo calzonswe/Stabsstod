@@ -481,6 +481,16 @@ test('E1: workspace survives a reload offline; 3 offline entries sync and a seco
     )
     .toBe(true);
 
+  // The Map tab opens offline: the lazily loaded map chunk comes from the
+  // offline cache. Either the drawing toolbar or the "map file missing" card
+  // renders (depending on whether the basemap file exists); both come from the
+  // map chunk itself, not from the loading text or an error.
+  await pageA.getByRole('button', { name: 'Karta', exact: true }).click();
+  await expect(
+    pageA.locator('button[title="Punkt"], [data-testid="map-missing"]').first(),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(pageA.getByRole('status').filter({ hasText: 'Laddar' })).toHaveCount(0);
+
   // 3. Three entries while offline.
   await pageA.getByRole('button', { name: 'Logg', exact: true }).click();
   for (const text of texts) await writeLogEntry(pageA, text);

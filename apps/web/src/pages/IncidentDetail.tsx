@@ -10,7 +10,7 @@
 
 import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { useNow } from '../time.js';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -27,7 +27,7 @@ import Timeline from './Timeline.js';
 import Actors from './Actors.js';
 import Attachments from './Attachments.js';
 import Briefings from './Briefings.js';
-import Map from './Map.js';
+import { PageLoading } from '../components/PageLoading.js';
 import Resources from './Resources.js';
 import Shifts from './Shifts.js';
 import Reports from './Reports.js';
@@ -37,6 +37,9 @@ import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
 import { useIncidentMeta } from '../contexts/IncidentMetaContext.js';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
+
+// maplibre-gl, terra-draw and pmtiles live in this on-demand chunk.
+const Map = lazy(() => import('./Map.js'));
 
 /** The server could not be reached (e.g. a reverse proxy answering 502/503/504). */
 class ServerUnreachableError extends Error {}
@@ -469,14 +472,16 @@ export default function IncidentWorkspace() {
             </h2>
             {/* Tall enough to draw on, with the tools and panels on top. */}
             <div className="h-[70vh] min-h-96 w-full">
-              <Map
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                incidentStatus={incident.status}
-                functions={functions}
-              />
+              <Suspense fallback={<PageLoading />}>
+                <Map
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  incidentStatus={incident.status}
+                  functions={functions}
+                />
+              </Suspense>
             </div>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AuthProvider, useAuth, RequireAdmin } from './contexts/AuthContext.js';
 import Login from './pages/Login.js';
 import ChangePassword from './pages/ChangePassword.js';
@@ -9,18 +9,22 @@ import CreateIncident from './pages/CreateIncident.js';
 import IncidentDetail from './pages/IncidentDetail.js';
 import DashboardPage from './pages/Dashboard.js';
 import FunctionHomePage from './pages/FunctionHome.js';
-import SitrepPage from './pages/Sitrep.js';
-import ClosurePlanPage from './pages/ClosurePlan.js';
-import EvaluationPage from './pages/Evaluation.js';
-import WallPage from './pages/Wall.js';
-import Users from './pages/Users.js';
-import Settings from './pages/Settings.js';
 import Account from './pages/Account.js';
 import { ReloginDialog } from './components/ReloginDialog.js';
 import { LogoutDialog } from './components/LogoutDialog.js';
 import IncidentLayout from './layout/IncidentLayout.js';
 import { useBackgroundSync } from './sync/useBackgroundSync.js';
 import { GlobalSyncIndicator } from './sync/GlobalSyncIndicator.js';
+import { PageLoading } from './components/PageLoading.js';
+
+// Heavy, rarely-first pages load on demand. Their chunks are in the offline
+// cache (checked at build time by scripts/check-precache.mjs).
+const SitrepPage = lazy(() => import('./pages/Sitrep.js'));
+const ClosurePlanPage = lazy(() => import('./pages/ClosurePlan.js'));
+const EvaluationPage = lazy(() => import('./pages/Evaluation.js'));
+const WallPage = lazy(() => import('./pages/Wall.js'));
+const Users = lazy(() => import('./pages/Users.js'));
+const Settings = lazy(() => import('./pages/Settings.js'));
 
 function Layout() {
   const { t, i18n } = useTranslation();
@@ -136,7 +140,9 @@ function Layout() {
         </div>
       </header>
       <main className="max-w-7xl mx-auto py-6">
-        <Outlet />
+        <Suspense fallback={<PageLoading />}>
+          <Outlet />
+        </Suspense>
       </main>
       {sessionExpired && <ReloginDialog />}
       {confirmingLogout && user && (

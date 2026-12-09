@@ -8,6 +8,11 @@ import { indexedDB } from 'fake-indexeddb';
 (globalThis as { indexedDB: unknown }).indexedDB = indexedDB;
 
 export default defineConfig({
+  build: {
+    // The map libraries (maplibre-gl, terra-draw, pmtiles) sit in their own
+    // on-demand chunk (~1.0 MB). The warning should fire only on real growth.
+    chunkSizeWarningLimit: 1100,
+  },
   plugins: [
     tailwindcss(),
     react(),

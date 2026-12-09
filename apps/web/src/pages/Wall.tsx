@@ -11,7 +11,7 @@
 // API.
 
 import { formatDateTime as formatDateTimeIn, getDisplayTimeZone, formatTimeSeconds } from '../time.js';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useParams } from 'react-router-dom';
@@ -25,7 +25,10 @@ import {
 import { useAuth } from '../contexts/AuthContext.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
-import Map from './Map.js';
+import { PageLoading } from '../components/PageLoading.js';
+
+// maplibre-gl, terra-draw and pmtiles live in this on-demand chunk.
+const Map = lazy(() => import('./Map.js'));
 
 export const DEFAULT_ROTATE_EVERY_SECONDS = 30;
 export const DEFAULT_TIMEZONE = 'Europe/Stockholm';
@@ -553,7 +556,9 @@ function MapView({ data }: { data: SitrepSectionData }) {
           <p className="text-slate-400 text-xl">{t('map.noFeatures')}</p>
         </div>
       ) : (
-        <Map readonlyFeatures={data.map} />
+        <Suspense fallback={<PageLoading />}>
+          <Map readonlyFeatures={data.map} />
+        </Suspense>
       )}
     </div>
   );
