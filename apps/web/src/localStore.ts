@@ -19,7 +19,7 @@
 // because Dexie checks globalThis.indexedDB at module load time and jsdom/
 // Vitest does not provide it until test setup runs.
 
-import { type Table } from 'dexie';
+import type { Table } from 'dexie';
 import { isValidRecordPayload, materialize, type RecordEnvelope } from '@stabsstod/shared';
 
 export interface LocalStoreOptions {
