@@ -58,16 +58,16 @@ computers in, put the reverse proxy (HTTPS) in front and keep `BIND_ADDRESS=127.
 
 All commands are run in the `stabsstod` folder.
 
-| What | Command |
-| --- | --- |
-| Start (first time, builds the app) | `docker compose up -d --build` |
-| Stop (data is kept) | `docker compose stop` |
-| Start again | `docker compose start` |
-| Update to a new version | `git pull && docker compose up -d --build` |
-| See the status | `docker compose ps` (both lines should say `healthy`) |
-| Read the app log | `docker compose logs -f api` (Ctrl+C leaves the log) |
-| Read the database log | `docker compose logs -f db` |
-| Read only the last hour of the app log | `docker compose logs --since 1h api` |
+| What                                   | Command                                               |
+| -------------------------------------- | ----------------------------------------------------- |
+| Start (first time, builds the app)     | `docker compose up -d --build`                        |
+| Stop (data is kept)                    | `docker compose stop`                                 |
+| Start again                            | `docker compose start`                                |
+| Update to a new version                | `git pull && docker compose up -d --build`            |
+| See the status                         | `docker compose ps` (both lines should say `healthy`) |
+| Read the app log                       | `docker compose logs -f api` (Ctrl+C leaves the log)  |
+| Read the database log                  | `docker compose logs -f db`                           |
+| Read only the last hour of the app log | `docker compose logs --since 1h api`                  |
 
 Both containers have `restart: unless-stopped`: after a power loss or reboot of the
 server they come back by themselves, as long as Docker itself starts at boot. If you
@@ -160,6 +160,7 @@ nginx file, certificate advice and a step-by-step check are in
 ### 5. Add users (admin only)
 
 From **Inställningar** → **Användarhantering**:
+
 1. Click **Skapa användare**, enter username, a first password (policy applies), optional
    display name and role.
 2. Click **Skapa**. Give the user the first password; they must choose their own at first

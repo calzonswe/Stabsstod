@@ -1,7 +1,7 @@
 name: Improvement
 description: An idea for something that should work differently or better
-title: "[Improvement] "
-labels: ["enhancement"]
+title: '[Improvement] '
+labels: ['enhancement']
 body:
   - type: textarea
     id: today
