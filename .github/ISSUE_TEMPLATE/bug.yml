@@ -1,0 +1,47 @@
+name: Bug report
+description: Something doesn't work as it should
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Step by step, so it can be repeated. Example — logged in as staff, opened the Logg tab, clicked "Ny loggpost", typed text, clicked "Spara".
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Copy the exact error text. Drag screenshots straight into this box.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where?
+      description: Browser and device, online or offline, and which user/role.
+      placeholder: Firefox on laptop, online, logged in as e2e-staff (staff member, Genomförande)
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How bad is it?
+      options:
+        - Critical — data lost, can't log in, or sync stops
+        - High — blocks my work, no workaround
+        - Low — annoying or cosmetic, there is a workaround
+    validations:
+      required: true

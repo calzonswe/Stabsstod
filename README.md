@@ -342,6 +342,20 @@ docker compose run --rm --no-deps --user root --entrypoint chown api -R node:nod
 docker compose up -d
 ```
 
+## Reporting problems and ideas
+
+Use the repository's GitHub **Issues** tab → **New issue**, and pick a form:
+
+- **Bug report**: something doesn't work. The form asks what you did, what you
+  expected, what happened (drag screenshots in), where (browser, device, online or
+  offline, which user) and how bad it is.
+- **Improvement**: something should work differently.
+- **Question**: something is unclear.
+
+One problem per issue. Labels `priority: critical`, `priority: high` and `priority: low`
+set the order of fixing. A fix closes its issue automatically when the commit message
+says `Fixes #<number>`.
+
 ## For developers: running the tests
 
 The API tests create and wipe data (they `TRUNCATE` tables), so they must **never** run

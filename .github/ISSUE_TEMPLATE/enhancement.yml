@@ -1,0 +1,29 @@
+name: Improvement
+description: An idea for something that should work differently or better
+title: "[Improvement] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: today
+    attributes:
+      label: How does it work today?
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: How should it work instead?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter?
+      description: Who is helped, and in what situation (e.g. during a staff briefing)?
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - High — needed before real use
+        - Low — nice to have
