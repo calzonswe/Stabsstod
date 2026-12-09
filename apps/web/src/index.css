@@ -2,7 +2,7 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Inter var', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Inter var', ui-sans-serif, system-ui, sans-serif;
 }
 
 body {

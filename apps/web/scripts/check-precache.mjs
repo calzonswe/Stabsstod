@@ -1,3 +1,4 @@
+/* global console, process */
 // Build guard: every JS/CSS/font file in dist/assets must be in the service
 // worker's offline cache list, and no single file may come close to Workbox's
 // size cut-off (files over the cut-off are silently left out of the cache,
