@@ -470,6 +470,16 @@ test('E1: workspace survives a reload offline; 3 offline entries sync and a seco
   await pageA.waitForFunction(() => navigator.onLine === false, undefined, { timeout: 10_000 });
   await pageA.reload();
   await expect(pageA.getByRole('button', { name: 'Läge' })).toBeVisible({ timeout: 20_000 });
+  // The Inter font files come from the offline cache (not a system fallback).
+  await expect
+    .poll(
+      () =>
+        pageA.evaluate(() =>
+          [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded'),
+        ),
+      { timeout: 10_000 },
+    )
+    .toBe(true);
 
   // 3. Three entries while offline.
   await pageA.getByRole('button', { name: 'Logg', exact: true }).click();

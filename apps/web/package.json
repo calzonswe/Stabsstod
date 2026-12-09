@@ -6,7 +6,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint --config ../../eslint.config.js .",
     "test": "vitest run",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-precache.mjs",
     "format": "prettier --write src"
   },
   "dependencies": {
