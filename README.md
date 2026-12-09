@@ -73,6 +73,11 @@ Both containers have `restart: unless-stopped`: after a power loss or reboot of 
 server they come back by themselves, as long as Docker itself starts at boot. If you
 stop them yourself with `docker compose stop`, they stay stopped.
 
+If the update stops with the message **"precache check failed"**, the build found that
+the offline cache (the files the app keeps on each device so it works without network)
+would have been incomplete. Nothing was changed on the running app: the old container
+keeps running until a build succeeds. Do not work around it; report the message.
+
 Never run `docker compose down -v`: the `-v` deletes the database.
 
 **Where the logs are:** Docker keeps each container's output; read it with the
