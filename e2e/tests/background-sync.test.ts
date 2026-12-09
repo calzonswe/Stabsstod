@@ -68,7 +68,9 @@ test('a record written offline syncs after leaving the incident, without reopeni
     .filter({ has: userPage.getByPlaceholder('Beskriv factum eller antagandet') });
   await factForm.getByPlaceholder('Beskriv factum eller antagandet').fill(FACT_TEXT);
   await factForm.getByRole('button', { name: 'Spara' }).click();
-  await expect(userPage.getByText(FACT_TEXT, { exact: true })).toBeVisible({ timeout: 10_000 });
+  // Match the saved entry (a <p>), not the form's textarea: for a moment after
+  // "Spara" both hold the text, and getByText alone then fails strict mode.
+  await expect(userPage.locator('p', { hasText: FACT_TEXT })).toBeVisible({ timeout: 10_000 });
 
   // 2. Back to the incident list (client-side: the app header link).
   await userPage.getByRole('link', { name: 'Stabsstöd' }).first().click();
