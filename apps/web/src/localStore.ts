@@ -74,6 +74,8 @@ interface StabsStodDB {
   meta: Table<{ incidentId: string; serverSeq: number }, string>;
   blobs: Table<BlobRow, string>;
   readNotifications: Table<ReadNotificationRow, string>;
+  /** One read-write transaction over records and outbox. */
+  writeTransaction(fn: () => Promise<void>): Promise<void>;
   close(): Promise<void>;
   delete(): Promise<void>;
   /** Called when a delete/upgrade waits for another tab's open handle. */
@@ -184,6 +186,15 @@ export class LocalStore {
       dexie.version(3).stores({
         outbox: '++id, status',
       });
+      // v4: forget the pull cursors, once. Before the server serialized its
+      // writes per incident, a cursor could move past a record that was not
+      // yet committed; pulling from the start again recovers it. Records and
+      // the outbox are untouched.
+      dexie
+        .version(4)
+        .stores({})
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .upgrade((tx: any) => tx.table('meta').clear());
       this.db = {
         records: dexie.records,
         outbox: dexie.outbox,
@@ -191,6 +202,8 @@ export class LocalStore {
         meta: dexie.meta,
         blobs: dexie.blobs,
         readNotifications: dexie.readNotifications,
+        writeTransaction: (fn: () => Promise<void>) =>
+          dexie.transaction('rw', dexie.records, dexie.outbox, fn),
         close: () => dexie.close(),
         delete: () => dexie.delete(),
         onBlocked: (fn: () => void) => {
@@ -214,13 +227,17 @@ export class LocalStore {
       throw new Error(`invalid payload for ${record.entityType}`);
     }
     const db = await this.ensureDb();
-    await db.records.put(record);
-    await db.outbox.put({
-      id: record.id,
-      record,
-      status: 'pending',
-      reason: undefined,
-      createdAt: Date.now(),
+    // Both or neither: a record without its outbox entry would show as saved
+    // on this device and never be sent.
+    await db.writeTransaction(async () => {
+      await db.records.put(record);
+      await db.outbox.put({
+        id: record.id,
+        record,
+        status: 'pending',
+        reason: undefined,
+        createdAt: Date.now(),
+      });
     });
     await this.ingestRemoteRecords([record]);
     for (const listener of this.writeListeners) listener();

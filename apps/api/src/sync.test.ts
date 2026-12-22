@@ -1113,6 +1113,85 @@ describe('sync endpoints — plan.md §5.3', () => {
     });
   });
 
+  describe('concurrent pushes and the pull cursor', () => {
+    const GATE = 424242;
+    const HELD_ID = 'rec-held-back';
+
+    it('a client that pulls while pushes overlap still receives every record', async () => {
+      const pool = new Pool({ connectionString: TEST_DATABASE_URL });
+      const gate = await pool.connect();
+      // Hold one insert open AFTER it has been given its server_seq, the way a
+      // slow commit does.
+      await pool.query(`
+        CREATE OR REPLACE FUNCTION test_hold_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.id = '${HELD_ID}' THEN PERFORM pg_advisory_xact_lock(${GATE}); END IF;
+          RETURN NEW;
+        END $$;
+        DROP TRIGGER IF EXISTS test_hold_insert ON records;
+        CREATE TRIGGER test_hold_insert BEFORE INSERT ON records
+          FOR EACH ROW EXECUTE FUNCTION test_hold_insert();`);
+      try {
+        const push = (record: Record<string, unknown>) =>
+          app.inject({
+            method: 'POST',
+            url: '/api/sync/push',
+            headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ incidentId, records: [record] }),
+          });
+        const pull = async (since: number) =>
+          (
+            await app.inject({
+              method: 'GET',
+              url: `/api/sync/pull?incidentId=${incidentId}&since=${since}`,
+              headers: { cookie: `session=${userToken}` },
+            })
+          ).json() as { records: { id: string }[]; nextSince: number };
+
+        const start = (await pull(0)).nextSince;
+        await gate.query('SELECT pg_advisory_lock($1)', [GATE]);
+
+        const first = push(
+          makeRecord(incidentId, { id: HELD_ID, entityId: 'entity-held', functionId: null }),
+        ).then((r) => r);
+        for (let i = 0; ; i++) {
+          const { rows } = await pool.query(
+            `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND NOT granted`,
+            [GATE],
+          );
+          if (rows.length > 0) break;
+          if (i > 100) throw new Error('first push never reached the gate');
+          await new Promise((r) => setTimeout(r, 20));
+        }
+
+        const second = push(
+          makeRecord(incidentId, {
+            id: 'rec-overtaking',
+            entityId: 'entity-overtaking',
+            functionId: null,
+          }),
+        ).then((r) => r);
+        // The second push either finishes (overtaking the first) or waits for it.
+        await Promise.race([second, new Promise((r) => setTimeout(r, 500))]);
+
+        const during = await pull(start);
+        await gate.query('SELECT pg_advisory_unlock($1)', [GATE]);
+        await Promise.all([first, second]);
+        const after = await pull(during.nextSince);
+
+        const seen = [...during.records, ...after.records].map((r) => r.id);
+        expect(seen.sort()).toEqual([HELD_ID, 'rec-overtaking']);
+      } finally {
+        await gate.query('SELECT pg_advisory_unlock_all()');
+        gate.release();
+        await pool.query(
+          'DROP TRIGGER IF EXISTS test_hold_insert ON records; DROP FUNCTION IF EXISTS test_hold_insert();',
+        );
+        await pool.end();
+      }
+    });
+  });
+
   describe('two incidents do not leak', () => {
     let otherIncidentId: string;
 

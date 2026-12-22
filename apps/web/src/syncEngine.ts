@@ -14,7 +14,7 @@
 // local outbox with the server and pulls new records down.
 
 import { LocalStore, type OutboxEntry } from './localStore.js';
-import type { RecordEnvelope } from '@stabsstod/shared';
+import { MAX_PUSH_BYTES, type RecordEnvelope } from '@stabsstod/shared';
 import { uploadPendingBlobs } from './sync/blobUpload.js';
 
 /** Window event fired when the server announces an incident status change. */
@@ -403,11 +403,7 @@ export class SyncEngine {
     const toPush = await this.pendingForIncident();
     if (toPush.length === 0) return;
 
-    const records = toPush.map((e) => e.record);
-
-    for (let i = 0; i < records.length; i += MAX_BATCH) {
-      const batch = records.slice(i, i + MAX_BATCH);
-      const batchEntries = toPush.slice(i, i + MAX_BATCH);
+    for (const batch of await this.toBatches(toPush.map((e) => e.record))) {
       const res = await globalThis.fetch(`${this.baseUrl}/api/sync/push`, {
         method: 'POST',
         credentials: 'include',
@@ -424,7 +420,6 @@ export class SyncEngine {
       for (let j = 0; j < batch.length; j++) {
         const result = body.results[j];
         const recordId = batch[j].id;
-        void batchEntries[j];
 
         if (result.status === 'accepted' || result.status === 'duplicate') {
           await this.store.markOutboxSent(recordId);
@@ -436,6 +431,37 @@ export class SyncEngine {
         }
       }
     }
+  }
+
+  /**
+   * Split the backlog so that no request exceeds the server's limits, on
+   * record count and on body bytes. A record too large to be sent even alone
+   * is parked under "Sync problems" so that it does not block the others.
+   */
+  private async toBatches(records: RecordEnvelope[]): Promise<RecordEnvelope[][]> {
+    const encoder = new TextEncoder();
+    const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+    const emptyBody = bytes({ incidentId: this.incidentId, records: [] });
+
+    const batches: RecordEnvelope[][] = [];
+    let batch: RecordEnvelope[] = [];
+    let size = emptyBody;
+    for (const record of records) {
+      const recordSize = bytes(record) + 1; // + the separating comma
+      if (emptyBody + recordSize > MAX_PUSH_BYTES) {
+        await this.store.markOutboxRejected(record.id, 'record is too large to send');
+        continue;
+      }
+      if (batch.length === MAX_BATCH || size + recordSize > MAX_PUSH_BYTES) {
+        batches.push(batch);
+        batch = [];
+        size = emptyBody;
+      }
+      batch.push(record);
+      size += recordSize;
+    }
+    if (batch.length > 0) batches.push(batch);
+    return batches;
   }
 
   // ---------------------------------------------------------------------------

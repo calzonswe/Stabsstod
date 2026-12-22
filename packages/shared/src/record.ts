@@ -53,6 +53,9 @@ export type RecordEnvelope = z.infer<typeof RecordEnvelopeSchema>;
 
 export type RetractPayload = { reason: string };
 
+/** Largest POST /api/sync/push body the server takes; clients batch to fit. */
+export const MAX_PUSH_BYTES = 1024 * 1024;
+
 /** Create a new record envelope, advancing the caller's HLC state. */
 export function newRecord(opts: {
   entityId: string;

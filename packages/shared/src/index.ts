@@ -1,6 +1,6 @@
 // @stabsstod/shared — pure logic: record model, HLC, materialization, permissions, entity schemas.
 export type { RecordEnvelope, RetractPayload } from './record.js';
-export { EntityType, RecordEnvelopeSchema, newRecord } from './record.js';
+export { EntityType, RecordEnvelopeSchema, newRecord, MAX_PUSH_BYTES } from './record.js';
 export type { HLCState } from './hlc.js';
 export { hlcInitialState, hlcFormat, hlcParse, hlcCompare, hlcTick, hlcReceive } from './hlc.js';
 export type { Materialization } from './materialize.js';

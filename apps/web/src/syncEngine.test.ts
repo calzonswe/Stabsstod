@@ -41,7 +41,13 @@ class MockEventSource {
   entities = makeMockTable();
   meta = makeMockTable();
   blobs = makeMockTable('hash');
+  async transaction(_mode: string, _a: unknown, _b: unknown, fn: () => Promise<void>) {
+    return fn();
+  }
   version() {
+    return this;
+  }
+  upgrade() {
     return this;
   }
   stores() {
@@ -909,5 +915,75 @@ describe('SyncEngine — one incident per engine (B13)', () => {
     } finally {
       await store.close();
     }
+  });
+});
+
+describe('SyncEngine — push batches respect the server body limit', () => {
+  const LIMIT = 1024 * 1024; // Fastify's limit on POST /api/sync/push
+  let sizes: number[];
+  let accepted: Set<string>;
+
+  beforeEach(() => {
+    sizes = [];
+    accepted = new Set();
+    vi.stubGlobal('fetch', async (input: unknown, init?: { body?: string }) => {
+      const url = String(input);
+      if (url.includes('/api/sync/push')) {
+        const body = init!.body!;
+        const bytes = new TextEncoder().encode(body).length;
+        sizes.push(bytes);
+        if (bytes > LIMIT) return new Response('{}', { status: 413 });
+        const { records } = JSON.parse(body) as { records: RecordEnvelope[] };
+        records.forEach((r) => accepted.add(r.id));
+        return Response.json({ results: records.map(() => ({ status: 'accepted' })) });
+      }
+      return Response.json({ records: [], nextSince: 0, hasMore: false });
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const bigRecord = (id: string, chars: number) =>
+    makeRecord({
+      id,
+      entityId: id,
+      // 'å' is two bytes in UTF-8: the limit is in bytes, not characters.
+      payload: {
+        text: 'å'.repeat(chars),
+        category: 'info',
+        eventTime: new Date().toISOString(),
+        visibility: 'incident',
+      },
+    });
+
+  async function syncAll(records: RecordEnvelope[]) {
+    const store = new LocalStore({ userId: 'usera' });
+    for (const r of records) await store.addLocalRecord(r);
+    const engine = new SyncEngine(store, 'usera', INCIDENT, BASE_URL);
+    await engine.runOnce();
+    return store;
+  }
+
+  it('sends a large backlog in several requests, each within the limit', async () => {
+    const records = Array.from({ length: 100 }, (_, i) => bigRecord(`big-${i}`, 6_000));
+    const store = await syncAll(records);
+
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(LIMIT);
+    expect(accepted.size).toBe(100);
+    expect(await store.getOutbox()).toEqual([]);
+  });
+
+  it('parks a record that can never fit and still sends the others', async () => {
+    const store = await syncAll([
+      bigRecord('too-big', 600_000),
+      bigRecord('small', 10),
+    ]);
+
+    expect([...accepted]).toEqual(['small']);
+    const left = await store.getOutbox();
+    expect(left.map((e) => [e.id, e.status])).toEqual([['too-big', 'rejected']]);
+    expect(left[0].reason).toContain('too large');
   });
 });

@@ -23,6 +23,7 @@ import {
   RecordEnvelopeSchema,
   isValidRecordPayload,
   isEntityIdAllowed,
+  MAX_PUSH_BYTES,
 } from '@stabsstod/shared';
 import { sessionId as sessionIdFromAuth } from './auth.js';
 
@@ -197,7 +198,7 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
   // POST /api/sync/push
   // ---------------------------------------------------------------------------
 
-  app.post('/api/sync/push', async (req, reply) => {
+  app.post('/api/sync/push', { bodyLimit: MAX_PUSH_BYTES }, async (req, reply) => {
     const cookies = req.cookies ?? {};
     const sessionUser = await getSessionUser(cookies, pool);
     if (!sessionUser) {
@@ -268,19 +269,21 @@ export function registerSync(app: FastifyInstance, pool: Pool) {
       }
 
       // Type check, permission lookups and insert run in one transaction
-      // under a per-(incident, entity) advisory lock, so two first writes to
-      // the same entity cannot both pass the type check. Applied to every
-      // push, not only reserved ids: it is cheap (the lock is held for one
-      // record, only same-entity writers wait) and closes the same race for
-      // ordinary ids.
+      // under a per-incident advisory lock, held until commit. Two reasons:
+      //   - server_seq must become visible in order. It is assigned at
+      //     insert; if a later number committed first, a client pulling in
+      //     between would move its cursor past the earlier one and never
+      //     receive it.
+      //   - two first writes to the same entity cannot both pass the type
+      //     check.
+      // The lock is held for one record; only writers in the same incident
+      // wait, and pulls never do.
       const client = await pool.connect();
       let result: PushResult;
       let broken: Error | undefined;
       try {
         await client.query('BEGIN');
-        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-          `${incidentId}:${record.entityId}`,
-        ]);
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [incidentId]);
         result = await (async (): Promise<PushResult> => {
           // Idempotency re-check under the lock: a concurrent retry of the same
           // record id must answer 'duplicate', not hit the primary key.

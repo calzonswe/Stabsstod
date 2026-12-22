@@ -90,7 +90,13 @@ class MockDexie {
   meta = new MockTable();
   blobs = new MockTable('hash');
   readNotifications = new MockTable();
+  async transaction(_mode: string, _a: unknown, _b: unknown, fn: () => Promise<void>) {
+    return fn();
+  }
   version(): any {
+    return this;
+  }
+  upgrade(): any {
     return this;
   }
   stores(): any {
