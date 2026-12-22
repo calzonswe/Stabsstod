@@ -62,7 +62,7 @@ describe('renderSnapshotText', () => {
       protectedValues: ['life', 'property'],
     });
     expect(text).toBe(
-      'Vad har hänt: Brand\nNuvarande: Släckt\nKonsekvenser: Rök\nFakta: F\nInnebörd: I\nSlutsats: S\nSkyddsvärden: life_health, environment_economy',
+      'Vad har hänt: Brand\nNuvarande läge: Släckt\nKonsekvenser: Rök\nFakta: F\nInnebörd: I\nSlutsats: S\nSkyddsvärden: life_health, environment_economy',
     );
   });
 
@@ -84,7 +84,7 @@ describe('renderSnapshotText', () => {
 
   it('skips empty sections', () => {
     expect(renderSnapshotText({ current: 'Endast detta' })).toBe(
-      'Nuvarande: Endast detta',
+      'Nuvarande läge: Endast detta',
     );
     expect(renderSnapshotText({})).toBe('');
   });

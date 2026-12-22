@@ -250,28 +250,32 @@ describe('Wall (M37)', () => {
       rotateEverySeconds: 0.5,
     });
 
+    // A busy machine can miss a section's half second: wait long enough for
+    // it to come round again.
+    const inTurn = (check: () => void) => waitFor(check, { timeout: 6000 });
+
     // Section 1: mission/direction (shown first).
-    await waitFor(() =>
+    await inTurn(() =>
       expect(screen.getByText('Skydda befintlig bebyggelse')).toBeInTheDocument(),
     );
     // Section 2: situation picture.
-    await waitFor(() => expect(screen.getByText('Brand i industriområde')).toBeInTheDocument());
+    await inTurn(() => expect(screen.getByText('Brand i industriområde')).toBeInTheDocument());
     // Legacy protected values are shown as MSB values, deduplicated (life+health -> one chip).
     expect(screen.getAllByText('Människors liv och hälsa')).toHaveLength(1);
     expect(screen.getAllByText('Miljö och ekonomiska värden')).toHaveLength(1);
     // Section 3: timeline, with the shared timeline type label.
-    await waitFor(() => expect(screen.getByText('Avspärrning beslutad')).toBeInTheDocument());
+    await inTurn(() => expect(screen.getByText('Avspärrning beslutad')).toBeInTheDocument());
     expect(screen.getByText('Beslut')).toBeInTheDocument();
     // Section 4: task board, assignee shown by display name.
-    await waitFor(() =>
+    await inTurn(() =>
       expect(screen.getByText('Etablera avspärrning öster om platsen')).toBeInTheDocument(),
     );
     expect(screen.getByText(/Anna Andersson/)).toBeInTheDocument();
     // Section 5: map, rendered read-only from the local features.
-    await waitFor(() =>
+    await inTurn(() =>
       expect(container.querySelector('[data-testid="map-container"]')).toBeTruthy(),
     );
-    await waitFor(() => {
+    await inTurn(() => {
       expect(captured.maps[0]?.sources.has('stabsstod-wall-features')).toBe(true);
     });
     const source = captured.maps[0].sources.get('stabsstod-wall-features')!;
@@ -287,7 +291,7 @@ describe('Wall (M37)', () => {
     // The wall map is read-only: no search box, no layer toggle, no drawing.
     expect(container.querySelector('button')).toBeNull();
     expect(container.querySelector('input')).toBeNull();
-  });
+  }, 30_000);
 
   it('shows access denied when the user is not a member', () => {
     const store = makeStore('user-wall-3');

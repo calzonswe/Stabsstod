@@ -67,6 +67,12 @@ describe('MemberEditor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('boom');
   });
 
+  it('picks nobody in advance', () => {
+    renderEditor();
+    expect(screen.getByLabelText('Användare')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Spara' })).toBeDisabled();
+  });
+
   it('calls onCancel', () => {
     const { onCancel } = renderEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Avbryt' }));

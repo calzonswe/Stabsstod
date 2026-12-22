@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../contexts/AuthContext.js';
 import { Dialog } from '../components/Dialog.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
+import { PasswordErrors } from '../components/PasswordErrors.js';
+import { passwordRuleTexts } from '../passwordRules.js';
 
 type UserRow = {
   id: string;
@@ -15,6 +18,13 @@ type UserRow = {
   created_at: string;
 };
 
+/** The new account was refused; the lines say why. */
+class CreateRefused extends Error {
+  constructor(readonly lines: string[]) {
+    super(lines.join(' '));
+  }
+}
+
 async function api(path: string, init?: RequestInit) {
   const res = await fetch(path, { credentials: 'include', ...init });
   if (!res.ok) {
@@ -23,8 +33,106 @@ async function api(path: string, init?: RequestInit) {
   return res.json();
 }
 
+const ACTION =
+  'text-xs border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 text-slate-700 disabled:opacity-50 disabled:cursor-not-allowed';
+
+const FIELD =
+  'w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white disabled:bg-slate-100';
+
+function EditUserDialog({
+  user,
+  isSelf,
+  onClose,
+  onSaved,
+}: {
+  user: UserRow;
+  isSelf: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { t } = useTranslation();
+  const [displayName, setDisplayName] = useState(user.display_name ?? '');
+  const [role, setRole] = useState(user.role);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setFailed(false);
+    try {
+      await api(`/api/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: displayName.trim(), role }),
+      });
+      onSaved();
+    } catch {
+      setFailed(true);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog title={t('users.edit.title', { username: user.username })} onClose={onClose}>
+      <form onSubmit={(e) => void save(e)} className="space-y-3">
+        <div>
+          <label htmlFor="edit-name" className="block text-sm font-medium text-slate-700 mb-1">
+            {t('users.create.displayName')}
+          </label>
+          <input
+            id="edit-name"
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div>
+          <label htmlFor="edit-role" className="block text-sm font-medium text-slate-700 mb-1">
+            {t('users.create.role')}
+          </label>
+          <select
+            id="edit-role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            disabled={isSelf}
+            className={FIELD}
+          >
+            <option value="user">{t('users.create.roleUser')}</option>
+            <option value="admin">{t('users.create.roleAdmin')}</option>
+          </select>
+          {isSelf && <p className="mt-1 text-xs text-slate-500">{t('users.edit.ownRole')}</p>}
+        </div>
+        {failed && (
+          <p role="alert" className="text-sm text-red-600">
+            {t('users.edit.failed')}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
+          >
+            {t('users.reset.cancel')}
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {t('users.edit.save')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 export default function Users() {
   const { t } = useTranslation();
+  const { user: me } = useAuth();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -35,7 +143,9 @@ export default function Users() {
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState('user');
   const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState('');
+  const [createErrors, setCreateErrors] = useState<string[]>([]);
+  const [editFor, setEditFor] = useState<UserRow | null>(null);
+  const [disableFor, setDisableFor] = useState<UserRow | null>(null);
   const [resetFor, setResetFor] = useState<UserRow | null>(null);
   const [resetting, setResetting] = useState(false);
   const [tempResult, setTempResult] = useState<{ username: string; password: string } | null>(null);
@@ -58,11 +168,12 @@ export default function Users() {
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
-    setCreateError('');
+    setCreateErrors([]);
     setCreating(true);
     try {
-      await api('/api/admin/users', {
+      const res = await fetch('/api/admin/users', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: newUsername,
@@ -71,13 +182,20 @@ export default function Users() {
           role: newRole,
         }),
       });
+      if (!res.ok) {
+        const rules = passwordRuleTexts(await res.json().catch(() => null), t);
+        if (rules.length > 0) throw new CreateRefused(rules);
+        throw new CreateRefused([
+          t(res.status === 409 ? 'users.create.usernameTaken' : 'users.create.failed'),
+        ]);
+      }
       setNewUsername('');
       setNewPassword('');
       setNewDisplayName('');
       setNewRole('user');
       await loadUsers();
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'create failed');
+      setCreateErrors(err instanceof CreateRefused ? err.lines : [t('users.create.failed')]);
     } finally {
       setCreating(false);
     }
@@ -117,7 +235,7 @@ export default function Users() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto py-6 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">{t('users.title')}</h1>
@@ -127,7 +245,7 @@ export default function Users() {
 
       {error && <ErrorNotice message={error} onRetry={() => void loadUsers()} />}
 
-      <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
@@ -174,28 +292,33 @@ export default function Users() {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-sm">
-                  <button
-                    onClick={() => toggleDisabled(u.id, u.disabled)}
-                    className={`px-3 py-1 rounded text-sm border ${
-                      u.disabled
-                        ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100'
-                        : 'bg-green-50 text-green-600 border-green-200 hover:bg-green-100'
-                    }`}
-                  >
-                    {u.disabled ? t('users.col.enable') : t('users.col.disable')}
-                  </button>
+                  <span className={u.disabled ? 'text-red-600' : 'text-green-700'}>
+                    {u.disabled ? t('users.col.disabled') : t('users.col.active')}
+                  </span>
                 </td>
                 <td className="px-4 py-3 text-sm">
-                  {u.disabled ? (
-                    <span className="text-red-600">{t('users.col.disabled')}</span>
-                  ) : (
-                    <button
-                      onClick={() => setResetFor(u)}
-                      className="text-xs border border-slate-300 px-2 py-1 rounded hover:bg-slate-100 text-slate-700"
-                    >
-                      {t('users.col.resetPassword')}
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={() => setEditFor(u)} className={ACTION}>
+                      {t('users.col.edit')}
                     </button>
-                  )}
+                    {!u.disabled && (
+                      <button onClick={() => setResetFor(u)} className={ACTION}>
+                        {t('users.col.resetPassword')}
+                      </button>
+                    )}
+                    <button
+                      onClick={() =>
+                        u.disabled ? void toggleDisabled(u.id, true) : setDisableFor(u)
+                      }
+                      disabled={!u.disabled && u.id === me?.id}
+                      title={
+                        !u.disabled && u.id === me?.id ? t('users.disable.notSelf') : undefined
+                      }
+                      className={ACTION}
+                    >
+                      {u.disabled ? t('users.col.enable') : t('users.col.disable')}
+                    </button>
+                  </div>
                 </td>
               </tr>
               ))
@@ -230,6 +353,7 @@ export default function Users() {
               required
               className="w-full px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
             />
+            <p className="mt-1 text-xs text-slate-500">{t('auth.passwordHint')}</p>
           </div>
           <div className="col-span-1 md:col-span-2">
             <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -256,7 +380,7 @@ export default function Users() {
             </select>
           </div>
           <div className="col-span-1 md:col-span-4">
-            {createError && <p className="text-sm text-red-600">{createError}</p>}
+            <PasswordErrors lines={createErrors} />
             <button
               type="submit"
               disabled={creating}
@@ -267,6 +391,46 @@ export default function Users() {
           </div>
         </form>
       </div>
+
+      {editFor && (
+        <EditUserDialog
+          user={editFor}
+          isSelf={editFor.id === me?.id}
+          onClose={() => setEditFor(null)}
+          onSaved={() => {
+            setEditFor(null);
+            void loadUsers();
+          }}
+        />
+      )}
+
+      {/* Deactivate confirm dialog */}
+      {disableFor && (
+        <Dialog title={t('users.disable.confirmTitle')} onClose={() => setDisableFor(null)}>
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">
+              {t('users.disable.confirm', { username: disableFor.username })}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDisableFor(null)}
+                className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
+              >
+                {t('users.reset.cancel')}
+              </button>
+              <button
+                onClick={() => {
+                  setDisableFor(null);
+                  void toggleDisabled(disableFor.id, false);
+                }}
+                className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700"
+              >
+                {t('users.col.disable')}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
 
       {/* Reset password confirm dialog */}
       {resetFor && (

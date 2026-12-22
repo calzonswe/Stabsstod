@@ -3,10 +3,194 @@
 
 @theme {
   --font-sans: 'Inter Variable', 'Inter var', ui-sans-serif, system-ui, sans-serif;
+
+  /* Text and surfaces get their own variables, so the dark theme below can
+     change them without touching solid buttons, which use the same shades
+     (bg-red-600 with white text) and keep their colours. */
+  --background-color-white: #fff;
+  --border-color-indigo-600: var(--color-indigo-600);
+  --text-color-slate-400: var(--color-slate-400);
+  --text-color-slate-500: var(--color-slate-500);
+  --text-color-slate-600: var(--color-slate-600);
+  --text-color-slate-700: var(--color-slate-700);
+  --text-color-slate-800: var(--color-slate-800);
+  --text-color-slate-900: var(--color-slate-900);
+  --text-color-red-600: var(--color-red-600);
+  --text-color-red-700: var(--color-red-700);
+  --text-color-red-800: var(--color-red-800);
+  --text-color-red-900: var(--color-red-900);
+  --text-color-orange-600: var(--color-orange-600);
+  --text-color-orange-700: var(--color-orange-700);
+  --text-color-orange-800: var(--color-orange-800);
+  --text-color-orange-900: var(--color-orange-900);
+  --text-color-amber-600: var(--color-amber-600);
+  --text-color-amber-700: var(--color-amber-700);
+  --text-color-amber-800: var(--color-amber-800);
+  --text-color-amber-900: var(--color-amber-900);
+  --text-color-green-600: var(--color-green-600);
+  --text-color-green-700: var(--color-green-700);
+  --text-color-green-800: var(--color-green-800);
+  --text-color-green-900: var(--color-green-900);
+  --text-color-emerald-600: var(--color-emerald-600);
+  --text-color-emerald-700: var(--color-emerald-700);
+  --text-color-emerald-800: var(--color-emerald-800);
+  --text-color-emerald-900: var(--color-emerald-900);
+  --text-color-sky-600: var(--color-sky-600);
+  --text-color-sky-700: var(--color-sky-700);
+  --text-color-sky-800: var(--color-sky-800);
+  --text-color-sky-900: var(--color-sky-900);
+  --text-color-blue-600: var(--color-blue-600);
+  --text-color-blue-700: var(--color-blue-700);
+  --text-color-blue-800: var(--color-blue-800);
+  --text-color-blue-900: var(--color-blue-900);
+  --text-color-indigo-600: var(--color-indigo-600);
+  --text-color-indigo-700: var(--color-indigo-700);
+  --text-color-indigo-800: var(--color-indigo-800);
+  --text-color-indigo-900: var(--color-indigo-900);
+  --text-color-rose-600: var(--color-rose-600);
+  --text-color-rose-700: var(--color-rose-700);
+  --text-color-rose-800: var(--color-rose-800);
+  --text-color-rose-900: var(--color-rose-900);
+}
+
+:root {
+  color-scheme: light;
 }
 
 body {
   margin: 0;
   font-family: var(--font-sans);
-  color: var(--slate-900);
+  color: var(--text-color-slate-900);
+  background-color: var(--background-color-white);
+}
+
+/* Dark theme (theme.ts sets data-theme). Screen only: reports print on white.
+   - surfaces: white and slate 50-400 become dark, lightest shade darkest;
+   - text: the shades swap ends, so "darker" still means "stands out more";
+   - tints (red-50 ...): the hue mixed into the dark surface. */
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+
+    --background-color-white: #0f172a;
+    --color-slate-50: #172136;
+    --color-slate-100: #1e2a40;
+    --color-slate-200: #2c3a52;
+    --color-slate-300: #5b6b84;
+    --color-slate-400: #7c8ba1;
+    --border-color-indigo-600: var(--color-indigo-400);
+
+    --text-color-slate-900: #f1f5f9;
+    --text-color-slate-800: #e2e8f0;
+    --text-color-slate-700: #cbd5e1;
+    --text-color-slate-600: #b3bfce;
+    --text-color-slate-500: #9aa8bb;
+    --text-color-slate-400: #8593a8;
+
+    --color-red-50: color-mix(in oklab, var(--color-red-500) 12%, #0f172a);
+    --color-red-100: color-mix(in oklab, var(--color-red-500) 22%, #0f172a);
+    --color-red-200: color-mix(in oklab, var(--color-red-500) 34%, #0f172a);
+    --color-red-300: color-mix(in oklab, var(--color-red-500) 48%, #0f172a);
+
+    --color-orange-50: color-mix(in oklab, var(--color-orange-500) 12%, #0f172a);
+    --color-orange-100: color-mix(in oklab, var(--color-orange-500) 22%, #0f172a);
+    --color-orange-200: color-mix(in oklab, var(--color-orange-500) 34%, #0f172a);
+    --color-orange-300: color-mix(in oklab, var(--color-orange-500) 48%, #0f172a);
+
+    --color-amber-50: color-mix(in oklab, var(--color-amber-500) 12%, #0f172a);
+    --color-amber-100: color-mix(in oklab, var(--color-amber-500) 22%, #0f172a);
+    --color-amber-200: color-mix(in oklab, var(--color-amber-500) 34%, #0f172a);
+    --color-amber-300: color-mix(in oklab, var(--color-amber-500) 48%, #0f172a);
+
+    --color-green-50: color-mix(in oklab, var(--color-green-500) 12%, #0f172a);
+    --color-green-100: color-mix(in oklab, var(--color-green-500) 22%, #0f172a);
+    --color-green-200: color-mix(in oklab, var(--color-green-500) 34%, #0f172a);
+    --color-green-300: color-mix(in oklab, var(--color-green-500) 48%, #0f172a);
+
+    --color-emerald-50: color-mix(in oklab, var(--color-emerald-500) 12%, #0f172a);
+    --color-emerald-100: color-mix(in oklab, var(--color-emerald-500) 22%, #0f172a);
+    --color-emerald-200: color-mix(in oklab, var(--color-emerald-500) 34%, #0f172a);
+    --color-emerald-300: color-mix(in oklab, var(--color-emerald-500) 48%, #0f172a);
+
+    --color-sky-50: color-mix(in oklab, var(--color-sky-500) 12%, #0f172a);
+    --color-sky-100: color-mix(in oklab, var(--color-sky-500) 22%, #0f172a);
+    --color-sky-200: color-mix(in oklab, var(--color-sky-500) 34%, #0f172a);
+    --color-sky-300: color-mix(in oklab, var(--color-sky-500) 48%, #0f172a);
+
+    --color-blue-50: color-mix(in oklab, var(--color-blue-500) 12%, #0f172a);
+    --color-blue-100: color-mix(in oklab, var(--color-blue-500) 22%, #0f172a);
+    --color-blue-200: color-mix(in oklab, var(--color-blue-500) 34%, #0f172a);
+    --color-blue-300: color-mix(in oklab, var(--color-blue-500) 48%, #0f172a);
+
+    --color-indigo-50: color-mix(in oklab, var(--color-indigo-500) 12%, #0f172a);
+    --color-indigo-100: color-mix(in oklab, var(--color-indigo-500) 22%, #0f172a);
+    --color-indigo-200: color-mix(in oklab, var(--color-indigo-500) 34%, #0f172a);
+    --color-indigo-300: color-mix(in oklab, var(--color-indigo-500) 48%, #0f172a);
+
+    --color-rose-50: color-mix(in oklab, var(--color-rose-500) 12%, #0f172a);
+    --color-rose-100: color-mix(in oklab, var(--color-rose-500) 22%, #0f172a);
+    --color-rose-200: color-mix(in oklab, var(--color-rose-500) 34%, #0f172a);
+    --color-rose-300: color-mix(in oklab, var(--color-rose-500) 48%, #0f172a);
+
+    --text-color-red-600: #f87171;
+    --text-color-red-700: #fca5a5;
+    --text-color-red-800: #fecaca;
+    --text-color-red-900: #fee2e2;
+
+    --text-color-orange-600: #fb923c;
+    --text-color-orange-700: #fdba74;
+    --text-color-orange-800: #fed7aa;
+    --text-color-orange-900: #ffedd5;
+
+    --text-color-amber-600: #fbbf24;
+    --text-color-amber-700: #fcd34d;
+    --text-color-amber-800: #fde68a;
+    --text-color-amber-900: #fef3c7;
+
+    --text-color-green-600: #4ade80;
+    --text-color-green-700: #86efac;
+    --text-color-green-800: #bbf7d0;
+    --text-color-green-900: #dcfce7;
+
+    --text-color-emerald-600: #34d399;
+    --text-color-emerald-700: #6ee7b7;
+    --text-color-emerald-800: #a7f3d0;
+    --text-color-emerald-900: #d1fae5;
+
+    --text-color-sky-600: #38bdf8;
+    --text-color-sky-700: #7dd3fc;
+    --text-color-sky-800: #bae6fd;
+    --text-color-sky-900: #e0f2fe;
+
+    --text-color-blue-600: #60a5fa;
+    --text-color-blue-700: #93c5fd;
+    --text-color-blue-800: #bfdbfe;
+    --text-color-blue-900: #dbeafe;
+
+    --text-color-indigo-600: #9aa5fb;
+    --text-color-indigo-700: #b4bdfd;
+    --text-color-indigo-800: #c7d2fe;
+    --text-color-indigo-900: #e0e7ff;
+
+    --text-color-rose-600: #fb7185;
+    --text-color-rose-700: #fda4af;
+    --text-color-rose-800: #fecdd3;
+    --text-color-rose-900: #ffe4e6;
+  }
+
+  /* Before the script has set the theme: no white flash on a dark device. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) {
+      background-color: #0f172a;
+    }
+    :root:not([data-theme]) body {
+      background-color: transparent;
+    }
+  }
+
+  /* The map library's own boxes stay white, so their text stays dark. */
+  .maplibregl-ctrl,
+  .maplibregl-popup-content {
+    color: #0f172a;
+  }
 }

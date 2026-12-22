@@ -5,7 +5,7 @@
 // is kept; owner filter works.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
@@ -14,7 +14,7 @@ import { LocalStore } from '../localStore.js';
 import { canPushRecord, newRecord, materializeOne, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { member, metaWrapper } from '../testMeta.js';
-import { seedRetracted } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
 import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m17';
@@ -32,6 +32,73 @@ function makeStore(userId: string): LocalStore {
 afterEach(cleanup);
 
 describe('FactBoard (status transitions and history)', () => {
+  it('"Besvarad" asks for the answer and keeps it with the question', async () => {
+    const store = makeStore('user-fact-answer');
+    const [need] = await seedConcurrentVersions(store, {
+      entityId: 'need-1',
+      entityType: 'fact_item',
+      incidentId: INCIDENT,
+      payloads: [{ text: 'Hur många boende?', status: 'info_need', source: 'Kommunen' }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Besvarad' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Hur många boende?');
+    const save = within(dialog).getByRole('button', { name: 'Spara svar' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Svar'), { target: { value: '40 personer' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('Hur många boende? – 40 personer')).toBeInTheDocument();
+    const latest = materializeOne(await store.getRecordsByEntity('need-1'), 'need-1')!.current!;
+    expect(latest.payload).toEqual({
+      text: 'Hur många boende? – 40 personer',
+      status: 'verified',
+      source: 'Kommunen',
+    });
+    expect(latest.parentIds).toEqual([need!.id]);
+  });
+
+  it.each(['assumption', 'info_need', 'verified'])('a card with status %s can be retracted', async (status) => {
+    const store = makeStore(`user-fact-retract-${status}`);
+    await seedConcurrentVersions(store, {
+      entityId: `f-${status}`,
+      entityType: 'fact_item',
+      incidentId: INCIDENT,
+      payloads: [{ text: 'Post', status }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    expect(await screen.findByRole('button', { name: 'Återkalla' })).toBeInTheDocument();
+  });
+
+  it('links a log entry by picking it, and shows what it says', async () => {
+    const store = makeStore('user-fact-link');
+    await seedConcurrentVersions(store, {
+      entityId: 'log-1',
+      entityType: 'log_entry',
+      incidentId: INCIDENT,
+      payloads: [{ text: 'Bron stängd', category: 'event', eventTime: '2026-12-22T10:00:00Z' }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <FactBoard store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Ny post' }));
+    fireEvent.change(screen.getByPlaceholderText('Beskriv faktumet eller antagandet'), { target: { value: 'Omväg krävs' } });
+    await screen.findByRole('option', { name: /Bron stängd/ });
+    fireEvent.change(screen.getByLabelText('Kopplad loggpost'), { target: { value: 'log-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }));
+    expect(await screen.findByText('Kopplad loggpost: Bron stängd')).toBeInTheDocument();
+  });
+
   it('a retracted item shows its reason and the toggle hides it (D5)', async () => {
     const store = makeStore('user-m17-d5');
     await seedRetracted(store, {

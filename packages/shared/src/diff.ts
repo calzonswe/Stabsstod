@@ -74,7 +74,7 @@ export type SnapshotTextLabels = {
 /** Default (Swedish) section labels; the UI passes translated ones (M18). */
 export const DEFAULT_SNAPSHOT_LABELS: SnapshotTextLabels = {
   whatHappened: 'Vad har hänt',
-  current: 'Nuvarande',
+  current: 'Nuvarande läge',
   consequences: 'Konsekvenser',
   fakta: 'Fakta',
   innebord: 'Innebörd',

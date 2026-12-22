@@ -24,6 +24,9 @@ import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 import { retractReasonOf } from '../conflictVisibility.js';
+import { shortTitle, useLinkTargets } from '../linkTargets.js';
+
+const LOG_ENTRY = ['log_entry'] as const;
 
 export interface FactBoardProps {
   store: LocalStore | null;
@@ -68,6 +71,8 @@ export default function FactBoard({
     [t],
   );
 
+  const logEntries = useLinkTargets(store, incidentId, LOG_ENTRY);
+
   const [showForm, setShowForm] = useState(false);
   const [text, setText] = useState('');
   const [status, setStatus] = useState<FactStatus>('assumption');
@@ -79,6 +84,8 @@ export default function FactBoard({
   const [functionFilter, setFunctionFilter] = useState('');
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
+  const [answerFor, setAnswerFor] = useState<FactItemView | null>(null);
+  const [answer, setAnswer] = useState('');
 
   const owners = useMemo(
     () => Array.from(new Set(facts.map((f) => f.lastPut?.authorId ?? ''))).filter(Boolean),
@@ -205,12 +212,20 @@ export default function FactBoard({
               <span className="block text-xs font-medium text-slate-600 mb-1">
                 {t('facts.form.logLink')}
               </span>
-              <input
-                type="text"
+              <select
                 value={logEntryId}
                 onChange={(e) => setLogEntryId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              />
+              >
+                <option value="">{t('facts.form.noLogLink')}</option>
+                {logEntries
+                  .filter((l) => !l.retracted)
+                  .map((l) => (
+                    <option key={l.entityId} value={l.entityId}>
+                      {shortTitle(l.title)}
+                    </option>
+                  ))}
+              </select>
             </label>
           </div>
           <div className="flex justify-end">
@@ -282,6 +297,13 @@ export default function FactBoard({
                       canChangeStatus={canEditEntity(actor, 'fact_item', fact, undefined, incidentStatus)}
                       canRetract={canRetractEntity(actor, 'fact_item', fact, incidentStatus)}
                       onChangeStatus={(s) => void changeStatus(fact.entityId, s)}
+                      logEntryTitle={
+                        logEntries.find((l) => l.entityId === linkedLogId(fact))?.title
+                      }
+                      onAnswer={() => {
+                        setAnswerFor(fact);
+                        setAnswer('');
+                      }}
                       onRetract={() => {
                         setRetractFor(fact.entityId);
                         setRetractReason('');
@@ -303,6 +325,53 @@ export default function FactBoard({
           );
         })}
       </div>
+
+      {/* An information need is answered with words, not just a new colour. */}
+      {answerFor && (
+        <Dialog title={t('facts.answer.title')} onClose={() => setAnswerFor(null)}>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!answer.trim()) return;
+              void changeStatus(answerFor.entityId, 'verified', answer.trim());
+              setAnswerFor(null);
+            }}
+          >
+            <p className="text-sm text-slate-900">
+              {(answerFor.lastPut?.payload as { text?: string } | undefined)?.text}
+            </p>
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {t('facts.answer.label')}
+              </span>
+              <textarea
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                rows={3}
+                className="w-full px-3 py-2 border border-slate-300 rounded text-sm"
+              />
+            </label>
+            <p className="text-xs text-slate-500">{t('facts.answer.hint')}</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAnswerFor(null)}
+                className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
+              >
+                {t('facts.retract.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={!answer.trim()}
+                className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {t('facts.answer.save')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
 
       {/* Retract dialog */}
       {retractFor && (
@@ -339,12 +408,18 @@ export default function FactBoard({
   );
 }
 
+function linkedLogId(fact: FactItemView): string | undefined {
+  return (fact.lastPut?.payload as { logEntryId?: string } | undefined)?.logEntryId;
+}
+
 function FactCard({
   fact,
   columnStatus,
   canChangeStatus,
   canRetract,
+  logEntryTitle,
   onChangeStatus,
+  onAnswer,
   onRetract,
   actions,
 }: {
@@ -352,7 +427,10 @@ function FactCard({
   columnStatus: FactStatus;
   canChangeStatus: boolean;
   canRetract: boolean;
+  /** What the linked log entry says; undefined when it is not on this device. */
+  logEntryTitle: string | undefined;
   onChangeStatus: (status: FactStatus) => void;
+  onAnswer: () => void;
   onRetract: () => void;
   actions: ReactNode;
 }) {
@@ -368,7 +446,7 @@ function FactCard({
 
   return (
     <div
-      className={`bg-white border rounded p-3 shadow-sm ${
+      className={`bg-white border border-slate-200 rounded p-3 shadow-sm ${
         isRefuted || fact.retracted ? 'opacity-70' : ''
       }`}
     >
@@ -386,7 +464,9 @@ function FactCard({
         {payload?.source && <span>· {payload.source}</span>}
         {payload?.logEntryId && (
           <span>
-            · <span className="underline">{t('facts.linkedLog')}</span>
+            {logEntryTitle
+              ? t('facts.linkedLogTitle', { title: shortTitle(logEntryTitle) })
+              : t('facts.linkedLog')}
           </span>
         )}
         {actions}
@@ -411,13 +491,13 @@ function FactCard({
         )}
         {columnStatus === 'info_need' && !fact.retracted && canChangeStatus && (
           <button
-            onClick={() => onChangeStatus('verified')}
+            onClick={onAnswer}
             className="px-2 py-0.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
           >
             {t('facts.action.answered')}
           </button>
         )}
-        {columnStatus === 'verified' && !fact.retracted && canRetract && (
+        {!fact.retracted && canRetract && (
           <button
             onClick={onRetract}
             className="px-2 py-0.5 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"

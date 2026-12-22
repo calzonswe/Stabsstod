@@ -669,9 +669,8 @@ function ActorGraph({ actors }: ActorGraphProps) {
               x={mid.x}
               y={mid.y - 4}
               textAnchor="middle"
-              fill="#475569"
+              className="fill-(--text-color-slate-600) stroke-(--background-color-white)"
               fontSize={11}
-              stroke="white"
               strokeWidth={4}
               paintOrder="stroke"
             >
@@ -694,7 +693,7 @@ function ActorGraph({ actors }: ActorGraphProps) {
             x={points[i].x}
             y={points[i].y + GRAPH.nodeRadius + 16}
             textAnchor="middle"
-            fill="#334155"
+            className="fill-(--text-color-slate-700)"
             fontSize={12}
           >
             {truncate(a.payload.name, 18)}

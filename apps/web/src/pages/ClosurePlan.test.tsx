@@ -45,6 +45,24 @@ describe('ClosurePlan (B9)', () => {
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 
+  it('shows translated status and actions, and no unfilled placeholder in the form', async () => {
+    const store = new LocalStore({ userId: 'user-closure-labels' });
+    await seedConcurrentVersions(store, {
+      entityId: `closure-plan-${INCIDENT}`,
+      entityType: 'closure_plan',
+      incidentId: INCIDENT,
+      payloads: [{ items: [{ what: 'Loggbok', action: 'archive', owner: 'Karin' }], status: 'draft' }],
+    });
+    component(store);
+    expect(await screen.findByText('Arkivera')).toBeInTheDocument();
+    expect(screen.getByText('Utkast')).toBeInTheDocument();
+    expect(screen.queryByText('draft')).toBeNull();
+    expect(screen.queryByText('archive')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Redigera' }));
+    expect(screen.getByText('Kungjord')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('{{');
+  });
+
   it('a save after an existing version is a child of it, not a new head', async () => {
     const store = new LocalStore({ userId: 'user-closure-b9-2' });
     const entityId = `closure-plan-${INCIDENT}`;

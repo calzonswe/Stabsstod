@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { type Actor, type IncidentRole } from '@stabsstod/shared';
+import { loadActiveUsers, type PickableUser } from '../users.js';
 import MemberEditor from './MemberEditor.js';
 import Logbook from './Logbook.js';
 import FactBoard from './FactBoard.js';
@@ -89,6 +90,17 @@ const TABS: { id: TabId; labelKey: string }[] = [
   { id: 'reports', labelKey: 'incidents.workspace.reports' },
 ];
 
+type StaffSection = 'briefings' | 'shifts' | 'actors' | 'resources' | 'attachments' | 'people';
+
+const STAFF_SECTIONS: { id: StaffSection; labelKey: string }[] = [
+  { id: 'briefings', labelKey: 'incidents.staff.briefings' },
+  { id: 'shifts', labelKey: 'incidents.staff.shifts' },
+  { id: 'actors', labelKey: 'incidents.staff.actors' },
+  { id: 'resources', labelKey: 'incidents.staff.resources' },
+  { id: 'attachments', labelKey: 'incidents.staff.attachments' },
+  { id: 'people', labelKey: 'incidents.staff.people' },
+];
+
 function formatElapsed(startedAt: string | null, now: number): string {
   if (!startedAt) return '--:--:--';
   const start = new Date(startedAt).getTime();
@@ -106,7 +118,7 @@ export default function IncidentWorkspace() {
   const { id } = useParams<{ id: string }>();
   const now = useNow(1000); // ticking elapsed-time counter
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   // D5 fix round 1: apply status changes announced by the server live.
   useIncidentStatusUpdates(id, (status) =>
@@ -119,13 +131,14 @@ export default function IncidentWorkspace() {
   const [saveError, setSaveError] = useState('');
   // B5: admin-only member editor. 'new' = add form, otherwise the edited user id.
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [allUsers, setAllUsers] = useState<
-    { id: string; username: string; displayName: string | null }[]
-  >([]);
-  // M33: deep-linkable tab (?tab=staff) so the function home's "prepare my
-  // report" shortcut can open the briefings/shifts staff tab directly.
-  const initialTab = TABS.find((tab) => tab.id === searchParams.get('tab'))?.id ?? 'situation';
-  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
+  const [allUsers, setAllUsers] = useState<PickableUser[]>([]);
+  // The open tab (and the part of the Stab tab) is in the URL: links, reload
+  // and the browser's back button all lead to the right place.
+  const activeTab = TABS.find((tab) => tab.id === searchParams.get('tab'))?.id ?? 'situation';
+  const activeSection =
+    STAFF_SECTIONS.find((s) => s.id === searchParams.get('section'))?.id ?? 'briefings';
+  const openTab = (tab: TabId) => setSearchParams({ tab });
+  const openSection = (section: StaffSection) => setSearchParams({ tab: 'staff', section });
   // B2: the shared per-incident store (synced by IncidentSyncProvider).
   const { store: localStore } = useIncidentSync();
   const meta = useIncidentMeta();
@@ -216,17 +229,9 @@ export default function IncidentWorkspace() {
   // only they load the user list.
   useEffect(() => {
     if (!isAdmin) return;
-    api('/api/admin/users')
-      .then((data) =>
-        setAllUsers(
-          (data.users as ((typeof allUsers)[number] & { disabled?: boolean })[]).filter(
-            (u) => !u.disabled,
-          ),
-        ),
-      )
-      .catch((err) =>
-        setSaveError(err instanceof Error ? err.message : t('members.usersLoadFailed')),
-      );
+    loadActiveUsers()
+      .then(setAllUsers)
+      .catch(() => setSaveError(t('members.usersLoadFailed')));
   }, [isAdmin]);
 
   // M32/M33: role-specific landing page —
@@ -235,9 +240,10 @@ export default function IncidentWorkspace() {
   // Each redirect happens once per browser session per incident (a
   // sessionStorage flag, read synchronously during render so the workspace
   // never flashes first), which keeps the workspace reachable via the
-  // landing page's "Tillbaka" link without a redirect loop.
+  // landing page's link without a redirect loop. A URL that names a tab is
+  // always followed.
   let landing: { path: string; flag: string } | null = null;
-  if (incident) {
+  if (incident && !searchParams.has('tab')) {
     const landingPath = isChiefOrDeputy
       ? `/incidents/${incident.id}/dashboard`
       : `/incidents/${incident.id}/home`;
@@ -289,9 +295,9 @@ export default function IncidentWorkspace() {
   return (
     <div className="max-w-7xl mx-auto py-6 space-y-6">
       {/* Header */}
-      <header className="border-b border-slate-200 bg-white px-4 py-3 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+      <header className="border-b border-slate-200 bg-white px-4 py-3 md:sticky md:top-0 z-10">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-4">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900">{incident.name}</h1>
             <span
               className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -305,7 +311,7 @@ export default function IncidentWorkspace() {
               {t(`incidents.status.${incident.status}`, { defaultValue: incident.status })}
             </span>
           </div>
-          <div className="flex flex-col lg:flex-row items-center gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <div className="flex items-center gap-2 text-slate-600">
               <span className="font-medium">{t('incidents.header.myFunction')}</span>
               <span>
@@ -320,10 +326,12 @@ export default function IncidentWorkspace() {
                   : '—'}
               </span>
             </div>
-            <div className="flex items-center gap-2 text-slate-600">
-              <span className="font-medium">{t('incidents.header.elapsed')}</span>
-              <span>{elapsed}</span>
-            </div>
+            {incident.status !== 'closed' && (
+              <div className="flex items-center gap-2 text-slate-600">
+                <span className="font-medium">{t('incidents.header.elapsed')}</span>
+                <span>{elapsed}</span>
+              </div>
+            )}
             <Link
               to={`/incidents/${incident.id}/dashboard`}
               className="text-indigo-600 hover:text-indigo-700"
@@ -341,7 +349,11 @@ export default function IncidentWorkspace() {
               <NotificationBell
                 store={localStore}
                 incidentId={id!}
-                me={{ userId: user.id, functionIds: myMember?.functionIds ?? [] }}
+                me={{
+                  userId: user.id,
+                  functionIds: myMember?.functionIds ?? [],
+                  role: incident.role as IncidentRole,
+                }}
               />
             )}
           </div>
@@ -350,14 +362,15 @@ export default function IncidentWorkspace() {
 
       {/* Navigation tabs */}
       <nav className="border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col md:flex-row gap-1 overflow-x-auto">
+        <div className="max-w-7xl mx-auto px-4 flex gap-1 overflow-x-auto">
           {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`py-3 px-4 text-sm font-medium border-b-2 transition-colors ${
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => openTab(tab.id)}
+                className={`shrink-0 whitespace-nowrap py-3 px-4 text-sm font-medium border-b-2 transition-colors ${
                   isActive
                     ? 'border-indigo-600 text-indigo-600 bg-indigo-50'
                     : 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -412,7 +425,7 @@ export default function IncidentWorkspace() {
               actor={actor}
               incidentStatus={incident.status}
               functions={functions}
-              onTaskClick={() => setActiveTab('coordination')}
+              onTaskClick={() => openTab('coordination')}
             />
           </>
         )}
@@ -432,7 +445,7 @@ export default function IncidentWorkspace() {
               actor={actor}
               incidentStatus={incident.status}
               functions={functions}
-              onNavigate={(tab) => setActiveTab(tab)}
+              onNavigate={(tab) => openTab(tab)}
             />
           </>
         )}
@@ -471,8 +484,9 @@ export default function IncidentWorkspace() {
             <h2 className="text-lg font-semibold text-slate-900 mb-4">
               {t('incidents.workspace.map')}
             </h2>
-            {/* Tall enough to draw on, with the tools and panels on top. */}
-            <div className="h-[70vh] min-h-96 w-full">
+            {/* Tall enough to draw on, but never taller than what is left of the
+                screen below the headers, so the panels on it fit. */}
+            <div className="h-[calc(100dvh-22rem)] max-h-[70vh] min-h-96 w-full">
               <LoadErrorBoundary>
                 <Suspense fallback={<PageLoading />}>
                   <Map
@@ -490,53 +504,81 @@ export default function IncidentWorkspace() {
         )}
         {activeTab === 'staff' && (
           <div className="space-y-4">
+            <nav aria-label={t('incidents.workspace.staff')} className="flex flex-wrap gap-2">
+              {STAFF_SECTIONS.map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  aria-current={activeSection === sec.id ? 'true' : undefined}
+                  onClick={() => openSection(sec.id)}
+                  className={`px-3 py-1.5 text-sm rounded border ${
+                    activeSection === sec.id
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700 font-medium'
+                      : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {t(sec.labelKey)}
+                </button>
+              ))}
+            </nav>
+            {activeSection !== 'people' && (
             <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
-              <h2 className="text-lg font-semibold text-slate-900 mb-4">
-                {t('incidents.workspace.staff')}
-              </h2>
-              <Briefings
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                functions={functions}
-                incidentStatus={incident.status}
-              />
-              <Shifts
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                functions={functions}
-                incidentStatus={incident.status}
-                members={members}
-              />
-              <Actors
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                incidentStatus={incident.status}
-                functions={functions}
-              />
-              <Resources
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                functions={functions}
-                incidentStatus={incident.status}
-                members={members}
-              />
-              <Attachments
-                store={localStore}
-                incidentId={id!}
-                authorId={user?.id ?? ''}
-                actor={actor}
-                incidentStatus={incident.status}
-                functions={functions}
-              />
+              {activeSection === 'briefings' && (
+                <Briefings
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  functions={functions}
+                  incidentStatus={incident.status}
+                />
+              )}
+              {activeSection === 'shifts' && (
+                <Shifts
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  functions={functions}
+                  incidentStatus={incident.status}
+                  members={members}
+                />
+              )}
+              {activeSection === 'actors' && (
+                <Actors
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  incidentStatus={incident.status}
+                  functions={functions}
+                />
+              )}
+              {activeSection === 'resources' && (
+                <Resources
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  functions={functions}
+                  incidentStatus={incident.status}
+                  members={members}
+                />
+              )}
+              {activeSection === 'attachments' && (
+                <Attachments
+                  store={localStore}
+                  incidentId={id!}
+                  authorId={user?.id ?? ''}
+                  actor={actor}
+                  incidentStatus={incident.status}
+                  functions={functions}
+                />
+              )}
             </div>
+            )}
+            {activeSection === 'people' && (
+              <>
             {/* Functions and members: only on the Stab tab (D4) */}
             <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
               <h2 className="text-lg font-semibold text-slate-900 mb-4">
@@ -545,7 +587,6 @@ export default function IncidentWorkspace() {
               <div className="space-y-3">
                 {functions.map((f) => (
                   <div key={f.id} className="flex items-center gap-4">
-                    <span className="w-20 text-sm text-slate-600 font-medium">{f.name}</span>
                     {(isChiefOrDeputy || isAdmin) && incident.status !== 'closed' ? (
                       <input
                         type="text"
@@ -557,9 +598,12 @@ export default function IncidentWorkspace() {
                         className="flex-1 px-3 py-2 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white"
                       />
                     ) : (
-                      <span className="text-sm text-slate-500">
-                        {t('incidents.detail.viewOnly')}
-                      </span>
+                      <>
+                        <span className="text-sm text-slate-900 font-medium">{f.name}</span>
+                        <span className="text-sm text-slate-500">
+                          {t('incidents.detail.viewOnly')}
+                        </span>
+                      </>
                     )}
                   </div>
                 ))}
@@ -581,7 +625,7 @@ export default function IncidentWorkspace() {
                         {t('incidents.col.displayName')}
                       </th>
                       <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
-                        {t('incidents.col.role')}
+                        {t('incidents.col.memberRole')}
                       </th>
                       <th scope="col" className="px-4 py-3 text-sm font-semibold text-slate-600">
                         {t('incidents.col.functions')}
@@ -677,6 +721,8 @@ export default function IncidentWorkspace() {
                   />
                 )}
               </div>
+            )}
+              </>
             )}
           </div>
         )}

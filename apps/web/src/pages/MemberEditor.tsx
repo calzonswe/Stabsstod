@@ -1,6 +1,5 @@
 // B5: edit one incident member — user, role and staff functions.
 import { useState } from 'react';
-import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IncidentRole } from '@stabsstod/shared';
 
@@ -10,8 +9,6 @@ export interface MemberEditorProps {
   initial?: { userId: string; role: IncidentRole; functionIds: string[] };
   onSave: (v: { userId: string; role: IncidentRole; functionIds: string[] }) => Promise<void>;
   onCancel: () => void;
-  /** Hide the function checkboxes (the create form: functions don't exist yet). */
-  hideFunctions?: boolean;
 }
 
 export const INCIDENT_ROLES: IncidentRole[] = [
@@ -32,10 +29,9 @@ export default function MemberEditor({
   initial,
   onSave,
   onCancel,
-  hideFunctions = false,
 }: MemberEditorProps) {
   const { t } = useTranslation();
-  const [userId, setUserId] = useState(initial?.userId ?? users[0]?.id ?? '');
+  const [userId, setUserId] = useState(initial?.userId ?? '');
   const [role, setRole] = useState<IncidentRole>(initial?.role ?? 'staff_member');
   const [functionIds, setFunctionIds] = useState<string[]>(initial?.functionIds ?? []);
   const [saving, setSaving] = useState(false);
@@ -47,8 +43,7 @@ export default function MemberEditor({
     setFunctionIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function save() {
     if (!userId) return;
     setSaving(true);
     setError('');
@@ -56,7 +51,7 @@ export default function MemberEditor({
       await onSave({
         userId,
         role,
-        functionIds: functionsDisabled || hideFunctions ? [] : functions.filter((f) => functionIds.includes(f.id)).map((f) => f.id),
+        functionIds: functionsDisabled ? [] : functions.filter((f) => functionIds.includes(f.id)).map((f) => f.id),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : t('members.saveFailed'));
@@ -66,7 +61,9 @@ export default function MemberEditor({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    // Not a <form>: the create page shows this editor inside its own form, and
+    // nested forms make the browser reload the page on save.
+    <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label htmlFor="member-user" className="block text-sm font-medium text-slate-700 mb-1">
@@ -79,6 +76,7 @@ export default function MemberEditor({
             onChange={(e) => setUserId(e.target.value)}
             className={INPUT}
           >
+            {!initial && <option value="">{t('members.pickUser')}</option>}
             {users.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.displayName ? `${u.displayName} (${u.username})` : u.username}
@@ -105,29 +103,27 @@ export default function MemberEditor({
         </div>
       </div>
 
-      {!hideFunctions && (
-        <fieldset>
-          <legend className="block text-sm font-medium text-slate-700 mb-1">
-            {t('members.functions')}
-          </legend>
-          {functionsDisabled && (
-            <p className="text-xs text-slate-500 mb-2">{t('members.observerNoFunctions')}</p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {functions.map((f) => (
-              <label key={f.id} className="flex items-center gap-2 text-sm text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={!functionsDisabled && functionIds.includes(f.id)}
-                  disabled={functionsDisabled}
-                  onChange={() => toggle(f.id)}
-                />
-                {f.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
+      <fieldset>
+        <legend className="block text-sm font-medium text-slate-700 mb-1">
+          {t('members.functions')}
+        </legend>
+        {functionsDisabled && (
+          <p className="text-xs text-slate-500 mb-2">{t('members.observerNoFunctions')}</p>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {functions.map((f) => (
+            <label key={f.id} className="flex items-center gap-2 text-sm text-slate-800">
+              <input
+                type="checkbox"
+                checked={!functionsDisabled && functionIds.includes(f.id)}
+                disabled={functionsDisabled}
+                onChange={() => toggle(f.id)}
+              />
+              {f.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       {error && (
         <p role="alert" className="text-sm text-red-600">
@@ -137,7 +133,8 @@ export default function MemberEditor({
 
       <div className="flex gap-3">
         <button
-          type="submit"
+          type="button"
+          onClick={() => void save()}
           disabled={saving || !userId}
           className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:bg-indigo-200"
         >
@@ -151,6 +148,6 @@ export default function MemberEditor({
           {t('members.cancel')}
         </button>
       </div>
-    </form>
+    </div>
   );
 }

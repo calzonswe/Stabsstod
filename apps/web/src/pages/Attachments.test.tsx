@@ -390,6 +390,26 @@ describe('Attachments write path (B11)', () => {
     expect(screen.queryByText('Ladda upp fil')).toBeNull();
   });
 
+  it('links an attachment to something by picking it, not by typing an id', async () => {
+    const store = new LocalStore({ userId: 'user-link' });
+    const { record } = newRecord({
+      entityId: 'task-77', entityType: 'task', incidentId: INC, parentIds: [], functionId: 'fn-1', authorId: 'user-1',
+      deviceId: 'dev', schemaVersion: 1, createdAtClient: new Date().toISOString(), kind: 'put', state: hlcInitialState(),
+      payload: { title: 'Fyll sandsäckar', assigneeFunctionId: 'fn-1', priority: 'normal', status: 'todo', reportForm: 'none' },
+    });
+    await store.ingestRemoteRecords([record]);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Attachments store={store} incidentId={INC} authorId="user-1" actor={{ userId: 'user-1', incidentId: INC, role: 'chief_of_staff', functionIds: [] }} />
+      </I18nextProvider>,
+    );
+    await screen.findByRole('option', { name: 'Fyll sandsäckar' });
+    fireEvent.change(screen.getByLabelText('Koppla till'), { target: { value: 'task-77' } });
+    const chip = screen.getByRole('button', { name: 'Ta bort koppling: Fyll sandsäckar' });
+    fireEvent.click(chip);
+    expect(screen.queryByRole('button', { name: /Ta bort koppling/ })).toBeNull();
+  });
+
   it('staff with a function: upload form; closed incident: none', async () => {
     renderAs({ role: 'staff_member', functionIds: ['fn-1'] });
     expect(await screen.findByText('Ladda upp fil')).toBeInTheDocument();

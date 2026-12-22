@@ -6,10 +6,14 @@
 //   log.csv        — log entries (CSV)
 //   decisions.csv  — decisions (CSV)
 //   tasks.csv      — tasks (CSV)
+//   facts.csv      — facts, assumptions and information needs (CSV)
+//   situation.csv  — the situation picture, every version (CSV)
 //   attachments/   — the actual attachment files referenced by the incident
 //
 // Generated server-side so the client (possibly offline) does not need to
-// assemble the archive. Every record appears exactly once in records.json.
+// assemble the archive. Every record appears exactly once in records.json,
+// with ids and exact times; the CSV files are for reading, so they carry
+// names and local time.
 
 import type { FastifyInstance } from 'fastify';
 import { Pool } from 'pg';
@@ -26,6 +30,8 @@ const ENTITY_TYPE_ATTACHMENT = 'attachment';
 const ENTITY_TYPE_LOG_ENTRY = 'log_entry';
 const ENTITY_TYPE_DECISION = 'decision';
 const ENTITY_TYPE_TASK = 'task';
+const ENTITY_TYPE_FACT = 'fact_item';
+const ENTITY_TYPE_SITUATION = 'situation_snapshot';
 
 const CHIEF_OR_DEPUTY: Set<string> = new Set(['chief_of_staff', 'deputy_chief']);
 
@@ -130,11 +136,65 @@ export interface AttachmentFile {
   path: string;
 }
 
+/** What the CSV files need to show names and local time instead of ids and UTC. */
+export interface ExportContext {
+  userNames: Map<string, string>;
+  functionNames: Map<string, string>;
+  timeZone: string;
+}
+
+const DEFAULT_TIME_ZONE = 'Europe/Stockholm';
+
+/** The settings value is free text; an unknown zone must not stop the export. */
+function validTimeZone(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: value });
+    return value;
+  } catch {
+    return DEFAULT_TIME_ZONE;
+  }
+}
+
+/** "2026-12-22 18:42:05" in the given time zone; an unreadable value is kept. */
+function localTime(value: unknown, timeZone: string): unknown {
+  if (value === null || value === undefined || value === '') return value;
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return value;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
 /** Build the export ZIP buffer from records and attachment files. */
 export function buildArchive(
   records: ExportRecord[],
   attachments: AttachmentFile[],
+  ctx: ExportContext,
 ): Promise<Buffer> {
+  const at = (value: unknown) => localTime(value, ctx.timeZone);
+  // An id without a name (e.g. a removed account) is shown as it is.
+  const user = (id: unknown) => ctx.userNames.get(String(id)) ?? id;
+  const fn = (id: unknown) => ctx.functionNames.get(String(id)) ?? id;
+  const field = (name: string) => (r: ExportRecord) => payloadField(r.payload, name);
+  const common = [
+    (r: ExportRecord) => r.id,
+    (r: ExportRecord) => r.entityId,
+    (r: ExportRecord) => at(r.createdAtClient),
+    (r: ExportRecord) => user(r.authorId),
+  ];
   return new Promise<Buffer>((resolve, reject) => {
     const archive = new ZipArchive({ zlib: { level: 6 } });
     const chunks: Buffer[] = [];
@@ -164,16 +224,13 @@ export function buildArchive(
 
     archive.append(
       csv(
-        'id,entityId,createdAtClient,authorId,category,eventTime,text',
+        'id,entityId,createdAt,author,category,eventTime,text',
         ENTITY_TYPE_LOG_ENTRY,
         [
-          (r) => r.id,
-          (r) => r.entityId,
-          (r) => r.createdAtClient,
-          (r) => r.authorId,
-          (r) => payloadField(r.payload, 'category'),
-          (r) => payloadField(r.payload, 'eventTime'),
-          (r) => payloadField(r.payload, 'text'),
+          ...common,
+          field('category'),
+          (r) => at(payloadField(r.payload, 'eventTime')),
+          field('text'),
         ],
       ),
       { name: 'log.csv' },
@@ -181,17 +238,14 @@ export function buildArchive(
 
     archive.append(
       csv(
-        'id,entityId,createdAtClient,authorId,text,decidedByUserId,decidedAt,mandate',
+        'id,entityId,createdAt,author,text,decidedBy,decidedAt,mandate',
         ENTITY_TYPE_DECISION,
         [
-          (r) => r.id,
-          (r) => r.entityId,
-          (r) => r.createdAtClient,
-          (r) => r.authorId,
-          (r) => payloadField(r.payload, 'text'),
-          (r) => payloadField(r.payload, 'decidedByUserId'),
-          (r) => payloadField(r.payload, 'decidedAt'),
-          (r) => payloadField(r.payload, 'mandate'),
+          ...common,
+          field('text'),
+          (r) => user(payloadField(r.payload, 'decidedByUserId')),
+          (r) => at(payloadField(r.payload, 'decidedAt')),
+          field('mandate'),
         ],
       ),
       { name: 'decisions.csv' },
@@ -199,24 +253,54 @@ export function buildArchive(
 
     archive.append(
       csv(
-        'id,entityId,createdAtClient,authorId,title,description,assigneeUserId,assigneeFunctionId,due,priority,status,reportForm',
+        'id,entityId,createdAt,author,title,description,assignee,assigneeFunction,due,priority,status,reportForm',
         ENTITY_TYPE_TASK,
         [
-          (r) => r.id,
-          (r) => r.entityId,
-          (r) => r.createdAtClient,
-          (r) => r.authorId,
-          (r) => payloadField(r.payload, 'title'),
-          (r) => payloadField(r.payload, 'description'),
-          (r) => payloadField(r.payload, 'assigneeUserId'),
-          (r) => payloadField(r.payload, 'assigneeFunctionId'),
-          (r) => payloadField(r.payload, 'due'),
-          (r) => payloadField(r.payload, 'priority'),
-          (r) => payloadField(r.payload, 'status'),
-          (r) => payloadField(r.payload, 'reportForm'),
+          ...common,
+          field('title'),
+          field('description'),
+          (r) => user(payloadField(r.payload, 'assigneeUserId')),
+          (r) => fn(payloadField(r.payload, 'assigneeFunctionId')),
+          (r) => at(payloadField(r.payload, 'due')),
+          field('priority'),
+          field('status'),
+          field('reportForm'),
         ],
       ),
       { name: 'tasks.csv' },
+    );
+
+    archive.append(
+      csv('id,entityId,createdAt,author,status,text,source', ENTITY_TYPE_FACT, [
+        ...common,
+        field('status'),
+        field('text'),
+        field('source'),
+      ]),
+      { name: 'facts.csv' },
+    );
+
+    const fis = (name: string) => (r: ExportRecord) =>
+      payloadField(payloadField(r.payload, 'fis'), name);
+    archive.append(
+      csv(
+        'id,entityId,createdAt,author,whatHappened,current,consequences,facts,implications,conclusions,protectedValues',
+        ENTITY_TYPE_SITUATION,
+        [
+          ...common,
+          field('whatHappened'),
+          field('current'),
+          field('consequences'),
+          fis('fakta'),
+          fis('innebord'),
+          fis('slutsats'),
+          (r) => {
+            const values = payloadField(r.payload, 'protectedValues');
+            return Array.isArray(values) ? values.join('; ') : values;
+          },
+        ],
+      ),
+      { name: 'situation.csv' },
     );
 
     for (const { hash, path } of attachments) {
@@ -330,7 +414,16 @@ export function registerExport(app: FastifyInstance, pool: Pool) {
       (msg) => req.log.warn({ incidentId }, msg),
     );
 
-    const zip = await buildArchive(records, attachments);
+    const [users, functions, timeZone] = await Promise.all([
+      pool.query('SELECT id, COALESCE(NULLIF(display_name, \'\'), username) AS name FROM users'),
+      pool.query('SELECT id, name FROM staff_functions WHERE incident_id = $1', [incidentId]),
+      pool.query("SELECT value FROM settings WHERE key = 'timezone'"),
+    ]);
+    const zip = await buildArchive(records, attachments, {
+      userNames: new Map(users.rows.map((r) => [r.id, r.name])),
+      functionNames: new Map(functions.rows.map((r) => [r.id, r.name])),
+      timeZone: validTimeZone(timeZone.rows[0]?.value),
+    });
     reply.header('Content-Type', 'application/zip');
     reply.header(
       'Content-Disposition',

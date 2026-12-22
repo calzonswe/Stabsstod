@@ -22,6 +22,8 @@ export interface LogEntryView {
   current: RecordEnvelope | null;
   /** Last kind:'put' record — used for display when current is a retract. */
   lastPut: RecordEnvelope | null;
+  /** The version that made the entry: its place in the log and its author. */
+  firstPut: RecordEnvelope | null;
   conflict: boolean;
   heads: RecordEnvelope[];
   history: RecordEnvelope[];
@@ -40,6 +42,12 @@ export interface UseLogbookResult {
   loading: boolean;
   error: string;
   createEntry: (draft: LogEntryDraft) => Promise<void>;
+  /**
+   * Save a corrected version. `parentIds` are the heads the user started from,
+   * so a version that arrived meanwhile shows up as a conflict instead of
+   * being overwritten.
+   */
+  updateEntry: (entry: LogEntryView, draft: LogEntryDraft, parentIds: string[]) => Promise<void>;
   retractEntry: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -78,15 +86,17 @@ export function useLogbook(
           entityId,
           current: mat.current,
           lastPut,
+          firstPut: mat.history.find((r) => r.kind === 'put') ?? null,
           conflict: mat.conflict,
           heads: mat.heads,
           history: mat.history,
           retracted: mat.retracted,
         });
       }
-      // Newest first by current record's HLC.
+      // Newest first by when the entry was made: correcting or retracting an
+      // old entry must not move it in the log.
       views.sort((a, b) =>
-        (b.current?.hlc ?? '').localeCompare(a.current?.hlc ?? ''),
+        (b.firstPut ?? b.current)!.hlc.localeCompare((a.firstPut ?? a.current)!.hlc),
       );
       setEntries(views);
       setError('');
@@ -137,6 +147,35 @@ export function useLogbook(
     [store, incidentId, authorId, functionId, deviceId, refresh],
   );
 
+  const updateEntry = useCallback(
+    async (entry: LogEntryView, draft: LogEntryDraft, parentIds: string[]): Promise<void> => {
+      if (!store) return;
+      try {
+        const { record, state } = newRecord({
+          entityId: entry.entityId,
+          entityType: 'log_entry',
+          incidentId,
+          parentIds,
+          functionId: entry.current?.functionId ?? null,
+          authorId,
+          deviceId,
+          schemaVersion: 1,
+          // Keep what the form does not show (visibility).
+          payload: { ...(entry.lastPut?.payload as object | undefined), ...draft },
+          createdAtClient: new Date().toISOString(),
+          kind: 'put',
+          state: loadHlcState(),
+        });
+        saveHlcState(state, deviceId);
+        await store.addLocalRecord(record);
+        await refresh();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'failed to update log entry');
+      }
+    },
+    [store, incidentId, authorId, deviceId, refresh],
+  );
+
   const retractEntry = useCallback(
     async (entityId: string, reason: string): Promise<void> => {
       if (!store) return;
@@ -176,6 +215,7 @@ export function useLogbook(
     loading,
     error,
     createEntry,
+    updateEntry,
     retractEntry,
     refresh,
   };

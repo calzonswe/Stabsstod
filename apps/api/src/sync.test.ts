@@ -1279,7 +1279,7 @@ describe('sync endpoints — plan.md §5.3', () => {
 
     it('broadcasts a named "records" event to subscribers after a push (plan §5.3)', async () => {
       // inject() cannot stream SSE, so use a real socket on an ephemeral port.
-      const address = await app.listen({ port: 0 });
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
       const { hostname, port } = new URL(address);
 
       const chunks: string[] = [];
@@ -1339,7 +1339,7 @@ describe('sync endpoints — plan.md §5.3', () => {
     it('broadcasts an "incident-status" event when the status changes (D5 fix round 1)', async () => {
       const address = app.server.listening
         ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}`
-        : await app.listen({ port: 0 });
+        : await app.listen({ port: 0, host: '127.0.0.1' });
       const { hostname, port } = new URL(address);
       const chunks: string[] = [];
       const req = httpGet(
@@ -1374,7 +1374,7 @@ describe('sync endpoints — plan.md §5.3', () => {
     it('shutdown (closeAllSseStreams + app.close) finishes fast with a stream open', async () => {
       const address = app.server.listening
         ? `http://127.0.0.1:${(app.server.address() as { port: number }).port}`
-        : await app.listen({ port: 0 });
+        : await app.listen({ port: 0, host: '127.0.0.1' });
       const { hostname, port } = new URL(address);
       const req = httpGet({
         host: hostname,

@@ -98,8 +98,10 @@ async function as(browser: Browser, who: Who): Promise<Page> {
   return page;
 }
 
-async function openTab(page: Page, tab: Tab): Promise<void> {
-  await page.goto(`/incidents/${incidentId}?tab=${tab}`);
+type StaffSection = 'briefings' | 'shifts' | 'actors' | 'resources' | 'attachments' | 'people';
+
+async function openTab(page: Page, tab: Tab, section?: StaffSection): Promise<void> {
+  await page.goto(`/incidents/${incidentId}?tab=${tab}${section ? `&section=${section}` : ''}`);
   await expect(page.getByRole('button', { name: 'Läge', exact: true })).toBeVisible({ timeout: 15_000 });
 }
 
@@ -145,7 +147,7 @@ test('M15 workspace shell: navigation works; observer sees no write buttons', as
     ['Logg', 'Logg'],
     ['Tidslinje', 'Tidslinje'],
     ['Karta', 'Karta'],
-    ['Stab', 'Funktioner'],
+    ['Stab', 'Stabsorientering'],
     ['Rapporter', 'Lägesrapport'],
     ['Läge', 'Lägesbild'],
   ];
@@ -203,8 +205,8 @@ test('M17 facts: assumption → verified is a new version, history kept', async 
   await openTab(staff, 'situation');
   const text = `D5 antagande ${SUFFIX}`;
   await staff.getByRole('button', { name: 'Ny post' }).click();
-  await staff.getByPlaceholder('Beskriv factum eller antagandet').fill(text);
-  await staff.locator('form').filter({ has: staff.getByPlaceholder('Beskriv factum eller antagandet') }).getByRole('button', { name: 'Spara' }).click();
+  await staff.getByPlaceholder('Beskriv faktumet eller antagandet').fill(text);
+  await staff.locator('form').filter({ has: staff.getByPlaceholder('Beskriv faktumet eller antagandet') }).getByRole('button', { name: 'Spara' }).click();
   await expect(savedText(staff, text)).toBeVisible();
   await card(staff, text).getByRole('button', { name: 'Verifierad' }).click();
   await expect(card(staff, text).getByRole('button', { name: 'Verifierad' })).toHaveCount(0);
@@ -222,7 +224,8 @@ test('M18 situation picture: two versions and a diff between them', async ({ bro
   await what.fill(`Brand i lager och kontor ${SUFFIX}`);
   await editor.getByRole('button', { name: 'Spara som ny version' }).click();
   await expect(staff.getByText(`Brand i lager och kontor ${SUFFIX}`).first()).toBeVisible();
-  await staff.getByRole('button', { name: 'Jämför versioner' }).click();
+  const header = staff.locator('div').filter({ has: staff.getByRole('heading', { name: 'Lägesbild', exact: true }) }).last();
+  await header.getByRole('button', { name: 'Versioner' }).click();
   await staff.locator('input[name="diff-from"]').first().check();
   await staff.locator('input[name="diff-to"]').nth(1).check();
   await expect(staff.getByText('Ändringar mellan versioner')).toBeVisible();
@@ -337,7 +340,7 @@ test('M23 timeline: a manual event and a derived task deadline both show', async
 
 test('M24 briefings: chief schedules; staff fills the report for own function', async ({ browser }) => {
   const chief = await as(browser, 'chief');
-  await openTab(chief, 'staff');
+  await openTab(chief, 'staff', 'briefings');
   const title = `D5 orientering ${SUFFIX}`;
   const schedule = chief.locator('form').filter({ hasText: 'Schemalägg stabsorientering' }).first();
   await schedule.getByPlaceholder('t.ex. Stabsorientering').fill(title);
@@ -346,7 +349,7 @@ test('M24 briefings: chief schedules; staff fills the report for own function', 
   await expect(chief.getByRole('heading', { name: title })).toBeVisible();
 
   const staff = await as(browser, 'staff');
-  await openTab(staff, 'staff');
+  await openTab(staff, 'staff', 'briefings');
   await expect(staff.getByRole('heading', { name: title })).toBeVisible({ timeout: 20_000 });
   const fid = fn['Analys & lägesbild'];
   await staff.getByTestId(`report-${fid}-done`).first().fill('Lägesbild klar');
@@ -356,7 +359,7 @@ test('M24 briefings: chief schedules; staff fills the report for own function', 
 
 test('M25 shifts: a shift over 8 h shows a (non-blocking) warning', async ({ browser }) => {
   const chief = await as(browser, 'chief');
-  await openTab(chief, 'staff');
+  await openTab(chief, 'staff', 'shifts');
   await chief.getByTestId('schedule-function').selectOption(fn['Genomförande']);
   await chief.getByTestId('schedule-user').selectOption({ index: 1 });
   const start = new Date(Date.now() + 86_400_000);
@@ -369,7 +372,7 @@ test('M25 shifts: a shift over 8 h shows a (non-blocking) warning', async ({ bro
 
 test('M26 actors: add and remove a relation (each a new version)', async ({ browser }) => {
   const staff = await as(browser, 'staff');
-  await openTab(staff, 'staff');
+  await openTab(staff, 'staff', 'actors');
   for (const name of [`D5 Polisen ${SUFFIX}`, `D5 Kommunen ${SUFFIX}`]) {
     const form = staff.locator('form').filter({ has: staff.getByTestId('actor-name') });
     await form.getByTestId('actor-name').fill(name);
@@ -393,7 +396,7 @@ test('M26 actors: add and remove a relation (each a new version)', async ({ brow
 
 test('M27 resources: summary per type and status updates on create', async ({ browser }) => {
   const staff = await as(browser, 'staff');
-  await openTab(staff, 'staff');
+  await openTab(staff, 'staff', 'resources');
   const name = `D5 Generator ${SUFFIX}`;
   const form = staff.locator('form').filter({ has: staff.getByTestId('resource-name') });
   await form.getByTestId('resource-name').fill(name);
@@ -405,7 +408,7 @@ test('M27 resources: summary per type and status updates on create', async ({ br
 
 test('M28 attachments: upload a file; it is listed and stored once', async ({ browser }) => {
   const staff = await as(browser, 'staff');
-  await openTab(staff, 'staff');
+  await openTab(staff, 'staff', 'attachments');
   await staff.locator('input[type="file"]').first().setInputFiles({
     name: `d5-${SUFFIX}.txt`,
     mimeType: 'text/plain',

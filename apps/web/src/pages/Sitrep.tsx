@@ -15,6 +15,7 @@ import { useIncidentStatusUpdates } from '../sync/useIncidentStatusUpdates.js';
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useMemberNames } from '../hooks/useMemberNames.js';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useParams } from 'react-router-dom';
 import {
@@ -63,8 +64,10 @@ export function Sitrep({
   incidentStatus,
   functions,
 }: SitrepProps) {
-  useDisplayTimeZone(); // re-render when the display zone changes
-  const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === 'en' ? 'en' : 'sv';
+  const { functionName } = useMemberNames();
   // B11: a saved sitrep follows the default write rule — the record's
   // functionId is one the server accepts for this user (picker if several).
   const target = useWriteTarget(actor, 'sitrep', incidentStatus);
@@ -239,7 +242,7 @@ export function Sitrep({
         <header className="mb-6 border-b border-slate-200 pb-2">
           <h2 className="text-2xl font-bold text-slate-900">{t('sitrep.title')}</h2>
           <p className="text-sm text-slate-500">
-            {t('sitrep.generated', { date: formatDateTime(new Date().toISOString()) })}
+            {t('sitrep.generated', { date: formatDateTime(new Date().toISOString(), lang, tz) })}
           </p>
         </header>
 
@@ -324,7 +327,7 @@ export function Sitrep({
                   {data.decisions.requests.map((r, i) => (
                     <li key={i}>
                       <strong>{r.question}</strong>{r.neededBy && (
-                        <span className="text-xs text-slate-500"> — {t('sitrep.neededBy', { date: r.neededBy })}</span>
+                        <span className="text-xs text-slate-500"> — {t('sitrep.neededBy', { name: functions?.find((f) => f.id === r.neededBy)?.name ?? functionName(r.neededBy) })}</span>
                       )}
                     </li>
                   ))}
@@ -361,7 +364,7 @@ export function Sitrep({
                 <li key={i}>
                   <strong>{task.title}</strong>
                   {task.due && (
-                    <span className="text-xs text-slate-500 ml-2">({t('sitrep.due', { date: task.due })})</span>
+                    <span className="text-xs text-slate-500 ml-2">({t('sitrep.due', { date: formatDateTime(task.due, lang, tz) })})</span>
                   )}
                 </li>
               ))}
@@ -396,7 +399,7 @@ export function Sitrep({
             <ul className="list-disc list-inside space-y-1 text-slate-700">
               {data.timeline.map((e, i) => (
                 <li key={i}>
-                  <strong>{e.time}</strong> — {e.title}
+                  <strong>{formatDateTime(e.time, lang, tz)}</strong> — {e.title}
                 </li>
               ))}
             </ul>

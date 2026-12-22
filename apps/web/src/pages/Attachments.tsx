@@ -27,6 +27,7 @@ import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
 import { canRetractEntity, entityOf, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
+import { LINKABLE_TYPES, shortTitle, useLinkTargets } from '../linkTargets.js';
 import { withRetractions } from '../conflictVisibility.js';
 import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 
@@ -100,6 +101,9 @@ export default function Attachments({
   const [retractFor, setRetractFor] = useState<string | null>(null);
   const [retractReason, setRetractReason] = useState('');
   const [linkedEntityIds, setLinkedEntityIds] = useState<string[]>([]);
+  const linkTargets = useLinkTargets(store, incidentId);
+  const linkTitle = (id: string) =>
+    linkTargets.find((l) => l.entityId === id)?.title ?? t('attachments.unknownLink');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   // Download/preview problems (shown above the table, also to observers).
@@ -292,25 +296,50 @@ export default function Attachments({
                 />
               </label>
             )}
-            <label className="flex flex-col gap-1">
-              <span className="text-sm text-slate-700">
-                {t('attachments.linkedEntities')}
-              </span>
-              <input
-                type="text"
-                placeholder={t('attachments.linkedEntitiesPlaceholder')}
-                value={linkedEntityIds.join(',')}
-                onChange={(e) =>
-                  setLinkedEntityIds(
-                    e.target.value
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter((s) => s.length > 0),
-                  )
-                }
-                className="border border-slate-300 rounded px-2 py-1 text-sm"
-              />
-            </label>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="attachment-link" className="text-sm text-slate-700">
+                {t('attachments.linkTo')}
+              </label>
+              <select
+                id="attachment-link"
+                value=""
+                onChange={(e) => setLinkedEntityIds((ids) => [...ids, e.target.value])}
+                className="border border-slate-300 rounded px-2 py-1 text-sm bg-white"
+              >
+                <option value="">{t('attachments.linkPick')}</option>
+                {LINKABLE_TYPES.map((type) => {
+                  const options = linkTargets.filter(
+                    (l) =>
+                      l.type === type && !l.retracted && !linkedEntityIds.includes(l.entityId),
+                  );
+                  return options.length === 0 ? null : (
+                    <optgroup key={type} label={t(`linkType.${type}`)}>
+                      {options.map((l) => (
+                        <option key={l.entityId} value={l.entityId}>
+                          {shortTitle(l.title)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              {linkedEntityIds.length > 0 && (
+                <ul className="flex flex-wrap gap-1">
+                  {linkedEntityIds.map((id) => (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        onClick={() => setLinkedEntityIds((ids) => ids.filter((x) => x !== id))}
+                        aria-label={t('attachments.unlink', { title: linkTitle(id) })}
+                        className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-200"
+                      >
+                        {shortTitle(linkTitle(id), 40)} ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
           {previewUrl && (
             <div className="mt-2">
@@ -372,6 +401,12 @@ export default function Attachments({
                     {view.retracted && (
                       <div>
                         <RetractedNote reason={view.retractReason} />
+                      </div>
+                    )}
+                    {payload.linkedEntityIds.length > 0 && (
+                      <div className="text-xs text-slate-500">
+                        {t('attachments.field.linked')}:{' '}
+                        {payload.linkedEntityIds.map((id) => shortTitle(linkTitle(id), 60)).join(', ')}
                       </div>
                     )}
                     {(() => {

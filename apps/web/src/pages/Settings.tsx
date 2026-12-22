@@ -21,7 +21,6 @@ type Settings = {
 
 export default function Settings() {
   const { t } = useTranslation();
-  const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -41,7 +40,6 @@ export default function Settings() {
     try {
       setError('');
       const data = await api('/api/settings');
-      setSettings(data);
       setTimezone(data.timezone);
       // Keep the whole app's display zone in step with the saved admin setting.
       if (typeof data.timezone === 'string') setDisplayTimeZone(data.timezone);
@@ -87,7 +85,7 @@ export default function Settings() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto py-6 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">{t('settings.title')}</h1>
         <p className="text-slate-600">{t('settings.subtitle')}</p>
@@ -154,16 +152,6 @@ export default function Settings() {
               {t('settings.wallRotateEverySecondsHint')}
             </p>
           </div>
-
-          {settings && (
-            <div className="pt-4 border-t border-slate-100">
-              <p className="text-xs text-slate-500">
-                {t('settings.currentValues')}:
-                <br />
-                {`timezone: ${settings.timezone}, map.onlineTileUrl: ${settings.map.onlineTileUrl ?? '(none)'}, maxUploadMB: ${settings.maxUploadMB}, wallRotateEverySeconds: ${settings.wallRotateEverySeconds}`}
-              </p>
-            </div>
-          )}
 
           <button
             type="submit"

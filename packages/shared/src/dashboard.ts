@@ -204,8 +204,15 @@ export interface FunctionStatus {
   overdueTasks: number;
   lastUpdate: string | null;
   latestChallenge: string | null;
-  rag: 'red' | 'amber' | 'green';
+  /**
+   * red: overdue tasks. amber: open tasks. green: someone is on duty and
+   * nothing is open. grey: nobody on duty and nothing open — no basis for a
+   * judgement, which is not the same as a problem.
+   */
+  rag: RagStatus;
 }
+
+export type RagStatus = 'red' | 'amber' | 'green' | 'grey';
 
 interface FunctionStatusBoardOpts {
   functions: Array<{ id: string; name: string }>;
@@ -277,9 +284,10 @@ export function selectFunctionStatusBoard(opts: FunctionStatusBoardOpts): Functi
 
     const latestChallenge = reportsByFunction.get(fn.id) ?? null;
 
-    let rag: 'red' | 'amber' | 'green' = 'green';
-    if (overdueTasks > 0 || !leadOnDuty) rag = 'red';
+    let rag: RagStatus = 'grey';
+    if (overdueTasks > 0) rag = 'red';
     else if (openTasks > 0) rag = 'amber';
+    else if (leadOnDuty) rag = 'green';
 
     board.push({
       functionId: fn.id,

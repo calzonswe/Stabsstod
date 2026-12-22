@@ -787,7 +787,8 @@ export default function MapDraw(props: MapDrawProps) {
               className="rounded border border-slate-200 px-2 py-1 text-sm"
             />
           </div>
-          <div className="flex justify-end gap-2 mt-2">
+          {/* Stays in view while the fields above scroll. */}
+          <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3">
             <button
               type="button"
               onClick={() => {

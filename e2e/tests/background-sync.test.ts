@@ -25,7 +25,7 @@ async function loginAs(page: Page, username: string, password: string): Promise<
 
 async function openIncidentWorkspace(page: Page, incidentId: string): Promise<void> {
   await page.goto(`/incidents/${incidentId}`);
-  const back = page.getByRole('link', { name: 'Tillbaka' });
+  const back = page.getByRole('link', { name: 'Till arbetsytan' });
   await expect(back).toBeVisible({ timeout: 15_000 });
   await back.click();
   await page.waitForURL((url) => url.pathname === `/incidents/${incidentId}`);
@@ -65,8 +65,8 @@ test('a record written offline syncs after leaving the incident, without reopeni
   await userPage.getByRole('button', { name: 'Ny post' }).click();
   const factForm = userPage
     .locator('form')
-    .filter({ has: userPage.getByPlaceholder('Beskriv factum eller antagandet') });
-  await factForm.getByPlaceholder('Beskriv factum eller antagandet').fill(FACT_TEXT);
+    .filter({ has: userPage.getByPlaceholder('Beskriv faktumet eller antagandet') });
+  await factForm.getByPlaceholder('Beskriv faktumet eller antagandet').fill(FACT_TEXT);
   await factForm.getByRole('button', { name: 'Spara' }).click();
   // Match the saved entry (a <p>), not the form's textarea: for a moment after
   // "Spara" both hold the text, and getByText alone then fails strict mode.

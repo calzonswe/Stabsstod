@@ -93,7 +93,6 @@ export default function SituationEditor({
   const [protectedValues, setProtectedValues] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  const [showHistory, setShowHistory] = useState(false);
   const [diffFrom, setDiffFrom] = useState<string | null>(null);
   const [diffTo, setDiffTo] = useState<string | null>(null);
   const [retracting, setRetracting] = useState(false);
@@ -216,14 +215,77 @@ export default function SituationEditor({
               {...resolvePermissions(actor, snapshot, { incidentStatus })}
               store={store}
               actorUserId={authorId}
-            />
+            >
+              {versions.length > 1 && (
+            <div>
+              <h3 className="text-sm font-semibold text-slate-700 mb-2">
+                {t('situation.history')}
+              </h3>
+              <div className="space-y-1">
+                {versions.map((v, idx) => (
+                  <div key={v.id} className="flex items-center gap-3 text-sm">
+                    <span className="text-xs text-slate-500">
+                      v{idx + 1} · {formatDateTime(
+                        new Date(Number(v.hlc.split('-')[0])).toISOString(),
+                        lang,
+                        tz,
+                      )}{' '}
+                      · {userName(v.authorId)}
+                    </span>
+                    <label className="flex items-center gap-1 text-xs">
+                      <input
+                        type="radio"
+                        name="diff-from"
+                        checked={diffFrom === v.id}
+                        onChange={() => setDiffFrom(v.id)}
+                      />
+                      {t('situation.diff.from')}
+                    </label>
+                    <label className="flex items-center gap-1 text-xs">
+                      <input
+                        type="radio"
+                        name="diff-to"
+                        checked={diffTo === v.id}
+                        onChange={() => setDiffTo(v.id)}
+                      />
+                      {t('situation.diff.to')}
+                    </label>
+                  </div>
+                ))}
+              </div>
+
+              {diffLinesView && (
+                <div className="mt-3 border border-slate-200 rounded overflow-hidden">
+                  <div className="px-3 py-2 bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                    {t('situation.diff.title')}
+                  </div>
+                  <pre className="text-xs leading-5 px-3 py-2 overflow-x-auto">
+                    {diffLinesView.map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.kind === 'added'
+                            ? 'bg-green-50 text-green-800'
+                            : line.kind === 'removed'
+                              ? 'bg-red-50 text-red-700'
+                              : 'text-slate-500'
+                        }
+                      >
+                        {line.kind === 'added'
+                          ? '+ '
+                          : line.kind === 'removed'
+                            ? '- '
+                            : '  '}
+                        {line.text || ' '}
+                      </div>
+                    ))}
+                  </pre>
+                </div>
+              )}
+            </div>
+              )}
+            </EntityActions>
           )}
-          <button
-            onClick={() => setShowHistory((v) => !v)}
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
-          >
-            {t('situation.history')}
-          </button>
           {snapshot && canRetractEntity(actor, 'situation_snapshot', snapshot, incidentStatus) && (
             <button
               onClick={() => setRetracting(true)}
@@ -424,76 +486,6 @@ export default function SituationEditor({
           </button>
         </div>
       </div>
-      )}
-
-      {/* Version history + diff */}
-      {showHistory && versions.length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <h3 className="text-sm font-semibold text-slate-700 mb-2">
-            {t('history.title')} ({versions.length})
-          </h3>
-          <div className="space-y-1">
-            {versions.map((v, idx) => (
-              <div key={v.id} className="flex items-center gap-3 text-sm">
-                <span className="text-xs text-slate-500">
-                  v{idx + 1} · {formatDateTime(
-                    new Date(Number(v.hlc.split('-')[0])).toISOString(),
-                    lang,
-                    tz,
-                  )}{' '}
-                  · {userName(v.authorId)}
-                </span>
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="radio"
-                    name="diff-from"
-                    checked={diffFrom === v.id}
-                    onChange={() => setDiffFrom(v.id)}
-                  />
-                  {t('situation.diff.from')}
-                </label>
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="radio"
-                    name="diff-to"
-                    checked={diffTo === v.id}
-                    onChange={() => setDiffTo(v.id)}
-                  />
-                  {t('situation.diff.to')}
-                </label>
-              </div>
-            ))}
-          </div>
-
-          {diffLinesView && (
-            <div className="mt-3 border border-slate-200 rounded overflow-hidden">
-              <div className="px-3 py-2 bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                {t('situation.diff.title')}
-              </div>
-              <pre className="text-xs leading-5 px-3 py-2 overflow-x-auto">
-                {diffLinesView.map((line, i) => (
-                  <div
-                    key={i}
-                    className={
-                      line.kind === 'added'
-                        ? 'bg-green-50 text-green-800'
-                        : line.kind === 'removed'
-                          ? 'bg-red-50 text-red-700'
-                          : 'text-slate-500'
-                    }
-                  >
-                    {line.kind === 'added'
-                      ? '+ '
-                      : line.kind === 'removed'
-                        ? '- '
-                        : '  '}
-                    {line.text || ' '}
-                  </div>
-                ))}
-              </pre>
-            </div>
-          )}
-        </div>
       )}
 
       {/* Retract dialog */}

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { formatDateTime, useDisplayTimeZone } from '../time.js';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext.js';
+import { incidentLanding, opensOverview } from '../incidentLanding.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 
 async function api(path: string, init?: RequestInit) {
@@ -24,6 +26,7 @@ type IncidentRow = {
 
 export default function Incidents() {
   const { t, i18n } = useTranslation();
+  const { user } = useAuth();
   const lang = i18n.language === 'en' ? 'en' : 'sv';
   const tz = useDisplayTimeZone();
   const [incidents, setIncidents] = useState<IncidentRow[]>([]);
@@ -72,23 +75,25 @@ export default function Incidents() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-6 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">{t('incidents.title')}</h1>
           <p className="text-slate-600">{t('incidents.subtitle')}</p>
         </div>
-        <Link
-          to="/incidents/create"
-          className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
-        >
-          {t('incidents.create')}
-        </Link>
+        {user?.role === 'admin' && (
+          <Link
+            to="/incidents/create"
+            className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors"
+          >
+            {t('incidents.create')}
+          </Link>
+        )}
       </div>
 
       {error && <ErrorNotice message={error} onRetry={() => void loadIncidents()} />}
 
-      <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
@@ -142,17 +147,17 @@ export default function Incidents() {
                   <td className="px-4 py-3 text-sm">
                     <div className="flex gap-3">
                       <Link
-                        to={
-                          inc.role === 'chief_of_staff' || inc.role === 'deputy_chief' || inc.role === 'decision_maker'
-                            ? `/incidents/${inc.id}/dashboard`
-                            : `/incidents/${inc.id}/home`
-                        }
+                        to={incidentLanding(inc.id, inc.role)}
                         className="text-sm text-indigo-600 hover:text-indigo-700"
                       >
-                        {t('incidents.col.open')}
+                        {t(
+                          opensOverview(inc.role)
+                            ? 'incidents.header.overview'
+                            : 'incidents.header.myFunctionLink',
+                        )}
                       </Link>
                       <Link
-                        to={`/incidents/${inc.id}`}
+                        to={`/incidents/${inc.id}?tab=situation`}
                         className="text-sm text-indigo-600 hover:text-indigo-700"
                       >
                         {t('incidents.col.workspace')}

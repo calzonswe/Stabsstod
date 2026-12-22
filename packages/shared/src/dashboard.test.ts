@@ -393,7 +393,7 @@ describe('dashboard selectors (M32)', () => {
       expect(board[0].rag).toBe('amber');
     });
 
-    it('returns red when no lead on duty', () => {
+    it('is grey, not red, when nobody is on duty and nothing is open', () => {
       const board = selectFunctionStatusBoard({
         functions: [{ id: 'fn-1', name: 'Ledning' }],
         members: [],
@@ -403,7 +403,30 @@ describe('dashboard selectors (M32)', () => {
         now: NOW,
       });
       expect(board[0].leadOnDuty).toBeNull();
-      expect(board[0].rag).toBe('red');
+      expect(board[0].rag).toBe('grey');
+    });
+
+    it('is amber when work is open but nobody is on duty', () => {
+      const task = makeRecord({
+        entityType: EntityType.task,
+        functionId: 'fn-1',
+        payload: {
+          title: 'Öppen',
+          assigneeFunctionId: 'fn-1',
+          priority: 'normal',
+          status: 'todo',
+          reportForm: 'none',
+        },
+      });
+      const board = selectFunctionStatusBoard({
+        functions: [{ id: 'fn-1', name: 'Ledning' }],
+        members: [],
+        taskRecords: [task],
+        shiftRecords: [],
+        briefingReportRecords: [],
+        now: NOW,
+      });
+      expect(board[0].rag).toBe('amber');
     });
   });
 

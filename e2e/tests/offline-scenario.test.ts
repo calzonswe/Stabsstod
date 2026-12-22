@@ -98,7 +98,7 @@ async function loginAs(page: Page, username: string, password: string): Promise<
 /** Open the incident workspace (chiefs see the dashboard once per session). */
 async function openIncidentWorkspace(page: Page, incidentId: string): Promise<void> {
   await page.goto(`/incidents/${incidentId}`);
-  const back = page.getByRole('link', { name: 'Tillbaka' });
+  const back = page.getByRole('link', { name: 'Till arbetsytan' });
   await expect(back).toBeVisible({ timeout: 15_000 });
   await back.click();
   await page.waitForURL((url) => url.pathname === `/incidents/${incidentId}`);
@@ -177,8 +177,8 @@ test('offline edits converge and the append-only history is complete', async ({
   await pageA.getByRole('button', { name: 'Ny post' }).click();
   const factForm = pageA
     .locator('form')
-    .filter({ has: pageA.getByPlaceholder('Beskriv factum eller antagandet') });
-  await factForm.getByPlaceholder('Beskriv factum eller antagandet').fill(FACT_TEXT);
+    .filter({ has: pageA.getByPlaceholder('Beskriv faktumet eller antagandet') });
+  await factForm.getByPlaceholder('Beskriv faktumet eller antagandet').fill(FACT_TEXT);
   await factForm.getByRole('button', { name: 'Spara' }).click();
   await expect(savedText(pageA, FACT_TEXT, true)).toBeVisible({ timeout: 10_000 });
 
@@ -311,7 +311,7 @@ test('offline edits converge and the append-only history is complete', async ({
   await expect(banner).toBeVisible({ timeout: 10_000 });
   const verifiedCard = banner
     .locator('div.rounded')
-    .filter({ has: pageA.locator('dd', { hasText: /^verified$/ }) });
+    .filter({ has: pageA.locator('dd', { hasText: /^Vet$/ }) });
   await expect(verifiedCard).toHaveCount(1, { timeout: 10_000 });
   await verifiedCard.getByRole('button').click();
 

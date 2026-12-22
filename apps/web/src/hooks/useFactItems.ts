@@ -42,7 +42,8 @@ export interface UseFactItemsResult {
   loading: boolean;
   error: string;
   createFact: (draft: FactDraft, functionId: string | null) => Promise<void>;
-  changeStatus: (entityId: string, status: FactStatus) => Promise<void>;
+  /** `answer` (an information need that got its answer) is kept with the question. */
+  changeStatus: (entityId: string, status: FactStatus, answer?: string) => Promise<void>;
   retractFact: (entityId: string, reason: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -151,7 +152,7 @@ export function useFactItems(
 
   // Status transition = new version with the current heads as parents.
   const changeStatus = useCallback(
-    async (entityId: string, status: FactStatus): Promise<void> => {
+    async (entityId: string, status: FactStatus, answer?: string): Promise<void> => {
       if (!store) return;
       try {
         const records = await store.getRecordsByEntity(entityId);
@@ -174,7 +175,11 @@ export function useFactItems(
           authorId,
           deviceId,
           schemaVersion: 1,
-          payload: { ...lastPayload, status },
+          payload: {
+            ...lastPayload,
+            status,
+            ...(answer ? { text: `${String(lastPayload?.text ?? '')} – ${answer}` } : {}),
+          },
           createdAtClient: new Date().toISOString(),
           kind: 'put',
           state,

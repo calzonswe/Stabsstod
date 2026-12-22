@@ -9,14 +9,14 @@ import { formatDateTime, fromDateTimeLocal, toDateTimeLocal, useDisplayTimeZone 
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMemberNames } from '../hooks/useMemberNames.js';
-import { hlcParse, type Actor } from '@stabsstod/shared';
+import { hlcParse, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import type { LocalStore } from '../localStore.js';
-import { useLogbook, type LogEntryView } from '../hooks/useLogbook.js';
+import { useLogbook, type LogEntryDraft, type LogEntryView } from '../hooks/useLogbook.js';
 import { Dialog } from '../components/Dialog.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { resolvePermissions } from '../entityPermissions.js';
-import { canRetractEntity, useWriteTarget } from '../writeContext.js';
+import { canEditEntity, canRetractEntity, useWriteTarget } from '../writeContext.js';
 import { FunctionPicker, WriteHint } from '../components/WriteControls.js';
 import { RetractedNote, RETRACTED_TEXT, ShowRetractedToggle, useShowRetracted } from '../components/Retracted.js';
 import { retractReasonOf } from '../conflictVisibility.js';
@@ -46,7 +46,7 @@ export default function Logbook({
   // B11: the record's functionId is one the server accepts for this user
   // (own function; chief/deputy may also pick the whole incident).
   const target = useWriteTarget(actor, 'log_entry', incidentStatus);
-  const { entries, loading, error, createEntry, retractEntry, refresh } =
+  const { entries, loading, error, createEntry, updateEntry, retractEntry, refresh } =
     useLogbook(store, incidentId, authorId, target.functionId);
   const fieldLabels = useMemo(
     () => ({
@@ -59,10 +59,13 @@ export default function Logbook({
   );
 
   const [showForm, setShowForm] = useState(false);
-  const [text, setText] = useState('');
-  const [category, setCategory] = useState('event');
-  const [eventTime, setEventTime] = useState(() => toDateTimeLocal(new Date().toISOString(), tz));
-  const [source, setSource] = useState('');
+  const [draft, setDraft] = useState<FormValue>(() => ({
+    text: '',
+    category: 'event',
+    eventTime: toDateTimeLocal(new Date().toISOString(), tz),
+    source: '',
+  }));
+  const [editing, setEditing] = useState<LogEntryView | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [searchText, setSearchText] = useState('');
@@ -90,17 +93,11 @@ export default function Logbook({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!text.trim() || submitting) return;
+    if (!draft.text.trim() || submitting) return;
     setSubmitting(true);
     try {
-      await createEntry({
-        text: text.trim(),
-        category: category as 'event' | 'info' | 'decision' | 'contact' | 'other',
-        eventTime: fromDateTimeLocal(eventTime, tz),
-        source: source.trim() || undefined,
-      });
-      setText('');
-      setSource('');
+      await createEntry(toDraft(draft, tz));
+      setDraft((d) => ({ ...d, text: '', source: '' }));
       setShowForm(false);
     } finally {
       setSubmitting(false);
@@ -142,65 +139,18 @@ export default function Logbook({
           <div className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
             {t('logbook.publicRecordReminder')}
           </div>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={t('logbook.form.text')}
-            aria-label={t('logbook.form.text')}
-            rows={3}
-            className="w-full px-3 py-2 border border-slate-300 rounded text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-            required
-          />
+          <LogText value={draft} onChange={setDraft} />
           <FunctionPicker
             options={target.options}
             value={target.functionId}
             onChange={target.setFunctionId}
             functions={functions}
           />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {t('logbook.form.category')}
-              </span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              >
-                <option value="event">{t('logbook.category.event')}</option>
-                <option value="info">{t('logbook.category.info')}</option>
-                <option value="decision">{t('logbook.category.decision')}</option>
-                <option value="contact">{t('logbook.category.contact')}</option>
-                <option value="other">{t('logbook.category.other')}</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {t('logbook.form.eventTime')}
-              </span>
-              <input
-                type="datetime-local"
-                value={eventTime}
-                onChange={(e) => setEventTime(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {t('logbook.form.source')}
-              </span>
-              <input
-                type="text"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white"
-              />
-            </label>
-          </div>
+          <LogFields value={draft} onChange={setDraft} />
           <div className="flex justify-end">
             <button
               type="submit"
-              disabled={submitting || !text.trim()}
+              disabled={submitting || !draft.text.trim()}
               className="px-4 py-2 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 disabled:opacity-50"
             >
               {submitting ? t('logbook.form.saving') : t('logbook.form.save')}
@@ -247,6 +197,12 @@ export default function Logbook({
               key={entry.entityId}
               entry={entry}
               canRetract={canRetractEntity(actor, 'log_entry', entry, incidentStatus)}
+              // A conflict is settled first (the badge); an edit would hide it.
+              canEdit={
+                !entry.conflict &&
+                canEditEntity(actor, 'log_entry', entry, undefined, incidentStatus)
+              }
+              onEdit={() => setEditing(entry)}
               onRetract={() => {
                 setRetractFor(entry.entityId);
                 setRetractReason('');
@@ -264,6 +220,24 @@ export default function Logbook({
           ))
         )}
       </div>
+
+      {editing && (
+        <EditEntryDialog
+          entry={editing}
+          newerArrived={
+            headIds(entries.find((e) => e.entityId === editing.entityId)) !== headIds(editing)
+          }
+          onClose={() => setEditing(null)}
+          onSave={async (changed) => {
+            await updateEntry(
+              editing,
+              changed,
+              editing.heads.map((h) => h.id),
+            );
+            setEditing(null);
+          }}
+        />
+      )}
 
       {/* Retract dialog */}
       {retractFor && (
@@ -301,14 +275,182 @@ export default function Logbook({
   );
 }
 
+interface FormValue {
+  text: string;
+  category: LogEntryDraft['category'];
+  /** Local date and time, as the input shows it. */
+  eventTime: string;
+  source: string;
+}
+
+interface FieldsProps {
+  value: FormValue;
+  onChange: (value: FormValue) => void;
+}
+
+const CATEGORIES: LogEntryDraft['category'][] = ['event', 'info', 'decision', 'contact', 'other'];
+
+const FIELD = 'w-full px-3 py-2 border border-slate-300 rounded text-sm bg-white';
+
+function toDraft(v: FormValue, tz: string): LogEntryDraft {
+  return {
+    text: v.text.trim(),
+    category: v.category,
+    eventTime: fromDateTimeLocal(v.eventTime, tz),
+    source: v.source.trim() || undefined,
+  };
+}
+
+function LogText({ value, onChange }: FieldsProps) {
+  const { t } = useTranslation();
+  return (
+    <textarea
+      value={value.text}
+      onChange={(e) => onChange({ ...value, text: e.target.value })}
+      placeholder={t('logbook.form.text')}
+      aria-label={t('logbook.form.text')}
+      rows={3}
+      className={`${FIELD} focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none`}
+      required
+    />
+  );
+}
+
+function LogFields({ value, onChange }: FieldsProps) {
+  const { t } = useTranslation();
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <label className="block">
+        <span className="block text-xs font-medium text-slate-600 mb-1">
+          {t('logbook.form.category')}
+        </span>
+        <select
+          value={value.category}
+          onChange={(e) =>
+            onChange({ ...value, category: e.target.value as FormValue['category'] })
+          }
+          className={FIELD}
+        >
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {t(`logbook.category.${c}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="block text-xs font-medium text-slate-600 mb-1">
+          {t('logbook.form.eventTime')}
+        </span>
+        <input
+          type="datetime-local"
+          value={value.eventTime}
+          onChange={(e) => onChange({ ...value, eventTime: e.target.value })}
+          className={FIELD}
+        />
+      </label>
+      <label className="block">
+        <span className="block text-xs font-medium text-slate-600 mb-1">
+          {t('logbook.form.source')}
+        </span>
+        <input
+          type="text"
+          value={value.source}
+          onChange={(e) => onChange({ ...value, source: e.target.value })}
+          className={FIELD}
+        />
+      </label>
+    </div>
+  );
+}
+
+function headIds(entry: LogEntryView | undefined): string {
+  return (entry?.heads ?? [])
+    .map((h) => h.id)
+    .sort()
+    .join(',');
+}
+
+function EditEntryDialog({
+  entry,
+  newerArrived,
+  onClose,
+  onSave,
+}: {
+  entry: LogEntryView;
+  newerArrived: boolean;
+  onClose: () => void;
+  onSave: (draft: LogEntryDraft) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const tz = useDisplayTimeZone();
+  const [original] = useState(() => entry.lastPut!.payload as LogEntryDraft);
+  const [initial] = useState<FormValue>(() => ({
+    text: original.text,
+    category: original.category,
+    eventTime: toDateTimeLocal(original.eventTime, tz),
+    source: original.source ?? '',
+  }));
+  const [value, setValue] = useState(initial);
+  const [saving, setSaving] = useState(false);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!value.text.trim() || saving) return;
+    setSaving(true);
+    const changed = toDraft(value, tz);
+    // The input has no seconds: an untouched time keeps its exact value.
+    if (value.eventTime === initial.eventTime) changed.eventTime = original.eventTime;
+    await onSave(changed);
+  }
+
+  return (
+    <Dialog title={t('logbook.edit.title')} onClose={onClose} widthClass="max-w-2xl">
+      <form onSubmit={(e) => void save(e)} className="space-y-3">
+        <p className="text-sm text-slate-600">{t('logbook.edit.hint')}</p>
+        {newerArrived && (
+          <p
+            role="status"
+            className="rounded bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800"
+          >
+            {t('editor.newerVersion')}
+          </p>
+        )}
+        <LogText value={value} onChange={setValue} />
+        <LogFields value={value} onChange={setValue} />
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded hover:bg-slate-50"
+          >
+            {t('logbook.retract.cancel')}
+          </button>
+          <button
+            type="submit"
+            disabled={saving || !value.text.trim()}
+            className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {t('logbook.form.save')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function LogEntryRow({
   entry,
+  canEdit,
   canRetract,
+  onEdit,
   onRetract,
   actions,
 }: {
   entry: LogEntryView;
+  canEdit: boolean;
   canRetract: boolean;
+  onEdit: () => void;
   onRetract: () => void;
   actions: ReactNode;
 }) {
@@ -322,7 +464,11 @@ function LogEntryRow({
   const payload = display?.payload as
     | { text?: string; category?: string; source?: string }
     | undefined;
-  const wall = display ? hlcParse(display.hlc).wall : null;
+  const timeOf = (r: RecordEnvelope) =>
+    formatDateTime(new Date(hlcParse(r.hlc).wall).toISOString(), lang, tz);
+  // Who wrote the entry and when; a correction is noted after it.
+  const first = entry.firstPut ?? display;
+  const changed = entry.lastPut && entry.lastPut.id !== first?.id ? entry.lastPut : null;
 
   return (
     <div
@@ -348,13 +494,27 @@ function LogEntryRow({
             {payload?.text ?? ''}
           </p>
           <div className="mt-1 text-xs text-slate-500">
-            {wall ? formatDateTime(new Date(wall).toISOString(), lang, tz) : ''}
+            {first ? timeOf(first) : ''}
             {payload?.source ? ` · ${t('logbook.form.source')}: ${payload.source}` : ''}
-            {display ? ` · ${userName(display.authorId)}` : ''}
+            {first ? ` · ${userName(first.authorId)}` : ''}
+            {changed && (
+              <span>
+                {' · '}
+                {t('logbook.changed', { time: timeOf(changed), name: userName(changed.authorId) })}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex gap-1 shrink-0 items-start">
           {actions}
+          {!entry.retracted && canEdit && (
+            <button
+              onClick={onEdit}
+              className="px-2 py-1 text-xs border border-slate-300 text-slate-700 rounded hover:bg-slate-50"
+            >
+              {t('logbook.edit')}
+            </button>
+          )}
           {!entry.retracted && canRetract && (
             <button
               onClick={onRetract}

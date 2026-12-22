@@ -347,6 +347,22 @@ describe('function home selectors (M33)', () => {
       expect(items[4]).toMatchObject({ kind: 'shift_soon', id: 'shift-soon', inMs: 10 * 60_000 });
     });
 
+    it('a decision maker gets every open request, also one that names no function', () => {
+      const records = [
+        makeRecord({
+          entityType: EntityType.decisionRequest,
+          entityId: 'dr-open',
+          payload: { question: 'Utrymma?', options: [], status: 'open' },
+        }),
+      ];
+      const dm = { userId: 'user-dm', functionIds: [], role: 'decision_maker' as const };
+      expect(selectNeedsAttention(records, dm, NOW)).toEqual([
+        { kind: 'decision_needed', id: 'dr-open', question: 'Utrymma?', neededBy: null },
+      ]);
+      const staff = { userId: 'user-s', functionIds: [], role: 'staff_member' as const };
+      expect(selectNeedsAttention(records, staff, NOW)).toEqual([]);
+    });
+
     it('omits the shift item when my next shift starts outside the window', () => {
       const records = [
         makeRecord({

@@ -11,6 +11,7 @@
 // API.
 
 import { formatDateTime as formatDateTimeIn, getDisplayTimeZone, formatTimeSeconds } from '../time.js';
+import { useOwnColors } from '../theme.js';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMemberNames } from '../hooks/useMemberNames.js';
@@ -572,6 +573,7 @@ function MapView({ data }: { data: SitrepSectionData }) {
 // ---------------------------------------------------------------------------
 
 export default function WallPage() {
+  useOwnColors(); // always dark, designed for a screen across the room
   const { t } = useTranslation();
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();

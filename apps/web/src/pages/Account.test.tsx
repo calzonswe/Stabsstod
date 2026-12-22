@@ -92,6 +92,14 @@ describe('Account (M38)', () => {
     expect(screen.getByText('den här enheten')).toBeInTheDocument();
   });
 
+  it('links to the change-password page', async () => {
+    renderAccount();
+    expect(await screen.findByRole('link', { name: 'Byt lösenord' })).toHaveAttribute(
+      'href',
+      '/change-password',
+    );
+  });
+
   it('logs out of all devices when confirmed', async () => {
     renderAccount();
     const button = await screen.findByRole('button', { name: 'Logga ut alla enheter' });

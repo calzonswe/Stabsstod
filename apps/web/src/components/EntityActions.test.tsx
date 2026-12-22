@@ -121,7 +121,7 @@ describe('EntityActions', () => {
     expect(within(banner).getAllByText('Rubrik').length).toBe(2);
     expect(within(banner).getAllByText('Status').length).toBe(2);
     expect(within(banner).getByText('Släck brand')).toBeInTheDocument();
-    expect(within(banner).getByText('done')).toBeInTheDocument();
+    expect(within(banner).getByText('Klart')).toBeInTheDocument();
     // History shows every version with per-field changes.
     const historyList = within(dialog).getByTestId('entity-history');
     expect(within(historyList).getAllByRole('row').length).toBeGreaterThanOrEqual(3);
@@ -142,6 +142,8 @@ describe('EntityActions', () => {
       kind: 'put',
     });
     await waitFor(() => expect(onResolved).toHaveBeenCalled());
+    // Done: the dialog closes by itself.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('canWrite=false hides the resolve buttons but still shows history', () => {

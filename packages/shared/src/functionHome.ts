@@ -7,6 +7,7 @@
 // internally. All times are compared against an injected `now` (epoch ms)
 // so tests are deterministic.
 
+import type { IncidentRole } from './permissions.js';
 import { decidedRequestIds, effectiveDecisionRequestStatus } from './decisionStatus.js';
 import type {
   BriefingPayload,
@@ -25,6 +26,8 @@ import { isTaskOverdue, TERMINAL_TASK_STATUSES } from './tasks.js';
 export interface HomeIdentity {
   userId: string;
   functionIds: string[];
+  /** Role in the incident. The decision maker is told about every open request. */
+  role?: IncidentRole;
 }
 
 /** Window in which "my shift starts" counts as needing attention (30 min). */
@@ -281,7 +284,7 @@ export function selectNeedsAttention(
   for (const dr of currentRecords<DecisionRequestPayload>(records, EntityType.decisionRequest)) {
     if (effectiveDecisionRequestStatus({ entityId: dr.entityId, status: dr.payload.status }, decided) !== 'open') continue;
     const neededBy = dr.payload.neededBy ?? null;
-    if (neededBy !== null && id.functionIds.includes(neededBy)) {
+    if (id.role === 'decision_maker' || (neededBy !== null && id.functionIds.includes(neededBy))) {
       items.push({ kind: 'decision_needed', id: dr.entityId, question: dr.payload.question, neededBy });
     }
   }

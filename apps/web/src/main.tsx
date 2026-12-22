@@ -5,6 +5,9 @@ import './index.css';
 import './i18n.ts';
 import { registerSW } from 'virtual:pwa-register';
 import { setSwRegistrationError } from './swStatus.js';
+import { initTheme } from './theme.js';
+
+initTheme();
 
 // A lazily loaded chunk that is gone (stale tab after an update) cannot be
 // recovered by retrying: reload once to pick up the new build. The session

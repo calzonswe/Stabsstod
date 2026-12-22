@@ -106,7 +106,9 @@ const incidentCreateSchema = z.object({
           'decision_maker',
           'observer',
         ]),
-        functionIds: z.array(z.string()).optional(),
+        // Names from the chosen preset: the functions have no ids until the
+        // incident is created.
+        functionNames: z.array(z.string()).optional(),
       }),
     )
     .optional(),
@@ -140,10 +142,13 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
 
   app.get('/api/presets', async (_req, reply) => {
     const presets = [
-      { id: 'small', name: 'Small (4 functions)', functionCount: 4 },
-      { id: 'medium', name: 'Medium (6 functions)', functionCount: 6 },
-      { id: 'continental', name: 'Continental (9 functions)', functionCount: 9 },
-    ];
+      { id: 'small', name: 'Small (4 functions)' },
+      { id: 'medium', name: 'Medium (6 functions)' },
+      { id: 'continental', name: 'Continental (9 functions)' },
+    ].map((p) => {
+      const functions = getPreset(p.id)?.functions ?? [];
+      return { ...p, functionCount: functions.length, functions };
+    });
     return reply.send({ presets });
   });
 
@@ -162,6 +167,15 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
     }
     const { name, type, startedAt, status, presetId, members } = parsed.data;
 
+    // Checked before anything is written, so a bad request creates nothing.
+    const preset = getPreset(presetId);
+    const unknown = (members ?? [])
+      .flatMap((m) => m.functionNames ?? [])
+      .filter((n) => !preset?.functions.includes(n));
+    if (unknown.length > 0) {
+      return reply.status(400).send({ error: 'unknown function', details: unknown });
+    }
+
     const incidentId = randomUUID();
     await pool.query(
       `INSERT INTO incidents (id, title, type, started_at, status, created_by)
@@ -170,8 +184,8 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
     );
 
     // Copy the chosen preset into staff_functions of this incident.
-    const preset = getPreset(presetId);
     const functionIds: string[] = [];
+    const functionIdByName = new Map<string, string>();
     if (preset) {
       for (const fnName of preset.functions) {
         const fid = randomUUID();
@@ -180,6 +194,7 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
           [fid, incidentId, fnName],
         );
         functionIds.push(fid);
+        functionIdByName.set(fnName, fid);
       }
     }
 
@@ -200,14 +215,12 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
              ON CONFLICT (incident_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
           [randomUUID(), incidentId, m.userId, m.role],
         );
-        if (m.functionIds) {
-          for (const fid of m.functionIds) {
-            await pool.query(
-              `INSERT INTO function_members (id, function_id, user_id)
-                 VALUES ($1, $2, $3)`,
-              [randomUUID(), fid, m.userId],
-            );
-          }
+        for (const fnName of new Set(m.functionNames ?? [])) {
+          await pool.query(
+            `INSERT INTO function_members (id, function_id, user_id)
+               VALUES ($1, $2, $3)`,
+            [randomUUID(), functionIdByName.get(fnName), m.userId],
+          );
         }
       }
     }
@@ -235,7 +248,12 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
       return reply.status(auth.status).send(auth.body);
     }
     const { rows } = await pool.query(
-      `SELECT i.id, i.title, i.type, i.started_at, i.status, i.created_at, im.role
+      `SELECT i.id, i.title, i.type, i.started_at, i.status, i.created_at, im.role,
+              ARRAY(
+                SELECT fm.function_id FROM function_members fm
+                  JOIN staff_functions sf ON sf.id = fm.function_id
+                 WHERE fm.user_id = im.user_id AND sf.incident_id = i.id
+              ) AS function_ids
          FROM incidents i
          JOIN incident_members im ON im.incident_id = i.id
          WHERE im.user_id = $1
@@ -251,6 +269,7 @@ export function registerIncidents(app: FastifyInstance, pool: Pool) {
         status: r.status,
         createdAt: r.created_at,
         role: r.role,
+        functionIds: r.function_ids,
       })),
     });
   });

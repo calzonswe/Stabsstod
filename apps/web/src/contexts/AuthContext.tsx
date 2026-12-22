@@ -1,3 +1,4 @@
+import { Forbidden } from '../components/Forbidden.js';
 import { clearIncidentMetaCache } from './IncidentMetaContext.js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { LocalStore } from '../localStore.js';
@@ -23,6 +24,17 @@ interface AuthContextType {
   logoutError: boolean;
   changePassword: (current: string, newPassword: string) => Promise<void>;
   isAuthenticated: () => boolean;
+}
+
+/** The server refused the change; carries its answer so the page can say why. */
+export class ChangePasswordError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(`change password failed: ${status}`);
+    this.name = 'ChangePasswordError';
+  }
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -182,7 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ currentPassword: current, newPassword }),
     });
     if (!res.ok) {
-      throw new Error('change password failed');
+      throw new ChangePasswordError(res.status, await res.json().catch(() => null));
     }
     if (user) {
       const updated: AuthUser = { ...user, mustChangePassword: false };
@@ -212,12 +224,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     return null;
   }
   if (!user || user.role !== 'admin') {
-    return (
-      <div className="max-w-md mx-auto py-20 text-center">
-        <h1 className="text-2xl font-bold text-slate-900 mb-2">403 — Forbidden</h1>
-        <p className="text-slate-600">Administrator access is required for this page.</p>
-      </div>
-    );
+    return <Forbidden />;
   }
   return <>{children}</>;
 }

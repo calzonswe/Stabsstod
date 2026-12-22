@@ -22,14 +22,22 @@ arbeta helt offline.
    finnas med från början.
 4. Klicka **Skapa insats**. Du kommer till insatsens arbetsyta.
 
+## Ljust eller mörkt läge
+
+Reglaget med sol och måne högst upp växlar mellan ljust och mörkt läge. Valet sparas i
+webbläsaren på den enhet du använder. Innan du valt följer appen enhetens inställning.
+Utskrifter är alltid ljusa.
+
 ## Arbetsytans flikar
 
 - **Läge** — lägesbild, fakta (verifierade / antaganden / informationsbehov).
 - **Inriktning** — uppdrag och inriktning (skrivs av stabschef / ställföreträdare).
 - **Samordning** — beslut och beslutsförslag.
-- **Logg** — händelser och noteringar under insatsen.
+- **Logg** — händelser och noteringar under insatsen. **Redigera** rättar en post; den
+  tidigare texten finns kvar under **Versioner**.
 - **Karta** — ritade kartobjekt (punkt, linje, polygon, cirkel).
-- **Stab** — medlemmar, genomgångar, pass, resurser, aktörer.
+- **Stab** — uppdelad i genomgångar, pass och överlämning, aktörer, resurser, bilagor samt
+  funktioner och medlemmar.
 - **Tidslinje** — allt som har en tid, på en axel.
 - **Rapporter** — lägesrapport, arkivexport, avvecklingsplan, utvärdering och
   väggvisning (se "Rapporter" nedan).
@@ -76,7 +84,7 @@ känsliga uppgifter.
 ## Stab — medlemmar, roller och funktioner
 
 Stabschef, biträdande stabschef och systemadministratörer bestämmer vem som deltar.
-Öppna **Stab**; medlemslistan har **Lägg till** och, på varje rad, **Ändra** och
+Öppna **Stab → Funktioner och medlemmar**; medlemslistan har **Lägg till** och, på varje rad, **Ändra** och
 **Ta bort**.
 
 - **Roll** styr vad du får skriva: stabschef, biträdande stabschef, funktionsledare,

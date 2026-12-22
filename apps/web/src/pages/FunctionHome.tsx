@@ -31,12 +31,13 @@ import {
   selectRecentLogEntries,
   selectUpcomingBriefing,
   type AttentionItem,
-  type FunctionStatus,
   type Actor,
   type HomeIdentity,
   type RecordEnvelope,
 } from '@stabsstod/shared';
+import { attentionLabelKey, attentionTab, attentionText } from '../attention.js';
 import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
+import { RagDot, RagLegend } from '../components/RagStatus.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore } from '../localStore.js';
 import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
@@ -91,15 +92,14 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const RAG_STYLES: Record<FunctionStatus['rag'], { dot: string; labelKey: 'dashboard.rag.red' | 'dashboard.rag.amber' | 'dashboard.rag.green' }> = {
-  red: { dot: 'bg-red-500', labelKey: 'dashboard.rag.red' },
-  amber: { dot: 'bg-amber-500', labelKey: 'dashboard.rag.amber' },
-  green: { dot: 'bg-green-500', labelKey: 'dashboard.rag.green' },
-};
-
 // ---------------------------------------------------------------------------
 // Core function home (no fetching — everything comes from props + local store)
 // ---------------------------------------------------------------------------
+
+const ATTENTION_COLOR: Partial<Record<AttentionItem['kind'], string>> = {
+  task_overdue: 'text-red-700',
+  task_blocked: 'text-amber-700',
+};
 
 export interface FunctionHomeMember {
   userId: string;
@@ -128,6 +128,7 @@ export interface FunctionHomeProps {
 export function FunctionHome({ store, incidentId, functions, members, incident, me, role }: FunctionHomeProps) {
   const { t } = useTranslation();
   const metaNames = useMemberNames();
+  const identity: HomeIdentity = useMemo(() => ({ ...me, role }), [me, role]);
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -178,7 +179,7 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
   const logEntries = useMemo(() => selectRecentLogEntries(records, 10), [records]);
   const briefing = useMemo(() => selectUpcomingBriefing(records, me, now), [records, me, now]);
   const myShift = useMemo(() => selectMyShift(records, me, now), [records, me, now]);
-  const attention = useMemo(() => selectNeedsAttention(records, me, now), [records, me, now]);
+  const attention = useMemo(() => selectNeedsAttention(records, identity, now), [records, identity, now]);
 
   const functionName = (id: string | null) =>
     functions.find((f) => f.id === id)?.name ?? metaNames.functionName(id);
@@ -192,56 +193,18 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
         ? 'bg-amber-100 text-amber-700'
         : 'bg-slate-100 text-slate-700';
 
-  const attentionLine = (item: AttentionItem, key: string) => {
+  const attentionNote = (item: AttentionItem): string | null => {
     switch (item.kind) {
       case 'task_overdue':
-        return (
-          <li key={key} className="flex items-center justify-between gap-2">
-            <span>
-              <span className="font-medium text-red-700">{t('functionHome.attention.taskOverdue')}</span>{' '}
-              {item.title}
-            </span>
-            <span className="font-mono text-xs text-red-600">{formatStockholmTime(item.due)}</span>
-          </li>
-        );
-      case 'task_blocked':
-        return (
-          <li key={key} className="flex items-center justify-between gap-2">
-            <span>
-              <span className="font-medium text-amber-700">{t('functionHome.attention.taskBlocked')}</span>{' '}
-              {item.title}
-            </span>
-          </li>
-        );
+        return formatStockholmTime(item.due);
       case 'decision_needed':
-        return (
-          <li key={key} className="flex items-center justify-between gap-2">
-            <span>
-              <span className="font-medium text-slate-900">{t('functionHome.attention.decision')}</span>{' '}
-              {item.question}
-            </span>
-            <span className="text-slate-500 text-xs">{functionName(item.neededBy)}</span>
-          </li>
-        );
+        return item.neededBy ? functionName(item.neededBy) : null;
       case 'briefing_report_pending':
-        return (
-          <li key={key} className="flex items-center justify-between gap-2">
-            <span>
-              <span className="font-medium text-slate-900">{t('functionHome.attention.briefing')}</span>{' '}
-              {item.title}
-            </span>
-            <span className="font-mono text-xs text-slate-500">{formatStockholmDateTime(item.at)}</span>
-          </li>
-        );
+        return formatStockholmDateTime(item.at);
       case 'shift_soon':
-        return (
-          <li key={key} className="flex items-center justify-between gap-2">
-            <span>
-              <span className="font-medium text-slate-900">{t('functionHome.attention.shiftSoon')}</span>
-            </span>
-            <span className="font-mono text-xs text-slate-500">{formatStockholmTime(item.start)}</span>
-          </li>
-        );
+        return formatStockholmTime(item.start);
+      case 'task_blocked':
+        return null;
     }
   };
 
@@ -252,22 +215,19 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
   const hasShift = Boolean(myShift.current || myShift.next);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 px-4">
       {/* Header: incident name, status, back to workspace */}
       <header className="border-b border-slate-200 pb-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-bold text-slate-900">{incident.name}</h1>
           <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>{t(`incidents.status.${incident.status}`, { defaultValue: incident.status })}</span>
         </div>
-        <div className="flex items-center gap-3">
-          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">
-            {t('functionHome.back')}
-          </Link>
-          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700 text-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link to={`/incidents/${incidentId}?tab=situation`} className="text-indigo-600 hover:text-indigo-700 text-sm">
             {t('functionHome.toWorkspace')}
           </Link>
           <AcknowledgeMissionButton store={store} incidentId={incidentId} actor={actor} incidentStatus={incident.status} />
-          <NotificationBell store={store} incidentId={incidentId} me={me} />
+          <NotificationBell store={store} incidentId={incidentId} me={identity} />
         </div>
       </header>
 
@@ -308,7 +268,7 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
               {briefing.missingReports.length > 0 && (
                 <div className="mt-3 border-t border-slate-100 pt-2">
                   <Link
-                    to={`/incidents/${incidentId}?tab=staff`}
+                    to={`/incidents/${incidentId}?tab=staff&section=briefings`}
                     className="text-indigo-600 hover:text-indigo-700 font-medium"
                   >
                     {t('functionHome.briefing.prepare')}
@@ -354,16 +314,13 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
                         <td className="py-2 pr-2 text-slate-500">{formatStockholmDateTime(fn.lastUpdate)}</td>
                         <td className="py-2 pr-2 text-slate-600">{fn.latestChallenge || '—'}</td>
                         <td className="py-2">
-                          <span
-                            className={`inline-block w-3 h-3 rounded-full ${RAG_STYLES[fn.rag].dot}`}
-                            title={t(RAG_STYLES[fn.rag].labelKey)}
-                            aria-label={t(RAG_STYLES[fn.rag].labelKey)}
-                          />
+                          <RagDot rag={fn.rag} />
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <RagLegend />
               </div>
             )}
           </Card>
@@ -431,7 +388,23 @@ export function FunctionHome({ store, incidentId, functions, members, incident, 
               <p className="text-sm text-slate-500">{t('functionHome.attention.none')}</p>
             ) : (
               <ul className="text-sm text-slate-700 space-y-1">
-                {attention.map((item) => attentionLine(item, `${item.kind}-${item.id}`))}
+                {attention.map((item) => (
+                  <li
+                    key={`${item.kind}-${item.id}`}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <Link
+                      to={`/incidents/${incidentId}?${attentionTab(item)}`}
+                      className="hover:underline"
+                    >
+                      <span className={`font-medium ${ATTENTION_COLOR[item.kind] ?? 'text-slate-900'}`}>
+                        {t(attentionLabelKey(item))}
+                      </span>{' '}
+                      {attentionText(item)}
+                    </Link>
+                    <span className="text-xs text-slate-500">{attentionNote(item)}</span>
+                  </li>
+                ))}
               </ul>
             )}
           </Card>

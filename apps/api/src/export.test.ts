@@ -11,7 +11,13 @@ import { mkdirSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { buildArchive, collectAttachmentFiles, type ExportRecord, type AttachmentFile } from './export.js';
+import {
+  buildArchive,
+  collectAttachmentFiles,
+  type AttachmentFile,
+  type ExportContext,
+  type ExportRecord,
+} from './export.js';
 import AdmZip from 'adm-zip';
 import { TEST_DATABASE_URL, applyMigrations, appWithDb, loginAs } from './testing/testDb.js';
 
@@ -76,6 +82,13 @@ function makeRecord(
     ...(overrides.kind !== undefined ? { kind: overrides.kind } : {}),
   };
 }
+
+// Names and time zone the readable CSV files are written with.
+const CTX: ExportContext = {
+  userNames: new Map([['author-1', 'Karin Berg']]),
+  functionNames: new Map([['fn-logistik', 'Logistik']]),
+  timeZone: 'Europe/Stockholm',
+};
 
 describe('buildArchive (M35)', () => {
   beforeAll(() => {
@@ -161,7 +174,7 @@ describe('buildArchive (M35)', () => {
       },
     ];
 
-    const zip = await buildArchive(records, []);
+    const zip = await buildArchive(records, [], CTX);
     const adm = new AdmZip(zip);
     const entryNames = adm.getEntries().map((e) => e.entryName);
 
@@ -217,20 +230,74 @@ describe('buildArchive (M35)', () => {
         payload: { title: '-5 grader', status: 'todo', assigneeFunctionId: 'fn-logistik' },
       },
     ];
-    const adm = new AdmZip(await buildArchive(records, []));
+    const adm = new AdmZip(await buildArchive(records, [], CTX));
     const log = adm.readAsText('log.csv').split('\n');
     expect(log[1]).toBe(
-      'rec-csv-1,ent-csv-1,2026-11-14T12:00:00.000Z,author-1,info,2026-11-14T11:00:00.000Z,"Väg 12, ""Norra"" stängd',
+      'rec-csv-1,ent-csv-1,2026-11-14 13:00:00,Karin Berg,info,2026-11-14 12:00:00,"Väg 12, ""Norra"" stängd',
     );
     expect(log[2]).toBe('omväg"');
     expect(log[3]).toBe(
-      `rec-csv-2,ent-csv-2,2026-11-14T12:00:00.000Z,author-1,'+info,'@now,"'=HYPERLINK(""http://x"")"`,
+      `rec-csv-2,ent-csv-2,2026-11-14 13:00:00,Karin Berg,'+info,'@now,"'=HYPERLINK(""http://x"")"`,
     );
     const tasks = adm.readAsText('tasks.csv').split('\n');
     expect(tasks[0]).toBe(
-      'id,entityId,createdAtClient,authorId,title,description,assigneeUserId,assigneeFunctionId,due,priority,status,reportForm',
+      'id,entityId,createdAt,author,title,description,assignee,assigneeFunction,due,priority,status,reportForm',
     );
-    expect(tasks[1]).toBe(`rec-csv-3,ent-csv-3,2026-11-14T12:00:00.000Z,author-1,'-5 grader,,,fn-logistik,,,todo,`);
+    expect(tasks[1]).toBe(`rec-csv-3,ent-csv-3,2026-11-14 13:00:00,Karin Berg,'-5 grader,,,Logistik,,,todo,`);
+  });
+
+  it('writes the facts and the situation picture as CSV, and keeps an unknown id as it is', async () => {
+    const base = {
+      incidentId: 'incident-1',
+      parentIds: [],
+      functionId: null,
+      deviceId: 'device-1',
+      hlc: '000000000000001-00001-device-1',
+      // What the database driver returns: a Date, not a string.
+      createdAtClient: new Date('2026-12-22T17:42:05.000Z') as unknown as string,
+      kind: 'put',
+      schemaVersion: 1,
+      serverSeq: 1,
+      receivedAt: '2026-12-22T17:42:05.000Z',
+    };
+    const adm = new AdmZip(
+      await buildArchive(
+        [
+          {
+            ...base,
+            id: 'f1',
+            entityId: 'fact-1',
+            entityType: 'fact_item',
+            authorId: 'author-gone',
+            payload: { text: 'Bron är stängd', status: 'verified', source: 'Polisen' },
+          },
+          {
+            ...base,
+            id: 's1',
+            entityId: 'sit-1',
+            entityType: 'situation_snapshot',
+            authorId: 'author-1',
+            payload: {
+              whatHappened: 'Översvämning',
+              current: 'Stabilt',
+              consequences: 'Vattenbrist',
+              fis: { fakta: 'F', innebord: 'I', slutsats: 'S' },
+              protectedValues: ['life_health', 'environment_economy'],
+            },
+          },
+        ],
+        [],
+        CTX,
+      ),
+    );
+    expect(adm.readAsText('facts.csv')).toBe(
+      'id,entityId,createdAt,author,status,text,source\n' +
+        'f1,fact-1,2026-12-22 18:42:05,author-gone,verified,Bron är stängd,Polisen\n',
+    );
+    expect(adm.readAsText('situation.csv')).toBe(
+      'id,entityId,createdAt,author,whatHappened,current,consequences,facts,implications,conclusions,protectedValues\n' +
+        's1,sit-1,2026-12-22 18:42:05,Karin Berg,Översvämning,Stabilt,Vattenbrist,F,I,S,life_health; environment_economy\n',
+    );
   });
 
   it('includes attachments referenced by the incident', async () => {
@@ -264,7 +331,7 @@ describe('buildArchive (M35)', () => {
     ];
 
     const attachments: AttachmentFile[] = [{ hash, path: join(ATTACHMENTS_DIR, hash) }];
-    const zip = await buildArchive(records, attachments);
+    const zip = await buildArchive(records, attachments, CTX);
     const adm = new AdmZip(zip);
     const entryNames = adm.getEntries().map((e) => e.entryName);
 
@@ -382,6 +449,18 @@ describe('POST /api/export/archive — M35', () => {
     const bodyBuf = Buffer.from(res.body as string);
     expect(bodyBuf[0]).toBe(0x50);
     expect(bodyBuf[1]).toBe(0x4b);
+  });
+
+  it('names people in the CSV files by name', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/export/archive',
+      headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ incidentId }),
+    });
+    const log = new AdmZip(res.rawPayload).readAsText('log.csv');
+    expect(log).toContain(',m35admin,');
+    expect(log).toMatch(/,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,m35admin,/);
   });
 
   it('rejects requests from users who are not incident members', async () => {

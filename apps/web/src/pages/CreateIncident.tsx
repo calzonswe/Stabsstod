@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext.js';
 import { useNavigate } from 'react-router-dom';
 import type { IncidentRole } from '@stabsstod/shared';
+import { loadActiveUsers, type PickableUser } from '../users.js';
+import { Forbidden } from '../components/Forbidden.js';
 import MemberEditor from './MemberEditor.js';
 
 async function api(path: string, init?: RequestInit) {
@@ -19,6 +21,7 @@ type Preset = {
   id: string;
   name: string;
   functionCount: number;
+  functions: string[];
 };
 
 export default function CreateIncident() {
@@ -35,11 +38,16 @@ export default function CreateIncident() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
-  // B5: members named at creation (role only; functions are created from the
-  // preset and can be assigned afterwards on the incident page).
-  const [users, setUsers] = useState<{ id: string; username: string; displayName: string | null; disabled?: boolean }[]>([]);
-  const [chosen, setChosen] = useState<{ userId: string; role: IncidentRole }[]>([]);
+  // B5: members named at creation. Functions are chosen by name: they get
+  // their ids when the server creates them from the preset.
+  const [users, setUsers] = useState<PickableUser[]>([]);
+  const [chosen, setChosen] = useState<
+    { userId: string; role: IncidentRole; functionNames: string[] }[]
+  >([]);
   const [addingMember, setAddingMember] = useState(false);
+  const presetFunctions = presets.find((p) => p.id === selectedPreset)?.functions ?? [];
+  // Switching to a smaller preset leaves chosen functions that it lacks.
+  const inPreset = (names: string[]) => names.filter((n) => presetFunctions.includes(n));
 
   useEffect(() => {
     void loadPresets();
@@ -49,9 +57,9 @@ export default function CreateIncident() {
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
-    api('/api/admin/users')
-      .then((d) => setUsers((d.users as typeof users).filter((u) => !u.disabled)))
-      .catch((err) => setError(err instanceof Error ? err.message : t('members.usersLoadFailed')));
+    loadActiveUsers()
+      .then(setUsers)
+      .catch(() => setError(t('members.usersLoadFailed')));
   }, [user?.role]);
 
   async function loadPresets() {
@@ -62,7 +70,8 @@ export default function CreateIncident() {
         setSelectedPreset(data.presets[0].id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'failed to load presets');
+      console.error('Could not load the function presets:', err);
+      setError(t('incidents.form.presetsFailed'));
     } finally {
       setLoading(false);
     }
@@ -82,12 +91,13 @@ export default function CreateIncident() {
           startedAt: fromDateTimeLocal(startedAt, tz),
           status,
           presetId: selectedPreset,
-          members: chosen.map((m) => ({ userId: m.userId, role: m.role, functionIds: [] })),
+          members: chosen.map((m) => ({ ...m, functionNames: inPreset(m.functionNames) })),
         }),
       });
       navigate('/incidents');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'create failed');
+      console.error('Could not create the incident:', err);
+      setError(t('incidents.form.createFailed'));
     } finally {
       setCreating(false);
     }
@@ -97,24 +107,9 @@ export default function CreateIncident() {
     return <div className="text-center py-10">{t('incidents.loading')}</div>;
   }
 
-  if (error) {
-    return (
-      <div className="max-w-md mx-auto py-20 text-center">
-        <div className="rounded bg-red-50 p-4 text-sm text-red-700 border border-red-100 inline-block">
-          {error}
-        </div>
-      </div>
-    );
-  }
-
   const isAdmin = user?.role === 'admin';
   if (!isAdmin) {
-    return (
-      <div className="max-w-md mx-auto py-20 text-center">
-        <h1 className="text-2xl font-bold text-slate-900 mb-2">403 — Forbidden</h1>
-        <p className="text-slate-600">Administrator access is required to create incidents.</p>
-      </div>
-    );
+    return <Forbidden />;
   }
 
   return (
@@ -123,12 +118,6 @@ export default function CreateIncident() {
         <h1 className="text-2xl font-bold text-slate-900">{t('incidents.createTitle')}</h1>
         <p className="text-slate-600">{t('incidents.createSubtitle')}</p>
       </div>
-
-      {error && (
-        <div className="rounded bg-red-50 p-4 text-sm text-red-700 border border-red-100">
-          {error}
-        </div>
-      )}
 
       <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -169,7 +158,6 @@ export default function CreateIncident() {
               >
                 <option value="active">{t('incidents.status.active')}</option>
                 <option value="winding_down">{t('incidents.status.winding_down')}</option>
-                <option value="closed">{t('incidents.status.closed')}</option>
               </select>
             </div>
             <div>
@@ -224,6 +212,8 @@ export default function CreateIncident() {
                   <li key={m.userId} className="flex items-center gap-3 text-sm text-slate-800">
                     <span>
                       {u?.displayName || u?.username || m.userId} — {t(`shifts.role.${m.role}`)}
+                      {inPreset(m.functionNames).length > 0 &&
+                        ` · ${inPreset(m.functionNames).join(', ')}`}
                     </span>
                     <button
                       type="button"
@@ -240,10 +230,12 @@ export default function CreateIncident() {
               <div className="border border-slate-200 rounded p-3">
                 <MemberEditor
                   users={users.filter((u) => !chosen.some((c) => c.userId === u.id))}
-                  functions={[]}
-                  hideFunctions
+                  functions={presetFunctions.map((n) => ({ id: n, name: n }))}
                   onSave={async (v) => {
-                    setChosen((c) => [...c, { userId: v.userId, role: v.role }]);
+                    setChosen((c) => [
+                      ...c,
+                      { userId: v.userId, role: v.role, functionNames: v.functionIds },
+                    ]);
                     setAddingMember(false);
                   }}
                   onCancel={() => setAddingMember(false)}
@@ -259,6 +251,15 @@ export default function CreateIncident() {
               </button>
             )}
           </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="rounded bg-red-50 p-4 text-sm text-red-700 border border-red-100"
+            >
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"

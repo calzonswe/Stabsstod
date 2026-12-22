@@ -30,11 +30,12 @@ async function openStaffTab(page: Page, incidentId: string): Promise<void> {
   // The creator (chief_of_staff) lands on the dashboard; step back to the
   // workspace and open the "Stab" tab, where the attachments section lives.
   await page.goto(`/incidents/${incidentId}`);
-  const back = page.getByRole('link', { name: 'Tillbaka' });
+  const back = page.getByRole('link', { name: 'Till arbetsytan' });
   await expect(back).toBeVisible({ timeout: 15_000 });
   await back.click();
   await page.waitForURL((url) => url.pathname === `/incidents/${incidentId}`);
   await page.getByRole('button', { name: 'Stab', exact: true }).click();
+  await page.getByRole('button', { name: 'Bilagor', exact: true }).click();
 }
 
 test('a PNG uploaded through the UI downloads byte-identical on another device', async ({

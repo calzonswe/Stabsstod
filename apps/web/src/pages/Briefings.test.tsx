@@ -142,7 +142,7 @@ describe('Briefings (M24)', () => {
     fireEvent.change(timeInputs[0] as HTMLInputElement, {
       target: { value: '2027-01-01T08:00' },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Repeteras i rörelse' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Upprepas regelbundet' }));
     const numberInputs = container.querySelectorAll('input[type="number"]');
     fireEvent.change(numberInputs[1] as HTMLInputElement, {
       target: { value: '3' },

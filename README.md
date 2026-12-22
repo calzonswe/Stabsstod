@@ -165,7 +165,8 @@ From **Inställningar** → **Användarhantering**:
    display name and role.
 2. Click **Skapa**. Give the user the first password; they must choose their own at first
    login.
-3. From inside an incident, use **Stab → Lägg till medlem** to add users to that incident.
+3. From inside an incident, use **Stab → Funktioner och medlemmar → Lägg till medlem** to add
+   users to that incident.
 
 ### 6. Offline behaviour
 

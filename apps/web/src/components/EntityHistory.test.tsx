@@ -61,6 +61,32 @@ describe('EntityHistory', () => {
     ),
   ];
 
+  it('shows stored codes as labels', () => {
+    const snapshot = {
+      ...makeHistoryRecord('s-1', 's', 'a', '000000000000001-00001-device-1', 'put', {
+        protectedValues: ['life_health', 'environment', 'environment_economy'],
+      }),
+      entityType: 'situation_snapshot' as const,
+    };
+    const task = {
+      ...makeHistoryRecord('t-1', 't', 'a', '000000000000002-00001-device-1', 'put', {
+        title: 'high',
+        priority: 'high',
+      }),
+      entityType: 'task' as const,
+    };
+    const { getByText, queryByText } = render(
+      <I18nextProvider i18n={i18n}>
+        <EntityHistory entityId="s" history={[snapshot, task]} isOpen onClose={vi.fn()} />
+      </I18nextProvider>,
+    );
+    expect(getByText(/Människors liv och hälsa, Miljö och ekonomiska värden$/)).toBeInTheDocument();
+    expect(queryByText(/life_health/)).toBeNull();
+    expect(getByText(/priority/).closest('li')).toHaveTextContent('Hög');
+    // Free text that happens to equal a code is left alone.
+    expect(getByText(/title/).closest('li')).toHaveTextContent('high');
+  });
+
   it('renders nothing when closed', () => {
     const { container } = render(
       <I18nextProvider i18n={i18n}>

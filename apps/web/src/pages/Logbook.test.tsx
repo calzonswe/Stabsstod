@@ -6,16 +6,16 @@
 //   conflict banner + merge record parents
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import Logbook from './Logbook.tsx';
 import { LocalStore } from '../localStore.js';
-import { canPushRecord, newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
+import { canPushRecord, materializeOne, newRecord, type Actor, type RecordEnvelope } from '@stabsstod/shared';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { member, metaWrapper } from '../testMeta.js';
-import { seedRetracted } from '../testConflict.js';
+import { seedConcurrentVersions, seedRetracted } from '../testConflict.js';
 import { expectRetractedShownThenHidden } from '../testRetracted.js';
 
 const INCIDENT = 'incident-m16';
@@ -126,6 +126,36 @@ describe('Logbook (offline-first write path)', () => {
     });
     const pending = await store.getPendingOutbox();
     expect(pending[0].record.functionId).toBe('fn-genomforande');
+  });
+
+  it('an entry can be corrected: new version, same place in the log, marked as changed', async () => {
+    const store = new LocalStore({ userId: 'user-log-edit' });
+    const payload = { category: 'info', eventTime: '2026-12-22T10:00:00.000Z', source: 'Polisen', visibility: 'incident' };
+    const [old] = await seedConcurrentVersions(store, {
+      entityId: 'log-old', entityType: 'log_entry', incidentId: INCIDENT, payloads: [{ ...payload, text: 'Bron stängdd' }],
+    });
+    await seedConcurrentVersions(store, {
+      entityId: 'log-new', entityType: 'log_entry', incidentId: INCIDENT, payloads: [{ ...payload, text: 'Senare post' }],
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Logbook store={store} incidentId={INCIDENT} authorId="user-1" actor={CHIEF} />
+      </I18nextProvider>,
+    );
+    await screen.findByText('Bron stängdd');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Redigera' })[1]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Källa')).toHaveValue('Polisen');
+    fireEvent.change(within(dialog).getByLabelText('Vad har hänt?'), { target: { value: 'Bron stängd' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Spara' }));
+    const edited = await screen.findByText('Bron stängd');
+    // Newest first: the corrected entry must not jump to the top.
+    const later = screen.getByText('Senare post');
+    expect(later.compareDocumentPosition(edited) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/ändrad/)).toBeInTheDocument();
+    const latest = materializeOne(await store.getRecordsByEntity('log-old'), 'log-old')!.current!;
+    expect(latest.payload).toEqual({ ...payload, text: 'Bron stängd' });
+    expect(latest.parentIds).toEqual([old!.id]);
   });
 
   it('a retracted entry shows its reason, stays searchable, and the toggle hides it (D5)', async () => {

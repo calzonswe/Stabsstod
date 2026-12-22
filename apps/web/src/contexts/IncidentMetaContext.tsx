@@ -56,6 +56,24 @@ function readCache(key: string): Cached | null {
   }
 }
 
+/** The incidents this user has opened on this device (for the home page, offline). */
+export function cachedIncidents(userId: string): (MetaIncident & { functionIds: string[] })[] {
+  try {
+    const ls = globalThis.localStorage;
+    return Object.keys(ls ?? {})
+      .filter((k) => k.startsWith(`${CACHE_PREFIX}${userId}:`))
+      .flatMap((k) => {
+        const cached = readCache(k);
+        if (!cached?.incident) return [];
+        const me = cached.members.find((m) => m.id === userId);
+        return [{ ...cached.incident, functionIds: me?.functionIds ?? [] }];
+      });
+  } catch (err) {
+    console.warn('Could not read the cached incidents:', err);
+    return [];
+  }
+}
+
 // Set by a wipe: stops a late reload() from re-writing the cache.
 let wiped = false;
 

@@ -25,6 +25,7 @@ test('first login forces a password change, then shows the home page', async ({ 
   const fields = page.locator('input[type="password"]');
   await fields.nth(0).fill(creds.staffTempPassword);
   await fields.nth(1).fill('Staff-e2e-changed-2026');
+  await fields.nth(2).fill('Staff-e2e-changed-2026');
   await page.locator('button[type="submit"]').click();
 
   await expect(page.locator('h1')).toContainText('Välkommen');

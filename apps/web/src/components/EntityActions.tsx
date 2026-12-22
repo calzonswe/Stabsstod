@@ -9,7 +9,7 @@
 // Resolving writes ONE new version whose parents are all current heads
 // (useResolveConflict), through the normal offline-first write path.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RecordEnvelope } from '@stabsstod/shared';
 import type { LocalStore, MaterializedEntity } from '../localStore.js';
@@ -32,6 +32,8 @@ export interface EntityActionsProps {
   /** Signed-in user id — the author of the resolving version. */
   actorUserId: string;
   onResolved?: () => void;
+  /** More about the versions, shown last in the dialog. */
+  children?: ReactNode;
 }
 
 export function EntityActions({
@@ -42,6 +44,7 @@ export function EntityActions({
   store,
   actorUserId,
   onResolved,
+  children,
 }: EntityActionsProps) {
   const { t } = useTranslation();
   const resolve = useResolveConflict(store);
@@ -58,6 +61,7 @@ export function EntityActions({
         functionId: selected.functionId,
         kind: selected.kind,
       });
+      setOpen(false);
       onResolved?.();
     } catch (err) {
       console.error('resolving conflict failed', entity.entityId, err);
@@ -108,6 +112,7 @@ export function EntityActions({
               <h3 className="text-sm font-semibold text-slate-800 mb-2">{t('history.title')}</h3>
               <EntityHistoryList history={entity.history} fieldLabels={fieldLabels} />
             </div>
+            {children}
           </div>
         </Dialog>
       )}

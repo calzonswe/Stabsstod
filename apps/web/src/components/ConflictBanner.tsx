@@ -18,6 +18,7 @@ import {
 } from '@stabsstod/shared';
 import { useMemberNames } from '../hooks/useMemberNames.js';
 import { fieldLabel, fieldValueText } from './fieldLabel.js';
+import { codeLabel } from './valueLabel.js';
 
 export interface ConflictBannerProps {
   entityId: string;
@@ -62,8 +63,8 @@ export function ConflictBanner({
     return formatDateTime(new Date(wall).toISOString(), lang, tz);
   };
 
-  const showValue = (v: string) =>
-    knownName(v) ?? fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
+  const showValue = (type: string, field: string, v: string) =>
+    codeLabel(t, type, field, v) ?? knownName(v) ?? fieldValueText(v, (iso) => formatDateTime(iso, lang, tz));
 
   // Only the fields that actually differ between the versions are shown.
   const fields = differingFields(heads.map((h) => (h.kind === 'retract' ? null : h.payload)));
@@ -130,7 +131,7 @@ export function ConflictBanner({
                           {fieldLabel(field, fieldLabels)}
                         </dt>
                         <dd className="text-slate-800 whitespace-pre-wrap break-words">
-                          {flat[field] !== undefined ? showValue(flat[field]) : <span className="text-slate-400">{t('conflict.empty')}</span>}
+                          {flat[field] !== undefined ? showValue(head.entityType, field, flat[field]) : <span className="text-slate-400">{t('conflict.empty')}</span>}
                         </dd>
                       </div>
                     ))}

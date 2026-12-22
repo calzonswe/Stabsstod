@@ -10,7 +10,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import '../testMockDexie.js';
 import i18n from '../i18n.ts';
 import IncidentWorkspace from './IncidentDetail.tsx';
@@ -51,15 +51,27 @@ function incidentResponse() {
   };
 }
 
+function UrlProbe() {
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="url">{search}</output>
+      <button onClick={() => navigate(-1)}>WEBBLÄSARENS BAKÅT</button>
+    </>
+  );
+}
+
 function jsonResponse(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as unknown as Response;
 }
 
-function renderWorkspace() {
+function renderWorkspace(query = '') {
   return render(
     <I18nextProvider i18n={i18n}>
       <AuthProvider>
-        <MemoryRouter initialEntries={[`/incidents/${INCIDENT_ID}`]}>
+        <MemoryRouter initialEntries={[`/incidents/${INCIDENT_ID}${query}`]}>
+          <UrlProbe />
           <Routes>
             {/* B2: same nesting as App.tsx — one shared sync context per incident. */}
             <Route path="/incidents/:id" element={<IncidentLayout />}>
@@ -129,6 +141,35 @@ describe('Incident workspace role-specific landing (M33)', () => {
     expect(screen.queryByText('HOME-LANDING')).toBeNull();
   });
 
+  it('a link to a tab opens that tab, also on the first visit', async () => {
+    incidentRole = 'deputy_chief';
+    renderWorkspace('?tab=reports');
+    await screen.findByText('Incident M33');
+    await act(() => new Promise((r) => setTimeout(r, 20))); // let a redirect happen
+    expect(screen.queryByText('DASHBOARD-LANDING')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Rapporter' })).toBeInTheDocument();
+  });
+
+  it('keeps the open tab in the URL, and back returns to the previous tab', async () => {
+    incidentRole = 'staff_member';
+    renderWorkspace('?tab=log');
+    expect(await screen.findByRole('button', { name: 'Ny loggpost' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rapporter' }));
+    expect(screen.getByTestId('url')).toHaveTextContent('?tab=reports');
+    fireEvent.click(screen.getByText('WEBBLÄSARENS BAKÅT'));
+    expect(await screen.findByRole('button', { name: 'Ny loggpost' })).toBeInTheDocument();
+  });
+
+  it('splits the Stab tab into parts, each with its own address', async () => {
+    incidentRole = 'staff_member';
+    renderWorkspace('?tab=staff');
+    expect(await screen.findByRole('button', { name: 'Genomgångar' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByTestId('actor-name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Aktörer' }));
+    expect(await screen.findByTestId('actor-name')).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent('?tab=staff&section=actors');
+  });
+
   it('shows functions and members only on the Stab tab (D4)', async () => {
     incidentRole = 'staff_member';
     sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
@@ -137,6 +178,7 @@ describe('Incident workspace role-specific landing (M33)', () => {
     expect(screen.queryByRole('heading', { name: 'Medlemmar' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Funktioner' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Stab' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Funktioner och medlemmar' }));
     expect(await screen.findByRole('heading', { name: 'Medlemmar' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Funktioner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Läge' }));
@@ -149,8 +191,31 @@ describe('Incident workspace role-specific landing (M33)', () => {
     renderWorkspace();
     await screen.findByText('Incident M33');
     fireEvent.click(screen.getByRole('button', { name: 'Stab' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Funktioner och medlemmar' }));
     await screen.findByRole('heading', { name: 'Funktioner' });
   }
+
+  it('shows the elapsed time only while the incident is open', async () => {
+    sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    expect(screen.getByText('Löptid')).toBeInTheDocument();
+    cleanup();
+
+    incidentStatus = 'closed';
+    renderWorkspace();
+    await screen.findByText('Incident M33');
+    expect(screen.queryByText('Löptid')).toBeNull();
+  });
+
+  it('keeps the header out of the way and the tabs in one row on narrow screens', async () => {
+    sessionStorage.setItem(`home-visited-${INCIDENT_ID}`, '1');
+    renderWorkspace();
+    const header = (await screen.findByText('Incident M33')).closest('header')!;
+    expect(header.className.split(' ')).not.toContain('sticky');
+    const tabRow = screen.getByRole('button', { name: 'Stab' }).parentElement!;
+    expect(tabRow.className.split(' ')).not.toContain('flex-col');
+  });
 
   it('offers the function rename field only to chief/deputy of an open incident (D5.c)', async () => {
     incidentRole = 'decision_maker';

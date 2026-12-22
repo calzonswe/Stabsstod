@@ -31,7 +31,7 @@ async function login(page: Page, username: string, password: string): Promise<vo
  */
 async function openWorkspace(page: Page, incidentId: string): Promise<void> {
   await page.goto(`/incidents/${incidentId}`);
-  const back = page.getByRole('link', { name: 'Tillbaka' });
+  const back = page.getByRole('link', { name: 'Till arbetsytan' });
   await expect(back).toBeVisible({ timeout: 15_000 });
   await back.click();
   await page.waitForURL((url) => url.pathname === `/incidents/${incidentId}`);
@@ -76,16 +76,13 @@ test('two users see each other\'s writes live, and the wall shows a new task', a
   try {
     // Add e2e-staff2 to "Genomförande" through the member editor (B5).
     await openWorkspace(chief, incidentId);
-    // The members block lives on the Stab tab only (D4).
+    // The members block has its own part of the Stab tab.
     await chief.getByRole('button', { name: 'Stab', exact: true }).click();
+    await chief.getByRole('button', { name: 'Funktioner och medlemmar', exact: true }).click();
     await chief.getByRole('button', { name: 'Lägg till medlem' }).click();
-    await chief.locator('#member-user').selectOption({ label: 'e2e-staff2' });
+    await chief.locator('#member-user').selectOption({ label: 'E2E Staff2 (e2e-staff2)' });
     await chief.getByRole('checkbox', { name: 'Genomförande' }).check();
-    await chief
-      .locator('form')
-      .filter({ has: chief.locator('#member-user') })
-      .getByRole('button', { name: 'Spara', exact: true })
-      .click();
+    await chief.getByRole('button', { name: 'Spara', exact: true }).click();
     await expect(chief.getByRole('cell', { name: 'e2e-staff2' })).toBeVisible({ timeout: 10_000 });
 
     // --- Staff in a separate browser context -------------------------------

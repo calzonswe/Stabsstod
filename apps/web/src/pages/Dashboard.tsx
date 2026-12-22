@@ -35,7 +35,6 @@ import {
   selectShiftChanges,
   selectSyncHealth,
   selectTimeScaleStrip,
-  type FunctionStatus,
   type GeometryBounds,
   type Actor,
   type HomeIdentity,
@@ -44,6 +43,7 @@ import {
   type ScenarioPayload,
 } from '@stabsstod/shared';
 import { AcknowledgeMissionButton } from '../components/AcknowledgeMissionButton.js';
+import { RagDot, RagLegend } from '../components/RagStatus.js';
 import { NotificationBell } from '../components/NotificationBell.js';
 import { LocalStore, type OutboxEntry } from '../localStore.js';
 import { SyncStatusBadge } from '../sync/SyncStatusBadge.js';
@@ -158,7 +158,7 @@ function featureElements(feature: MapFeaturePayload, project: Projector, index: 
   const labelAt = (c: number[], k: string) => {
     const p = pts(c);
     return (
-      <text key={k} x={p.x + 8} y={p.y + 3} fontSize={10} fill="#334155">
+      <text key={k} x={p.x + 8} y={p.y + 3} fontSize={10} className="fill-(--text-color-slate-700)">
         {feature.label}
       </text>
     );
@@ -287,15 +287,10 @@ export interface DashboardProps {
   role?: Actor['role'];
 }
 
-const RAG_STYLES: Record<FunctionStatus['rag'], { dot: string; labelKey: 'dashboard.rag.red' | 'dashboard.rag.amber' | 'dashboard.rag.green' }> = {
-  red: { dot: 'bg-red-500', labelKey: 'dashboard.rag.red' },
-  amber: { dot: 'bg-amber-500', labelKey: 'dashboard.rag.amber' },
-  green: { dot: 'bg-green-500', labelKey: 'dashboard.rag.green' },
-};
-
 export function Dashboard({ store, incidentId, functions, members, incident, me, role }: DashboardProps) {
   const { t } = useTranslation();
   const metaNames = useMemberNames();
+  const identity: HomeIdentity = useMemo(() => ({ ...me, role }), [me, role]);
   const [records, setRecords] = useState<RecordEnvelope[]>([]);
   const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -377,25 +372,24 @@ export function Dashboard({ store, incidentId, functions, members, incident, me,
         : 'bg-slate-100 text-slate-700';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 px-4">
       {/* Header: incident name, status, elapsed time */}
       <header className="border-b border-slate-200 pb-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-bold text-slate-900">{incident.name}</h1>
           <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusClass}`}>{t(`incidents.status.${incident.status}`, { defaultValue: incident.status })}</span>
         </div>
-        <div className="flex items-center gap-4 text-sm">
-          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700">
-            {t('dashboard.back')}
-          </Link>
-          <Link to={`/incidents/${incidentId}`} className="text-indigo-600 hover:text-indigo-700">
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <Link to={`/incidents/${incidentId}?tab=situation`} className="text-indigo-600 hover:text-indigo-700">
             {t('dashboard.toWorkspace')}
           </Link>
-          <span title={t('dashboard.elapsed')} className="font-mono text-lg font-bold text-slate-900 tabular-nums">
-            {elapsed ?? '--:--:--'}
-          </span>
+          {incident.status !== 'closed' && (
+            <span title={t('dashboard.elapsed')} className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+              {elapsed ?? '--:--:--'}
+            </span>
+          )}
           <SyncStatusBadge />
-          <NotificationBell store={store} incidentId={incidentId} me={me} />
+          <NotificationBell store={store} incidentId={incidentId} me={identity} />
         </div>
       </header>
 
@@ -482,7 +476,12 @@ export function Dashboard({ store, incidentId, functions, members, incident, me,
             <ul className="text-sm text-slate-700 space-y-1">
               {decisions.map((d, i) => (
                 <li key={i}>
-                  {d.question}
+                  <Link
+                    to={`/incidents/${incidentId}?tab=direction`}
+                    className="text-indigo-600 hover:text-indigo-700"
+                  >
+                    {d.question}
+                  </Link>
                   {d.neededBy && <span className="text-slate-500"> · {functionName(d.neededBy)}</span>}
                 </li>
               ))}
@@ -536,25 +535,14 @@ export function Dashboard({ store, incidentId, functions, members, incident, me,
                           <td className="py-2 pr-2 text-slate-500">{formatStockholmDateTime(fn.lastUpdate)}</td>
                           <td className="py-2 pr-2 text-slate-600">{fn.latestChallenge || '—'}</td>
                           <td className="py-2">
-                            <span
-                              className={`inline-block w-3 h-3 rounded-full ${RAG_STYLES[fn.rag].dot}`}
-                              title={t(RAG_STYLES[fn.rag].labelKey)}
-                              aria-label={t(RAG_STYLES[fn.rag].labelKey)}
-                            />
+                            <RagDot rag={fn.rag} />
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <div className="mt-2 flex gap-4 text-xs text-slate-500">
-                  {(['red', 'amber', 'green'] as const).map((rag) => (
-                    <span key={rag} className="inline-flex items-center gap-1">
-                      <span className={`inline-block w-2.5 h-2.5 rounded-full ${RAG_STYLES[rag].dot}`} />
-                      {t(RAG_STYLES[rag].labelKey)}
-                    </span>
-                  ))}
-                </div>
+                <RagLegend />
               </>
             )}
           </Card>

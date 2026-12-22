@@ -65,7 +65,11 @@ async function seed(
   return record;
 }
 
-function renderDashboard(store: LocalStore, role?: 'chief_of_staff' | 'staff_member') {
+function renderDashboard(
+  store: LocalStore,
+  role?: 'chief_of_staff' | 'staff_member',
+  status = 'active',
+) {
   return render(
     <I18nextProvider i18n={i18n}>
       <IncidentSyncContext.Provider
@@ -87,7 +91,7 @@ function renderDashboard(store: LocalStore, role?: 'chief_of_staff' | 'staff_mem
               id: INCIDENT,
               name: 'Brand i industriområde',
               startedAt: STARTED_AT,
-              status: 'active',
+              status,
             }}
             me={{ userId: 'user-2', functionIds: ['fn-1'] }}
             role={role}
@@ -110,6 +114,21 @@ async function sectionByTitle(title: string): Promise<HTMLElement> {
 describe('Dashboard (M32)', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('has one link to the workspace and explains what each status colour means', async () => {
+    renderDashboard(new LocalStore({ userId: 'dash-legend' }));
+    const board = await sectionByTitle('Funktioners status');
+    expect(screen.queryByRole('link', { name: 'Tillbaka' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Till arbetsytan' })).toBeInTheDocument();
+    expect(board).toHaveTextContent('Röd: försenade uppgifter');
+    expect(board).toHaveTextContent('Grå: ingen ansvarig i tjänst och inga öppna uppgifter');
+  });
+
+  it('shows no running clock for a closed incident', async () => {
+    renderDashboard(makeStore('user-m32-closed'), undefined, 'closed');
+    await screen.findByText('Brand i industriområde');
+    expect(document.querySelector('[title="Gången tid"]')).toBeNull();
   });
 
   it('renders every widget from seeded local records', async () => {
@@ -269,7 +288,7 @@ describe('Dashboard (M32)', () => {
     expect(countdown.textContent).toMatch(/^00:5\d:/);
 
     // Shift changes inside the 4 h window.
-    const shiftSection = await sectionByTitle('Vaktskiffteringar (nästa 4 h)');
+    const shiftSection = await sectionByTitle('Vaktbyten (nästa 4 h)');
     expect(shiftSection.textContent).toContain('Börjar');
     expect(shiftSection.textContent).toContain('Slutar');
     expect(shiftSection.textContent).toContain('Logistik');
@@ -290,8 +309,8 @@ describe('Dashboard (M32)', () => {
     expect(logistik[2].textContent).toBe('1'); // open tasks
     expect(logistik[3].textContent).toBe('1'); // overdue tasks
     // Ledning: lead on duty + open task → amber. Logistik: overdue task → red.
-    expect(screen.getAllByLabelText('Gul').length).toBe(1);
-    expect(screen.getAllByLabelText('Röd').length).toBe(1);
+    expect(screen.getAllByLabelText(/^Gul:/).length).toBe(1);
+    expect(screen.getAllByLabelText(/^Röd:/).length).toBe(1);
 
     // Log entries.
     const logSection = await sectionByTitle('Senaste händelser');

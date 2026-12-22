@@ -275,7 +275,8 @@ describe('SituationEditor', () => {
     await waitFor(() => {
       expect(screen.getByText('Nuvarande lägesbild (senaste versionen)')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Jämför versioner' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Versioner' }));
+    expect(screen.getByRole('heading', { name: 'Jämför versioner' })).toBeInTheDocument();
 
     // Two versions listed as radio pairs (from/to).
     await waitFor(() => {
@@ -326,7 +327,7 @@ describe('SituationEditor', () => {
     fireEvent.click(badge);
     expect(screen.getByTestId('entity-history')).toBeInTheDocument();
     // Per-field difference labelled with the translated section name.
-    expect(screen.getAllByText('Nuvarande').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Nuvarande läge').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Använd denna version').length).toBe(1);
   });
 });

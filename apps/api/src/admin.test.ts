@@ -192,6 +192,49 @@ describe('admin users and settings', () => {
     });
   });
 
+  describe('an admin cannot lock themselves out', () => {
+    let ownId: string;
+    beforeAll(async () => {
+      const list = await app.inject({
+        method: 'GET',
+        url: '/api/admin/users',
+        headers: { cookie: `session=${adminToken}` },
+      });
+      ownId = list.json().users.find((u: { username: string }) => u.username === 'adminuser').id;
+    });
+
+    async function expectStillAdmin() {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/admin/users',
+        headers: { cookie: `session=${adminToken}` },
+      });
+      expect(res.statusCode).toBe(200);
+    }
+
+    it('rejects deactivating your own account', async () => {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/users/${ownId}/disable`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ disabled: true }),
+      });
+      expect(res.statusCode).toBe(409);
+      await expectStillAdmin();
+    });
+
+    it('rejects removing your own admin role', async () => {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/users/${ownId}`,
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ role: 'user' }),
+      });
+      expect(res.statusCode).toBe(409);
+      await expectStillAdmin();
+    });
+  });
+
   describe('POST /api/admin/users/:id/reset-password', () => {
     it('resets password and returns temp password for admin', async () => {
       const res = await app.inject({

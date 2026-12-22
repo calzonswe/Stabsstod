@@ -56,7 +56,7 @@ export async function loginAs(page: Page, username: string, password: string): P
 /** Open the incident workspace (chiefs see the dashboard once per session). */
 export async function openIncidentWorkspace(page: Page, incidentId: string): Promise<void> {
   await page.goto(`/incidents/${incidentId}`);
-  const back = page.getByRole('link', { name: 'Tillbaka' });
+  const back = page.getByRole('link', { name: 'Till arbetsytan' });
   await expect(back).toBeVisible({ timeout: 15_000 });
   await back.click();
   await page.waitForURL((url) => url.pathname === `/incidents/${incidentId}`);

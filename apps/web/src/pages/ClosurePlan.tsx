@@ -20,6 +20,7 @@ import { useIncidentSync } from '../sync/IncidentSyncProvider.js';
 import { getDeviceId, loadHlcState, saveHlcState } from '../hlcStore.js';
 import { useEntityVersions } from '../hooks/useEntityVersions.js';
 import { useEditBase } from '../hooks/useEditBase.js';
+import { closureStatusKey } from '../components/valueLabel.js';
 import { EntityActions } from '../components/EntityActions.js';
 import { IncidentStatusControl } from '../components/IncidentStatusControl.js';
 import { resolvePermissions } from '../entityPermissions.js';
@@ -279,7 +280,7 @@ export function ClosurePlan({
                     : 'bg-slate-100 text-slate-700'
               }`}
             >
-              {status}
+              {t(closureStatusKey(status))}
             </span>
             {announcedAt && (
               <span className="text-xs text-slate-500">
@@ -307,7 +308,13 @@ export function ClosurePlan({
                             : 'bg-green-100 text-green-700'
                     }`}
                     >
-                      {item.action}
+                      {t(
+                        item.action === 'archive'
+                          ? 'closurePlan.actionArchive'
+                          : item.action === 'discard'
+                            ? 'closurePlan.actionDiscard'
+                            : 'closurePlan.actionHandover',
+                      )}
                     </span>
                     <span className="text-xs text-slate-500">— {item.owner}</span>
                   </div>
@@ -360,7 +367,7 @@ export function ClosurePlan({
             </div>
             <div className="space-y-2">
               <label className="text-xs font-medium text-slate-600">
-                {t('closurePlan.announcedAt')}
+                {t('closurePlan.field.announcedAt')}
               </label>
               <input
                 type="datetime-local"

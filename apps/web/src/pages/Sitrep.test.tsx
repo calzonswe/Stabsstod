@@ -77,6 +77,52 @@ describe('Sitrep (M35)', () => {
     expect(el.textContent).not.toContain('{{');
   });
 
+  it('shows task and timeline times in local time, not raw UTC', async () => {
+    const store = makeStore('user-sitrep-times');
+    await seed(store, 'task-t', EntityType.task, {
+      title: 'Spärra av Storgatan',
+      due: '2026-12-22T17:00:00.000Z',
+      priority: 'high',
+      status: 'todo',
+      reportForm: 'none',
+    });
+    await seed(store, 'event-t', EntityType.timelineEvent, {
+      title: 'Presskonferens',
+      time: '2026-12-22T19:00:00.000Z',
+      type: 'external',
+      scope: 'external',
+    });
+    renderSitrep(store);
+    expect(await screen.findByText(/Förfaller 2026-12-22 18:00/)).toBeInTheDocument();
+    expect(screen.getByText('2026-12-22 20:00')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/T\d{2}:\d{2}:\d{2}/);
+  });
+
+  it('names the function a decision is needed by, not as a deadline', async () => {
+    const store = makeStore('user-sitrep-needed');
+    await seed(store, 'request-n', EntityType.decisionRequest, {
+      question: 'Evakuera?',
+      options: [{ title: 'Ja', pros: [], cons: [] }],
+      neededBy: 'fn-1',
+      status: 'open',
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <Sitrep
+            store={store}
+            incidentId={INCIDENT}
+            authorId="user-sitrep"
+            actor={CHIEF}
+            functions={[{ id: 'fn-1', name: 'Säkerhet' }]}
+          />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    expect(await screen.findByText(/Behövs av Säkerhet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Senast/)).toBeNull();
+  });
+
   it('renders section selection with all sections checked by default', async () => {
     const store = makeStore('user-sitrep-1');
     renderSitrep(store);

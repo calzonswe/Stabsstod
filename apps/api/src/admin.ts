@@ -158,6 +158,10 @@ export function registerAdmin(
       return reply.status(400).send({ error: 'invalid input', details: parsed.error });
     }
     const { id } = req.params as { id: string };
+    // Nobody can deactivate themselves, so one active admin always remains.
+    if (parsed.data.disabled && id === auth.id) {
+      return reply.status(409).send({ error: 'cannot disable your own account' });
+    }
     await pool.query('UPDATE users SET disabled = $1 WHERE id = $2', [parsed.data.disabled, id]);
     if (parsed.data.disabled) {
       await revokeUserSessions(pool, id);
@@ -193,6 +197,9 @@ export function registerAdmin(
     }
     const { id } = req.params as { id: string };
     const { displayName, role, preferredLanguage } = parsed.data;
+    if (role === 'user' && id === auth.id) {
+      return reply.status(409).send({ error: 'cannot remove your own admin role' });
+    }
     const sets: string[] = [];
     const vals: unknown[] = [];
     if (displayName !== undefined) {

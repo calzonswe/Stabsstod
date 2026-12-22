@@ -86,6 +86,9 @@ describe('incidents, members, functions', () => {
         'continental',
       ]);
       expect(body.presets.find((p: { id: string }) => p.id === 'small').functionCount).toBe(4);
+      expect(body.presets.find((p: { id: string }) => p.id === 'small').functions).toContain(
+        'Genomförande',
+      );
       expect(body.presets.find((p: { id: string }) => p.id === 'medium').functionCount).toBe(6);
       expect(body.presets.find((p: { id: string }) => p.id === 'continental').functionCount).toBe(
         9,
@@ -94,6 +97,72 @@ describe('incidents, members, functions', () => {
   });
 
   describe('POST /api/incidents (create with each preset)', () => {
+    it('members can be given functions of the preset by name at creation', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/incidents',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Funktioner vid start',
+          type: 'storm',
+          startedAt: '2026-11-10T08:00:00Z',
+          status: 'active',
+          presetId: 'small',
+          members: [
+            { userId: 'user-m7-regular-1', role: 'function_lead', functionNames: ['Genomförande'] },
+          ],
+        }),
+      });
+      expect(res.statusCode).toBe(201);
+      const detail = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/incidents/${res.json().incident.id}`,
+          headers: { cookie: `session=${adminToken}` },
+        })
+      ).json();
+      const fn = detail.functions.find((f: { name: string }) => f.name === 'Genomförande');
+      // The member's own incident list says which functions they are in.
+      const mine = (
+        await app.inject({
+          method: 'GET',
+          url: '/api/incidents',
+          headers: { cookie: `session=${userToken}` },
+        })
+      ).json();
+      expect(
+        mine.incidents.find((i: { id: string }) => i.id === res.json().incident.id).functionIds,
+      ).toEqual([fn.id]);
+      const member = detail.members.find((m: { id: string }) => m.id === 'user-m7-regular-1');
+      expect(member.functionIds).toEqual([fn.id]);
+    });
+
+    it('rejects a function name that is not in the preset, creating nothing', async () => {
+      const name = `Okänd funktion ${Date.now()}`;
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/incidents',
+        headers: { cookie: `session=${adminToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          type: 'storm',
+          startedAt: '2026-11-10T08:00:00Z',
+          status: 'active',
+          presetId: 'small',
+          members: [{ userId: 'user-m7-regular-1', role: 'staff_member', functionNames: ['Finns ej'] }],
+        }),
+      });
+      expect(res.statusCode).toBe(400);
+      const list = (
+        await app.inject({
+          method: 'GET',
+          url: '/api/incidents',
+          headers: { cookie: `session=${adminToken}` },
+        })
+      ).json();
+      expect(list.incidents.some((i: { name: string }) => i.name === name)).toBe(false);
+    });
+
     it('small preset creates 4 staff functions', async () => {
       const inc = await createIncident(app, adminToken, 'small', true);
       const pool = new Pool({ connectionString: TEST_DATABASE_URL });

@@ -166,7 +166,7 @@ export function NotificationBell({
             role="dialog"
             aria-label={t('notifications.title')}
             tabIndex={-1}
-            className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-slate-200 bg-white shadow-lg outline-none"
+            className="fixed inset-x-4 z-20 mt-1 md:absolute md:left-auto md:right-0 md:w-80 rounded-lg border border-slate-200 bg-white shadow-lg outline-none"
           >
             <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 gap-2">
               <span className="text-sm font-medium text-slate-700">{t('notifications.title')}</span>

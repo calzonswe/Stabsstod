@@ -395,7 +395,7 @@ export function TimelineView({ items, retractableIds, onRetractClick }: Timeline
                   top: AXIS_Y - 5,
                   height: 10,
                   width: 1,
-                  background: '#cbd5e1',
+                  background: 'var(--color-slate-300)',
                 }}
               />
               <div

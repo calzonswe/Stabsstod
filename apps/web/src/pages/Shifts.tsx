@@ -166,6 +166,16 @@ export default function Shifts({
   // Why this user can write no handover note at all (no function, …).
   const noteBlock = writeBlockReason(actor, 'handover_note', incidentStatus);
 
+  const isOwn = (functionId: string) => actor?.functionIds.includes(functionId) ?? false;
+  const canWriteNote = (functionId: string) =>
+    canCreate(
+      actor,
+      { entityType: 'handover_note', functionId, payload: {}, kind: 'put' },
+      incidentStatus,
+    );
+  const [noteForOther, setNoteForOther] = useState('');
+  const otherNoteFunctions = functions.filter((f) => !isOwn(f.id) && canWriteNote(f.id));
+
   // Live "now" (refreshed every 30 s).
   const [now, setNow] = useState(() => new Date().toISOString());
   useEffect(() => {
@@ -357,13 +367,26 @@ export default function Shifts({
         )}
       </section>
 
-      {/* Handover notes per function */}
+      {/* Handover notes: my own functions; the staff leadership may pick another. */}
+      {otherNoteFunctions.length > 0 && (
+        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+          {t('shifts.noteForOther')}
+          <select
+            value={noteForOther}
+            onChange={(e) => setNoteForOther(e.target.value)}
+            className="border border-slate-300 rounded px-2 py-1 text-sm bg-white"
+          >
+            <option value="">{t('shifts.noteForOther.pick')}</option>
+            {otherNoteFunctions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {functions.map((fn) => {
-        const mayWriteNote = canCreate(
-          actor,
-          { entityType: 'handover_note', functionId: fn.id, payload: {}, kind: 'put' },
-          incidentStatus,
-        );
+        const mayWriteNote = canWriteNote(fn.id);
         const fnNotes = withRetractions(notes, (id) => versions.get(id), showRetracted)
           .filter((n) => n.current && n.functionId === fn.id)
           .sort(
@@ -372,7 +395,8 @@ export default function Shifts({
                 a.current?.createdAtClient ?? '',
               ),
           );
-        if (fnNotes.length === 0 && !mayWriteNote) return null;
+        const showForm = mayWriteNote && (isOwn(fn.id) || noteForOther === fn.id);
+        if (fnNotes.length === 0 && !showForm) return null;
         return (
           <section
             key={fn.id}
@@ -414,7 +438,7 @@ export default function Shifts({
                 ))}
               </ul>
             )}
-            {mayWriteNote && actor && (
+            {showForm && actor && (
               <NoteForm
                 functionId={fn.id}
                 authorId={actor.userId}

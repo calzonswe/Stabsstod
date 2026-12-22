@@ -67,7 +67,7 @@ async function seed(
   return record;
 }
 
-function renderHome(store: LocalStore, role?: 'chief_of_staff' | 'staff_member') {
+function renderHome(store: LocalStore, role?: 'chief_of_staff' | 'staff_member' | 'decision_maker') {
   return render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter>
@@ -259,7 +259,7 @@ describe('FunctionHome (M33)', () => {
     expect(logSection.textContent).toContain('Händelse ett');
 
     // My shift (current + next) and both handover notes.
-    const shiftSection = await sectionByTitle('Min avläsning');
+    const shiftSection = await sectionByTitle('Min vakt');
     expect(shiftSection.textContent).toContain('Pågående');
     expect(shiftSection.textContent).toContain('Nästa');
     expect(shiftSection.textContent).toContain('Överlämning till dig');
@@ -273,7 +273,17 @@ describe('FunctionHome (M33)', () => {
     expect(attentionSection.textContent).toContain('Blockerad uppgift');
     expect(attentionSection.textContent).toContain('Beslut behövs');
     expect(attentionSection.textContent).toContain('Briefningsrapport saknas');
-    expect(attentionSection.textContent).not.toContain('Avläsning börjar snart');
+    expect(attentionSection.textContent).not.toContain('Vakt börjar snart');
+  });
+
+  it('tells the decision maker that a decision waits, with a link to it', async () => {
+    const store = makeStore('user-home-dm');
+    await seed(store, 'dr-dm', 'decision_request', { question: 'Utrymma?', options: [], status: 'open' });
+    renderHome(store, 'decision_maker');
+    expect(await screen.findByRole('link', { name: /Utrymma\?/ })).toHaveAttribute(
+      'href',
+      `/incidents/${INCIDENT}?tab=direction`,
+    );
   });
 
   it('shows empty states for an incident with no records', async () => {
@@ -286,7 +296,7 @@ describe('FunctionHome (M33)', () => {
     expect(screen.getByText('Inga uppgifter är tilldelade till dig')).toBeInTheDocument();
     expect(screen.getByText('Inga kommande briefningar')).toBeInTheDocument();
     expect(screen.getByText('Inga loggposter')).toBeInTheDocument();
-    expect(screen.getByText('Inga avläsningar')).toBeInTheDocument();
+    expect(screen.getByText('Inga vakter inplanerade')).toBeInTheDocument();
     expect(screen.getByText('Ingenting kräver din uppmärksamhet')).toBeInTheDocument();
   });
 

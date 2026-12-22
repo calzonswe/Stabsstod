@@ -34,5 +34,6 @@ describe('Settings display time zone', () => {
     );
     await waitFor(() => expect(getDisplayTimeZone()).toBe('America/New_York'));
     expect(screen.queryByText(/failed/i)).toBeNull();
+    expect(document.body.textContent).not.toContain('map.onlineTileUrl');
   });
 });

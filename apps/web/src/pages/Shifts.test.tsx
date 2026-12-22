@@ -304,9 +304,15 @@ describe('Shifts (M25)', () => {
       'fn-1',
       { createdAtClient: iso(now - 5 * H) },
     );
-    component(actorFor('user-chief', 'chief_of_staff'), store);
+    component(actorFor('user-chief', 'chief_of_staff', []), store);
 
+    // Not the chief's own function: the form opens when it is picked.
     const notes = await screen.findByTestId('notes-fn-1');
+    expect(screen.queryByTestId('note-text-fn-1')).toBeNull();
+    expect(screen.queryByTestId('notes-fn-2')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Skriv för en annan funktion'), {
+      target: { value: 'fn-1' },
+    });
     fireEvent.change(within(notes).getByTestId('note-shift-fn-1'), {
       target: { value: 'sh-6' },
     });
